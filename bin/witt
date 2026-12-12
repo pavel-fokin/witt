@@ -51,9 +51,11 @@ subject() {
   fi
 }
 
+# An id is witt's own (k3f9x) or, for a file added without frontmatter,
+# its file name. Refuse only what could leave notes/ or act as a glob.
 check_id() {
   case $1 in
-    '' | *[!a-z0-9]*) die "bad id: $1" ;;
+    '' | .* | */* | *[*?[]*) die "bad id: $1" ;;
   esac
 }
 
@@ -61,11 +63,31 @@ check_id() {
 find_note() {
   local f
   for f in "$NOTES/$1.md" "$NOTES/$1"-*.md; do
-    [ -f "$f" ] && { echo "$f"; return 0; }
+    [ -f "$f" ] && [ "$(note_id "$f")" = "$1" ] && { echo "$f"; return 0; }
   done
-  f=$(grep -lx "id: $1" "$NOTES"/*.md 2>/dev/null | head -n 1 || true)
-  [ -n "$f" ] && { echo "$f"; return 0; }
+  while IFS= read -r f; do
+    [ "$(note_id "$f")" = "$1" ] && { echo "$f"; return 0; }
+  done < <(list_notes | xargs -0r grep -lF -- "id: $1")
   return 1
+}
+
+# Print every note, NUL-separated: the regular *.md files directly in notes/.
+# printf is a builtin, so no argument-length limit applies however many.
+list_notes() {
+  local f
+  for f in "$NOTES"/*.md; do
+    [ -f "$f" ] && printf '%s\0' "$f"
+  done
+  return 0
+}
+
+# Read NUL-separated paths, print them newest first, one per line.
+newest_first() {
+  if stat -c %Y / >/dev/null 2>&1; then
+    xargs -0r stat -c '%Y %n'
+  else
+    xargs -0r stat -f '%m %N'
+  fi | sort -rn | cut -d ' ' -f 2-
 }
 
 new_id() {
@@ -82,11 +104,24 @@ slugify() {
     sed -e 's/^-*//' -e 's/-*$//'
 }
 
+# Read the content from stdin. A leading frontmatter block with an id, as
+# `witt get` prints it, is dropped: the CLI owns the frontmatter. A leading
+# --- block without an id is content, such as a thematic break.
 read_content() {
   [ -t 0 ] && die "pipe the note's content on stdin"
   local content
-  content=$(cat)
-  [ -n "${content//[[:space:]]/}" ] || die "empty content"
+  content=$(awk '
+    NR == 1 && $0 == "---" { fm = 1; buf = $0; next }
+    fm {
+      buf = buf "\n" $0
+      if ($0 ~ /^id:/) hasid = 1
+      if ($0 == "---") { fm = 0; if (!hasid) { print buf; started = 1 } }
+      next
+    }
+    !started && /^[[:space:]]*$/ { next }
+    { started = 1; print }
+    END { if (fm) print buf }')
+  [ -n "$content" ] || die "empty content"
   printf '%s\n' "$content"
 }
 
@@ -94,37 +129,56 @@ frontmatter() {
   awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }' "$1"
 }
 
-body() {
-  awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } !fm' "$1"
+new_frontmatter() {
+  printf -- '---\nid: %s\n---' "$1"
 }
+
+# For each note path on stdin, print "id<TAB>title" in one pass: the id from
+# the frontmatter (the file name if it has none), the title from the first
+# non-blank line of the body.
+NOTE_INFO='
+{
+  f = $0; n = 0; fm = 0; id = ""; seen = 0; title = ""
+  while ((getline line < f) > 0) {
+    sub(/[ \t\r]+$/, "", line)
+    if (++n == 1 && line == "---") { fm = 1; continue }
+    if (fm) {
+      if (line == "---") fm = 0
+      else if (!seen && sub(/^id: */, "", line)) { id = line; seen = 1 }
+      continue
+    }
+    if (line ~ /[^[:space:]]/) { title = line; sub(/^#* */, "", title); break }
+  }
+  close(f)
+  if (id == "") { id = f; sub(/.*\//, "", id); sub(/\.md$/, "", id) }
+  print id "\t" title
+}'
 
 note_id() {
-  local id
-  id=$(frontmatter "$1" | sed -n 's/^id: *//p' | head -n 1)
-  [ -n "$id" ] || id=$(basename "$1" .md | cut -d - -f 1)
-  echo "$id"
+  printf '%s\n' "$1" | awk "$NOTE_INFO" | cut -f 1
 }
 
-title() {
-  body "$1" | sed -n '/[^[:space:]]/{s/^#* *//;p;q;}'
-}
-
-cmd_create() {
-  local slug="" reason=""
+# Set the caller's $arg and $reason from: [arg] [-m reason]
+parse_args() {
+  arg="" reason=""
   while [ $# -gt 0 ]; do
     case $1 in
       -m) [ $# -ge 2 ] || die "-m needs a reason"; reason=$2; shift 2 ;;
       -*) die "unknown option: $1" ;;
-      *) [ -z "$slug" ] || die "too many arguments"; slug=$1; shift ;;
+      *) [ -z "$arg" ] || die "too many arguments"; arg=$1; shift ;;
     esac
   done
-  local content id file
+}
+
+cmd_create() {
+  local arg reason content id slug file
+  parse_args "$@"
   content=$(read_content)
   sync
   id=$(new_id)
-  slug=$(slugify "$slug")
+  slug=$(slugify "$arg")
   file="$NOTES/$id${slug:+-$slug}.md"
-  printf -- '---\nid: %s\n---\n\n%s\n' "$id" "$content" >"$file"
+  printf '%s\n\n%s\n' "$(new_frontmatter "$id")" "$content" >"$file"
   commit "$(subject create "$id" "$slug" "$reason")"
   echo "$id"
 }
@@ -138,24 +192,19 @@ cmd_get() {
 }
 
 cmd_update() {
-  local id="" reason=""
-  while [ $# -gt 0 ]; do
-    case $1 in
-      -m) [ $# -ge 2 ] || die "-m needs a reason"; reason=$2; shift 2 ;;
-      -*) die "unknown option: $1" ;;
-      *) [ -z "$id" ] || die "too many arguments"; id=$1; shift ;;
-    esac
-  done
+  local arg reason id content file fm slug
+  parse_args "$@"
+  id=$arg
   [ -n "$id" ] || die "usage: witt update <id> [-m reason] < content"
   check_id "$id"
-  local content file fm slug
   content=$(read_content)
   sync
   file=$(find_note "$id") || die "no note $id"
   fm=$(frontmatter "$file")
-  [ -n "$fm" ] || fm=$(printf -- '---\nid: %s\n---' "$id")
+  [ -n "$fm" ] || fm=$(new_frontmatter "$id")
   printf '%s\n\n%s\n' "$fm" "$content" >"$file"
-  slug=$(basename "$file" .md)
+  slug=${file##*/}
+  slug=${slug%.md}
   slug=${slug#"$id"}
   slug=${slug#-}
   commit "$(subject update "$id" "$slug" "$reason")"
@@ -163,18 +212,12 @@ cmd_update() {
 }
 
 cmd_search() {
-  [ -d "$NOTES" ] || return 0
-  local files f
   if [ $# -eq 0 ]; then
-    files=$(find "$NOTES" -type f -name '*.md')
+    list_notes
   else
-    files=$(grep -rilF --include='*.md' -- "$*" "$NOTES" || true)
-  fi
-  [ -n "$files" ] || return 0
-  printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 ls -t |
-    while IFS= read -r f; do
-      printf '%s\t%s\n' "$(note_id "$f")" "$(title "$f")"
-    done
+    # grep exits 1 when a batch has no match; real errors still reach stderr.
+    list_notes | xargs -0r grep -ilF --null -- "$*" || true
+  fi | newest_first | awk "$NOTE_INFO"
 }
 
 [ $# -gt 0 ] || { usage; exit 1; }
