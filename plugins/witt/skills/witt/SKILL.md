@@ -12,8 +12,7 @@ description: >-
 witt is a space of notes that the person and agents share over months,
 across projects. Each note is a markdown file in `~/.witt/notes`, and
 every change is a git commit. Read and write notes only through the
-`witt` CLI. If `witt` is not on PATH, run `bin/witt` from this plugin's
-root, two levels above this skill's directory.
+`witt` CLI. If `witt` is not on PATH, tell the person to install it.
 
 ## When
 
