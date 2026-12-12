@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# witt: a shared space of markdown notes for a person and AI agents.
+# Notes live in $WITT_HOME/notes, one file each. Every change is a git commit.
+set -euo pipefail
+
+WITT_HOME="${WITT_HOME:-$HOME/.witt}"
+NOTES="$WITT_HOME/notes"
+
+usage() {
+  cat <<'EOF'
+usage:
+  witt create [slug] [-m reason] < content   save a new note, print its id
+  witt get <id>                              print a note
+  witt update <id> [-m reason] < content     replace a note's content
+  witt search [query]                        list notes, newest first
+
+Notes live in $WITT_HOME/notes (default ~/.witt/notes). Every change is
+committed to git in $WITT_HOME.
+EOF
+}
+
+die() { echo "witt: $*" >&2; exit 1; }
+
+init() {
+  mkdir -p "$NOTES"
+  [ -d "$WITT_HOME/.git" ] || git -C "$WITT_HOME" init -q
+}
+
+# Commit everything under notes/, if anything changed.
+commit() {
+  local who=()
+  git -C "$WITT_HOME" config user.email >/dev/null ||
+    who=(-c user.name=witt -c user.email=witt@localhost)
+  git -C "$WITT_HOME" add -A notes
+  git -C "$WITT_HOME" diff --cached --quiet && return 0
+  git -C "$WITT_HOME" -c commit.gpgsign=false ${who[@]+"${who[@]}"} \
+    commit -q -m "$1"
+}
+
+# Commit edits made to the files directly, so each witt change stays its own.
+sync() {
+  init
+  commit "sync: edits made outside witt"
+}
+
+# subject <op> <id> <slug> <reason>
+subject() {
+  if [ -n "$4" ]; then echo "$1 $2: $4"
+  elif [ -n "$3" ]; then echo "$1 $2 $3"
+  else echo "$1 $2"
+  fi
+}
+
+check_id() {
+  case $1 in
+    '' | *[!a-z0-9]*) die "bad id: $1" ;;
+  esac
+}
+
+# Print the path of the note with this id.
+find_note() {
+  local f
+  for f in "$NOTES/$1.md" "$NOTES/$1"-*.md; do
+    [ -f "$f" ] && { echo "$f"; return 0; }
+  done
+  f=$(grep -lx "id: $1" "$NOTES"/*.md 2>/dev/null | head -n 1 || true)
+  [ -n "$f" ] && { echo "$f"; return 0; }
+  return 1
+}
+
+new_id() {
+  local id=""
+  while [ ${#id} -lt 5 ] || find_note "$id" >/dev/null; do
+    id=$(head -c 256 /dev/urandom | LC_ALL=C tr -dc 'a-z0-9' | cut -c 1-5)
+  done
+  echo "$id"
+}
+
+slugify() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' |
+    LC_ALL=C sed -e 's/[^a-z0-9][^a-z0-9]*/-/g' | cut -c 1-40 |
+    sed -e 's/^-*//' -e 's/-*$//'
+}
+
+read_content() {
+  [ -t 0 ] && die "pipe the note's content on stdin"
+  local content
+  content=$(cat)
+  [ -n "${content//[[:space:]]/}" ] || die "empty content"
+  printf '%s\n' "$content"
+}
+
+frontmatter() {
+  awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }' "$1"
+}
+
+body() {
+  awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } !fm' "$1"
+}
+
+note_id() {
+  local id
+  id=$(frontmatter "$1" | sed -n 's/^id: *//p' | head -n 1)
+  [ -n "$id" ] || id=$(basename "$1" .md | cut -d - -f 1)
+  echo "$id"
+}
+
+title() {
+  body "$1" | sed -n '/[^[:space:]]/{s/^#* *//;p;q;}'
+}
+
+cmd_create() {
+  local slug="" reason=""
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -m) [ $# -ge 2 ] || die "-m needs a reason"; reason=$2; shift 2 ;;
+      -*) die "unknown option: $1" ;;
+      *) [ -z "$slug" ] || die "too many arguments"; slug=$1; shift ;;
+    esac
+  done
+  local content id file
+  content=$(read_content)
+  sync
+  id=$(new_id)
+  slug=$(slugify "$slug")
+  file="$NOTES/$id${slug:+-$slug}.md"
+  printf -- '---\nid: %s\n---\n\n%s\n' "$id" "$content" >"$file"
+  commit "$(subject create "$id" "$slug" "$reason")"
+  echo "$id"
+}
+
+cmd_get() {
+  [ $# -eq 1 ] || die "usage: witt get <id>"
+  check_id "$1"
+  local file
+  file=$(find_note "$1") || die "no note $1"
+  cat "$file"
+}
+
+cmd_update() {
+  local id="" reason=""
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -m) [ $# -ge 2 ] || die "-m needs a reason"; reason=$2; shift 2 ;;
+      -*) die "unknown option: $1" ;;
+      *) [ -z "$id" ] || die "too many arguments"; id=$1; shift ;;
+    esac
+  done
+  [ -n "$id" ] || die "usage: witt update <id> [-m reason] < content"
+  check_id "$id"
+  local content file fm slug
+  content=$(read_content)
+  sync
+  file=$(find_note "$id") || die "no note $id"
+  fm=$(frontmatter "$file")
+  [ -n "$fm" ] || fm=$(printf -- '---\nid: %s\n---' "$id")
+  printf '%s\n\n%s\n' "$fm" "$content" >"$file"
+  slug=$(basename "$file" .md)
+  slug=${slug#"$id"}
+  slug=${slug#-}
+  commit "$(subject update "$id" "$slug" "$reason")"
+  echo "$id"
+}
+
+cmd_search() {
+  [ -d "$NOTES" ] || return 0
+  local files f
+  if [ $# -eq 0 ]; then
+    files=$(find "$NOTES" -type f -name '*.md')
+  else
+    files=$(grep -rilF --include='*.md' -- "$*" "$NOTES" || true)
+  fi
+  [ -n "$files" ] || return 0
+  printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 ls -t |
+    while IFS= read -r f; do
+      printf '%s\t%s\n' "$(note_id "$f")" "$(title "$f")"
+    done
+}
+
+[ $# -gt 0 ] || { usage; exit 1; }
+cmd=$1
+shift
+case $cmd in
+  create) cmd_create "$@" ;;
+  get) cmd_get "$@" ;;
+  update) cmd_update "$@" ;;
+  search) cmd_search "$@" ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 1 ;;
+esac

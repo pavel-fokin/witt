@@ -1,0 +1,17 @@
+{
+  "name": "witt",
+  "plugins": [
+    {
+      "name": "witt",
+      "source": {
+        "source": "local",
+        "path": "./plugins/witt"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

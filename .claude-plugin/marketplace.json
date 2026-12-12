@@ -1,0 +1,14 @@
+{
+  "name": "witt",
+  "owner": {
+    "name": "pavel-fokin"
+  },
+  "description": "witt, a thinking environment shared by a person and AI agents.",
+  "plugins": [
+    {
+      "name": "witt",
+      "source": "./plugins/witt",
+      "description": "Save and read notes in witt, a shared space of markdown notes."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "witt",
+  "owner": {
+    "name": "pavel-fokin"
+  },
+  "metadata": {
+    "pluginRoot": "plugins"
+  },
+  "plugins": [
+    {
+      "name": "witt",
+      "source": "witt"
+    }
+  ]
+}
