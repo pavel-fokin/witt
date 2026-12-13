@@ -5,7 +5,7 @@ Shared notes for a person and their AI agents.
 The aim is a thinking environment: a place where a person and AI form
 and revise understanding over months, across projects. witt starts
 from the smallest thing that might get there: markdown notes, their
-history, and methods an agent can follow. It grows only where use
+history, and skills an agent can follow. It grows only where use
 shows a need.
 
 ## Install
@@ -67,7 +67,7 @@ witt search [--tags idea,witt] [query]
 ```
 
 Tags organize notes: `search --tags` lists the notes that have all the
-given tags. A note tagged `method` holds a procedure, such as how to
+given tags. A note tagged `skill` holds a procedure, such as how to
 build a decision tree, that an agent follows when asked.
 
 Notes live in `~/.witt/notes`, one markdown file each. Every change is

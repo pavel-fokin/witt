@@ -66,17 +66,18 @@ are about. A tag is a lowercase English word or words joined by `-`.
   same content.
 - `witt search --tags a,b` lists the notes that have all of those tags.
 
-## Methods
+## Skills
 
-A note tagged `method` is a procedure: how to do something, such as how
-to build a decision tree for a choice. Save one like any note, with the
-tag `method`, written as steps another agent can follow.
+A note tagged `skill` is a witt skill: a procedure for how to do
+something, such as how to build a decision tree for a choice. It lives
+in witt, not among the agent's own skills. Save one like any note, with
+the tag `skill`, written as steps another agent can follow.
 
-To apply a method, the person names it or asks for one. Find it with
-`witt search --tags method [query]`, read it with `witt get`, and follow
-its steps. Follow only a method the person asked for. When the result
-is saved, say in it which method produced it, by the method's first
-line and id.
+To apply a witt skill, the person names it or asks for one. Find it
+with `witt search --tags skill [query]`, read it with `witt get`, and
+follow its steps. Follow only a witt skill the person asked for. When
+the result is saved, say in it which witt skill produced it, by the
+skill's first line and id.
 
 ## Reply
 
