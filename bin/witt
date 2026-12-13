@@ -118,11 +118,12 @@ slugify() {
 read_content() {
   [ -t 0 ] && return 0
   awk '
-    NR == 1 && $0 == "---" { fm = 1; buf = $0; next }
+    { l = $0; sub(/[ \t\r]+$/, "", l) }
+    NR == 1 && l == "---" { fm = 1; buf = $0; next }
     fm {
       buf = buf "\n" $0
-      if ($0 ~ /^id:/) hasid = 1
-      if ($0 == "---") { fm = 0; if (!hasid) { print buf; started = 1 } }
+      if (l ~ /^id:/) hasid = 1
+      if (l == "---") { fm = 0; if (!hasid) { print buf; started = 1 } }
       next
     }
     !started && /^[[:space:]]*$/ { next }
@@ -130,8 +131,14 @@ read_content() {
     END { if (fm) print buf }'
 }
 
+# Print a note's frontmatter block, trailing spaces and CRs dropped, as
+# NOTE_INFO reads it.
 frontmatter() {
-  awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }' "$1"
+  awk '
+    { sub(/[ \t\r]+$/, "") }
+    NR == 1 && $0 != "---" { exit }
+    { print }
+    NR > 1 && $0 == "---" { exit }' "$1"
 }
 
 new_frontmatter() {
