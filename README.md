@@ -1,12 +1,12 @@
 # witt
 
-`witt` is a thinking environment for humans and AI.
+Shared notes for a person and their AI agents.
 
-It provides a persistent, shared space for capturing thoughts, organizing knowledge, developing ideas, applying thinking methods, and collaborating across agents and projects.
-
-At its core, Witt consists of Markdown objects and a small set of tools for interacting with them.
-
-Rather than imposing a predefined structure, `witt` allows knowledge, representations, and ways of working to evolve through use.
+The aim is a thinking environment: a place where a person and AI form
+and revise understanding over months, across projects. witt starts
+from the smallest thing that might get there: markdown notes, their
+history, and methods an agent can follow. It grows only where use
+shows a need.
 
 ## Install
 

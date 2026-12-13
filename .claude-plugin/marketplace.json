@@ -3,7 +3,7 @@
   "owner": {
     "name": "pavel-fokin"
   },
-  "description": "witt, a thinking environment shared by a person and AI agents.",
+  "description": "witt, shared notes for a person and their AI agents.",
   "plugins": [
     {
       "name": "witt",
