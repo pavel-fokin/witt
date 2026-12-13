@@ -5,6 +5,14 @@
 - A design idea from the user is a proposal, not an order. Give an
   opinion first: agree or not, why, and what makes it work.
 
+## Workflow
+
+Work goes in two stages. First discuss: what the problem is, what
+changes and why, until the user agrees. Then do only what was agreed.
+Reading files and running commands that change nothing belong to the
+discussion. Anything that changes state (a file, a branch, an install,
+a config) waits for the user's go-ahead.
+
 ## Git
 
 Use conventional commit messages under 72 chars. Skip the body -- subject
