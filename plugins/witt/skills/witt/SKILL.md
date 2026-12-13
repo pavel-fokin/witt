@@ -12,7 +12,12 @@ description: >-
 witt is a space of notes that the person and agents share over months,
 across projects. Each note is a markdown file in `~/.witt/notes`, and
 every change is a git commit. Read and write notes only through the
-`witt` CLI. If `witt` is not on PATH, tell the person to install it.
+`witt` CLI. If `witt` is not found, stop and give the person this
+command to install it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pavel-fokin/witt/main/install.sh | sh
+```
 
 ## When
 
