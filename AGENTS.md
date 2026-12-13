@@ -4,6 +4,8 @@
 
 - A design idea from the user is a proposal, not an order. Give an
   opinion first: agree or not, why, and what makes it work.
+- Propose the smallest change that solves the problem. Mention
+  extensions only as "if needed later", with what would call for them.
 
 ## Workflow
 
@@ -12,6 +14,15 @@ changes and why, until the user agrees. Then do only what was agreed.
 Reading files and running commands that change nothing belong to the
 discussion. Anything that changes state (a file, a branch, an install,
 a config) waits for the user's go-ahead.
+
+Give the plan as a numbered list. Each item says what changes for the
+person and why, in plain words, not internal shorthand. The go-ahead is
+the person picking items ("do 1-3"). After a clarification, show the
+updated list instead of asking again whether to start.
+
+If the work needs a choice the plan did not cover (a behaviour, a flag,
+an interface), stop and name it before making it, not in the final
+report.
 
 ## Git
 
