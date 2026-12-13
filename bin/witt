@@ -113,16 +113,11 @@ slugify() {
 
 # Read the content from stdin. A leading frontmatter block with an id, as
 # `witt get` prints it, is dropped: the CLI owns the frontmatter. A leading
-# --- block without an id is content, such as a thematic break. With
-# "optional", no content prints nothing instead of failing.
+# --- block without an id is content, such as a thematic break. Prints
+# nothing when stdin is a terminal or holds no content.
 read_content() {
-  local optional=${1-}
-  if [ -t 0 ]; then
-    [ -n "$optional" ] && return 0
-    die "pipe the note's content on stdin"
-  fi
-  local content
-  content=$(awk '
+  [ -t 0 ] && return 0
+  awk '
     NR == 1 && $0 == "---" { fm = 1; buf = $0; next }
     fm {
       buf = buf "\n" $0
@@ -132,30 +127,22 @@ read_content() {
     }
     !started && /^[[:space:]]*$/ { next }
     { started = 1; print }
-    END { if (fm) print buf }')
-  [ -n "$content" ] || [ -n "$optional" ] || die "empty content"
-  [ -z "$content" ] || printf '%s\n' "$content"
+    END { if (fm) print buf }'
 }
 
-frontmatter() {
-  awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }' "$1"
-}
-
-# Print a note's content: the file without its frontmatter and the blank
-# lines after it.
-body() {
-  awk '
-    NR == 1 && $0 == "---" { fm = 1; next }
-    fm { if ($0 == "---") fm = 0; next }
+# note_part fm|body <file>: the note's frontmatter block, or its content
+# after the frontmatter and the blank lines that follow it.
+note_part() {
+  awk -v part="$1" '
+    NR == 1 && $0 == "---" { fm = 1 }
+    fm { if (part == "fm") print; if (NR > 1 && $0 == "---") fm = 0; next }
+    part == "fm" { exit }
     !started && /^[[:space:]]*$/ { next }
-    { started = 1; print }' "$1"
+    { started = 1; print }' "$2"
 }
 
-# new_frontmatter <id> [tags]
 new_frontmatter() {
-  printf -- '---\nid: %s\n' "$1"
-  [ -z "${2-}" ] || printf 'tags: [%s]\n' "${2//,/, }"
-  printf -- '---'
+  printf -- '---\nid: %s\n---' "$1"
 }
 
 # with_tags <frontmatter> <tags>: the frontmatter with its tags line
@@ -171,9 +158,8 @@ with_tags() {
 # trimmed, each once, joined by commas. Die on a tag that is not a-z0-9-.
 normalize_tags() {
   local parts=() t out=""
-  IFS=, read -ra parts <<<"$1"
+  IFS=, read -ra parts <<<"$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   for t in ${parts[@]+"${parts[@]}"}; do
-    t=$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')
     t=${t#"${t%%[![:space:]]*}"}
     t=${t%"${t##*[![:space:]]}"}
     case $t in
@@ -190,8 +176,10 @@ normalize_tags() {
 
 # For each note path on stdin, print "id<TAB>title<TAB>tags" in one pass: the
 # id from the frontmatter (the file name if it has none), the title from the
-# first non-blank line of the body, the tags joined by commas.
+# first non-blank line of the body, the tags joined by commas. With -v
+# want=a,b, print only the notes that have all of those tags.
 NOTE_INFO='
+BEGIN { nw = split(want, w, ",") }
 {
   f = $0; n = 0; fm = 0; id = ""; seen = 0; title = ""; tags = ""; tseen = 0
   while ((getline line < f) > 0) {
@@ -209,18 +197,13 @@ NOTE_INFO='
   }
   close(f)
   if (id == "") { id = f; sub(/.*\//, "", id); sub(/\.md$/, "", id) }
+  if (nw) {
+    split("", have)
+    m = split(tags, t, ",")
+    for (i = 1; i <= m; i++) have[t[i]] = 1
+    for (i = 1; i <= nw; i++) if (!(w[i] in have)) next
+  }
   print id "\t" title "\t" tags
-}'
-
-# Keep the NOTE_INFO lines whose tags include every tag in $want.
-TAG_FILTER='
-BEGIN { FS = "\t"; n = split(want, w, ",") }
-{
-  split("", have)
-  m = split($3, t, ",")
-  for (i = 1; i <= m; i++) have[t[i]] = 1
-  for (i = 1; i <= n; i++) if (!(w[i] in have)) next
-  print
 }'
 
 note_id() {
@@ -247,11 +230,12 @@ cmd_create() {
   local arg reason tags tags_set content id slug file
   parse_args "$@"
   content=$(read_content)
+  [ -n "$content" ] || die "pipe the note's content on stdin"
   sync
   id=$(new_id)
   slug=$(slugify "$arg")
   file="$NOTES/$id${slug:+-$slug}.md"
-  printf '%s\n\n%s\n' "$(new_frontmatter "$id" "$tags")" "$content" >"$file"
+  printf '%s\n\n%s\n' "$(with_tags "$(new_frontmatter "$id")" "$tags")" "$content" >"$file"
   commit "$(subject create "$id" "$slug" "$reason")"
   echo "$id"
 }
@@ -270,11 +254,13 @@ cmd_update() {
   id=$arg
   [ -n "$id" ] || die "usage: witt update <id> [-m reason] [--tags a,b] < content"
   check_id "$id"
-  content=$(read_content "$tags_set")
+  content=$(read_content)
+  [ -n "$content" ] || [ -n "$tags_set" ] ||
+    die "pipe the note's content on stdin"
   sync
   file=$(find_note "$id") || die "no note $id"
-  [ -n "$content" ] || content=$(body "$file")
-  fm=$(frontmatter "$file")
+  [ -n "$content" ] || content=$(note_part body "$file")
+  fm=$(note_part fm "$file")
   [ -n "$fm" ] || fm=$(new_frontmatter "$id")
   [ -z "$tags_set" ] || fm=$(with_tags "$fm" "$tags")
   printf '%s\n\n%s\n' "$fm" "$content" >"$file"
@@ -287,22 +273,21 @@ cmd_update() {
 }
 
 cmd_search() {
-  local words=() query="" want=""
+  local query="" want=""
   while [ $# -gt 0 ]; do
     case $1 in
       --tags)
         [ $# -ge 2 ] || die "--tags needs a list"
         want=$(normalize_tags "$2"); shift 2 ;;
-      *) words+=("$1"); shift ;;
+      *) query=${query:+$query }$1; shift ;;
     esac
   done
-  [ ${#words[@]} -eq 0 ] || query="${words[*]}"
   if [ -z "$query" ]; then
     list_notes
   else
     # grep exits 1 when a batch has no match; real errors still reach stderr.
     list_notes | xargs -0r grep -ilF --null -- "$query" || true
-  fi | newest_first | awk "$NOTE_INFO" | awk -v want="$want" "$TAG_FILTER"
+  fi | newest_first | awk -v want="$want" "$NOTE_INFO"
 }
 
 [ $# -gt 0 ] || { usage; exit 1; }
