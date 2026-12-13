@@ -9,11 +9,17 @@ NOTES="$WITT_HOME/notes"
 usage() {
   cat <<'EOF'
 usage:
-  witt create [slug] [-m reason] < content   save a new note, print its id
-  witt get <id>                              print a note
-  witt update <id> [-m reason] < content     replace a note's content
-  witt search [query]                        list notes, newest first
+  witt create [slug] [-m reason] [--tags a,b] < content
+      save a new note, print its id
+  witt get <id>
+      print a note
+  witt update <id> [-m reason] [--tags a,b] [< content]
+      replace a note's content; --tags replaces its tags, --tags "" drops
+      them, and with --tags the content may be left out to keep it
+  witt search [query]
+      list notes, newest first
 
+Tags are lowercase words of a-z, 0-9 and -, separated by commas.
 Notes live in $WITT_HOME/notes (default ~/.witt/notes). Every change is
 committed to git in $WITT_HOME.
 EOF
@@ -106,9 +112,14 @@ slugify() {
 
 # Read the content from stdin. A leading frontmatter block with an id, as
 # `witt get` prints it, is dropped: the CLI owns the frontmatter. A leading
-# --- block without an id is content, such as a thematic break.
+# --- block without an id is content, such as a thematic break. With
+# "optional", no content prints nothing instead of failing.
 read_content() {
-  [ -t 0 ] && die "pipe the note's content on stdin"
+  local optional=${1-}
+  if [ -t 0 ]; then
+    [ -n "$optional" ] && return 0
+    die "pipe the note's content on stdin"
+  fi
   local content
   content=$(awk '
     NR == 1 && $0 == "---" { fm = 1; buf = $0; next }
@@ -121,16 +132,59 @@ read_content() {
     !started && /^[[:space:]]*$/ { next }
     { started = 1; print }
     END { if (fm) print buf }')
-  [ -n "$content" ] || die "empty content"
-  printf '%s\n' "$content"
+  [ -n "$content" ] || [ -n "$optional" ] || die "empty content"
+  [ -z "$content" ] || printf '%s\n' "$content"
 }
 
 frontmatter() {
   awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }' "$1"
 }
 
+# Print a note's content: the file without its frontmatter and the blank
+# lines after it.
+body() {
+  awk '
+    NR == 1 && $0 == "---" { fm = 1; next }
+    fm { if ($0 == "---") fm = 0; next }
+    !started && /^[[:space:]]*$/ { next }
+    { started = 1; print }' "$1"
+}
+
+# new_frontmatter <id> [tags]
 new_frontmatter() {
-  printf -- '---\nid: %s\n---' "$1"
+  printf -- '---\nid: %s\n' "$1"
+  [ -z "${2-}" ] || printf 'tags: [%s]\n' "${2//,/, }"
+  printf -- '---'
+}
+
+# with_tags <frontmatter> <tags>: the frontmatter with its tags line
+# replaced, or dropped when tags is empty.
+with_tags() {
+  printf '%s\n' "$1" | awk -v tags="${2//,/, }" '
+    NR > 1 && $0 == "---" { if (tags != "") print "tags: [" tags "]"; print; next }
+    NR > 1 && /^tags:/ { next }
+    { print }'
+}
+
+# Print the tags of a comma-separated list as witt keeps them: lowercase,
+# trimmed, each once, joined by commas. Die on a tag that is not a-z0-9-.
+normalize_tags() {
+  local parts=() t out=""
+  IFS=, read -ra parts <<<"$1"
+  for t in ${parts[@]+"${parts[@]}"}; do
+    t=$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]')
+    t=${t#"${t%%[![:space:]]*}"}
+    t=${t%"${t##*[![:space:]]}"}
+    case $t in
+      '') continue ;;
+      -* | *[!a-z0-9-]*) die "bad tag: $t" ;;
+    esac
+    case ,$out, in
+      *,"$t",*) ;;
+      *) out=${out:+$out,}$t ;;
+    esac
+  done
+  printf '%s' "$out"
 }
 
 # For each note path on stdin, print "id<TAB>title" in one pass: the id from
@@ -158,12 +212,16 @@ note_id() {
   printf '%s\n' "$1" | awk "$NOTE_INFO" | cut -f 1
 }
 
-# Set the caller's $arg and $reason from: [arg] [-m reason]
+# Set the caller's $arg, $reason, $tags and $tags_set from:
+# [arg] [-m reason] [--tags a,b]
 parse_args() {
-  arg="" reason=""
+  arg="" reason="" tags="" tags_set=""
   while [ $# -gt 0 ]; do
     case $1 in
       -m) [ $# -ge 2 ] || die "-m needs a reason"; reason=$2; shift 2 ;;
+      --tags)
+        [ $# -ge 2 ] || die "--tags needs a list"
+        tags=$(normalize_tags "$2"); tags_set=1; shift 2 ;;
       -*) die "unknown option: $1" ;;
       *) [ -z "$arg" ] || die "too many arguments"; arg=$1; shift ;;
     esac
@@ -171,14 +229,14 @@ parse_args() {
 }
 
 cmd_create() {
-  local arg reason content id slug file
+  local arg reason tags tags_set content id slug file
   parse_args "$@"
   content=$(read_content)
   sync
   id=$(new_id)
   slug=$(slugify "$arg")
   file="$NOTES/$id${slug:+-$slug}.md"
-  printf '%s\n\n%s\n' "$(new_frontmatter "$id")" "$content" >"$file"
+  printf '%s\n\n%s\n' "$(new_frontmatter "$id" "$tags")" "$content" >"$file"
   commit "$(subject create "$id" "$slug" "$reason")"
   echo "$id"
 }
@@ -192,16 +250,18 @@ cmd_get() {
 }
 
 cmd_update() {
-  local arg reason id content file fm slug
+  local arg reason tags tags_set id content file fm slug
   parse_args "$@"
   id=$arg
-  [ -n "$id" ] || die "usage: witt update <id> [-m reason] < content"
+  [ -n "$id" ] || die "usage: witt update <id> [-m reason] [--tags a,b] < content"
   check_id "$id"
-  content=$(read_content)
+  content=$(read_content "$tags_set")
   sync
   file=$(find_note "$id") || die "no note $id"
+  [ -n "$content" ] || content=$(body "$file")
   fm=$(frontmatter "$file")
   [ -n "$fm" ] || fm=$(new_frontmatter "$id")
+  [ -z "$tags_set" ] || fm=$(with_tags "$fm" "$tags")
   printf '%s\n\n%s\n' "$fm" "$content" >"$file"
   slug=${file##*/}
   slug=${slug%.md}
