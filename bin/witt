@@ -16,8 +16,9 @@ usage:
   witt update <id> [-m reason] [--tags a,b] [< content]
       replace a note's content; --tags replaces its tags, --tags "" drops
       them, and with --tags the content may be left out to keep it
-  witt search [query]
-      list notes, newest first
+  witt search [--tags a,b] [query]
+      list notes newest first, as id, title and tags; --tags keeps the
+      notes that have all of the tags
 
 Tags are lowercase words of a-z, 0-9 and -, separated by commas.
 Notes live in $WITT_HOME/notes (default ~/.witt/notes). Every change is
@@ -187,25 +188,39 @@ normalize_tags() {
   printf '%s' "$out"
 }
 
-# For each note path on stdin, print "id<TAB>title" in one pass: the id from
-# the frontmatter (the file name if it has none), the title from the first
-# non-blank line of the body.
+# For each note path on stdin, print "id<TAB>title<TAB>tags" in one pass: the
+# id from the frontmatter (the file name if it has none), the title from the
+# first non-blank line of the body, the tags joined by commas.
 NOTE_INFO='
 {
-  f = $0; n = 0; fm = 0; id = ""; seen = 0; title = ""
+  f = $0; n = 0; fm = 0; id = ""; seen = 0; title = ""; tags = ""; tseen = 0
   while ((getline line < f) > 0) {
     sub(/[ \t\r]+$/, "", line)
     if (++n == 1 && line == "---") { fm = 1; continue }
     if (fm) {
       if (line == "---") fm = 0
       else if (!seen && sub(/^id: */, "", line)) { id = line; seen = 1 }
+      else if (!tseen && sub(/^tags:/, "", line)) {
+        tags = tolower(line); gsub(/[][" \t]/, "", tags); tseen = 1
+      }
       continue
     }
     if (line ~ /[^[:space:]]/) { title = line; sub(/^#* */, "", title); break }
   }
   close(f)
   if (id == "") { id = f; sub(/.*\//, "", id); sub(/\.md$/, "", id) }
-  print id "\t" title
+  print id "\t" title "\t" tags
+}'
+
+# Keep the NOTE_INFO lines whose tags include every tag in $want.
+TAG_FILTER='
+BEGIN { FS = "\t"; n = split(want, w, ",") }
+{
+  split("", have)
+  m = split($3, t, ",")
+  for (i = 1; i <= m; i++) have[t[i]] = 1
+  for (i = 1; i <= n; i++) if (!(w[i] in have)) next
+  print
 }'
 
 note_id() {
@@ -272,12 +287,22 @@ cmd_update() {
 }
 
 cmd_search() {
-  if [ $# -eq 0 ]; then
+  local words=() query="" want=""
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --tags)
+        [ $# -ge 2 ] || die "--tags needs a list"
+        want=$(normalize_tags "$2"); shift 2 ;;
+      *) words+=("$1"); shift ;;
+    esac
+  done
+  [ ${#words[@]} -eq 0 ] || query="${words[*]}"
+  if [ -z "$query" ]; then
     list_notes
   else
     # grep exits 1 when a batch has no match; real errors still reach stderr.
-    list_notes | xargs -0r grep -ilF --null -- "$*" || true
-  fi | newest_first | awk "$NOTE_INFO"
+    list_notes | xargs -0r grep -ilF --null -- "$query" || true
+  fi | newest_first | awk "$NOTE_INFO" | awk -v want="$want" "$TAG_FILTER"
 }
 
 [ $# -gt 0 ] || { usage; exit 1; }
