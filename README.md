@@ -62,8 +62,7 @@ Restart the agent to load the new version.
 ```sh
 echo "a thought" | witt create some-slug --tags idea   # prints the id
 witt get <id>
-echo "a revised thought" | witt update <id> -m "why it changed"
-witt update <id> --tags idea,witt </dev/null           # retag only
+echo "a revised thought" | witt update <id> -m "why it changed" --tags idea,witt
 witt search [--tags idea,witt] [query]
 ```
 

@@ -39,7 +39,6 @@ witt get <id>
 witt update <id> [-m reason] [--tags a,b] <<'EOF'     # replaces the whole content
 ...content...
 EOF
-witt update <id> --tags a,b </dev/null    # changes only the tags
 witt search [--tags a,b] [query]          # id, first line and tags, newest first
 ```
 
@@ -63,7 +62,8 @@ are about. A tag is a lowercase English word or words joined by `-`.
 - Before choosing tags, run `witt search` and reuse the tags already
   there. Make a new tag only when none fits.
 - `--tags` on `update` replaces all the note's tags; `--tags ""` drops
-  them.
+  them. To change only the tags, `get` the note and `update` it with the
+  same content.
 - `witt search --tags a,b` lists the notes that have all of those tags.
 
 ## Methods

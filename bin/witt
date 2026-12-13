@@ -13,9 +13,9 @@ usage:
       save a new note, print its id
   witt get <id>
       print a note
-  witt update <id> [-m reason] [--tags a,b] [< content]
+  witt update <id> [-m reason] [--tags a,b] < content
       replace a note's content; --tags replaces its tags, --tags "" drops
-      them, and with --tags the content may be left out to keep it
+      them
   witt search [--tags a,b] [query]
       list notes newest first, as id, title and tags; --tags keeps the
       notes that have all of the tags
@@ -130,15 +130,8 @@ read_content() {
     END { if (fm) print buf }'
 }
 
-# note_part fm|body <file>: the note's frontmatter block, or its content
-# after the frontmatter and the blank lines that follow it.
-note_part() {
-  awk -v part="$1" '
-    NR == 1 && $0 == "---" { fm = 1 }
-    fm { if (part == "fm") print; if (NR > 1 && $0 == "---") fm = 0; next }
-    part == "fm" { exit }
-    !started && /^[[:space:]]*$/ { next }
-    { started = 1; print }' "$2"
+frontmatter() {
+  awk 'NR == 1 && $0 != "---" { exit } { print } NR > 1 && $0 == "---" { exit }' "$1"
 }
 
 new_frontmatter() {
@@ -255,12 +248,10 @@ cmd_update() {
   [ -n "$id" ] || die "usage: witt update <id> [-m reason] [--tags a,b] < content"
   check_id "$id"
   content=$(read_content)
-  [ -n "$content" ] || [ -n "$tags_set" ] ||
-    die "pipe the note's content on stdin"
+  [ -n "$content" ] || die "pipe the note's content on stdin"
   sync
   file=$(find_note "$id") || die "no note $id"
-  [ -n "$content" ] || content=$(note_part body "$file")
-  fm=$(note_part fm "$file")
+  fm=$(frontmatter "$file")
   [ -n "$fm" ] || fm=$(new_frontmatter "$id")
   [ -z "$tags_set" ] || fm=$(with_tags "$fm" "$tags")
   printf '%s\n\n%s\n' "$fm" "$content" >"$file"
