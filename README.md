@@ -60,11 +60,16 @@ Restart the agent to load the new version.
 ## Use
 
 ```sh
-echo "a thought" | witt create some-slug   # prints the id
+echo "a thought" | witt create some-slug --tags idea   # prints the id
 witt get <id>
 echo "a revised thought" | witt update <id> -m "why it changed"
-witt search [query]
+witt update <id> --tags idea,witt </dev/null           # retag only
+witt search [--tags idea,witt] [query]
 ```
+
+Tags organize notes: `search --tags` lists the notes that have all the
+given tags. A note tagged `method` holds a procedure, such as how to
+build a decision tree, that an agent follows when asked.
 
 Notes live in `~/.witt/notes`, one markdown file each. Every change is
 a git commit in `~/.witt`. Set `WITT_HOME` to use another place.

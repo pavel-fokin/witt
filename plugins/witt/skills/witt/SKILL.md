@@ -32,14 +32,15 @@ Read only when the person asks, or refers to something in witt.
 ## Commands
 
 ```sh
-witt create [slug] [-m reason] <<'EOF'   # prints the new id
+witt create [slug] [-m reason] [--tags a,b] <<'EOF'   # prints the new id
 ...content...
 EOF
 witt get <id>
-witt update <id> [-m reason] <<'EOF'     # replaces the whole content
+witt update <id> [-m reason] [--tags a,b] <<'EOF'     # replaces the whole content
 ...content...
 EOF
-witt search [query]                       # id and first line, newest first
+witt update <id> --tags a,b </dev/null    # changes only the tags
+witt search [--tags a,b] [query]          # id, first line and tags, newest first
 ```
 
 - Content is markdown. The CLI adds the frontmatter with the id.
@@ -51,6 +52,31 @@ witt search [query]                       # id and first line, newest first
 - When the understanding changes, not only the wording, pass `-m` with
   the reason. It becomes the commit message, the record of why the
   thought moved.
+
+## Tags
+
+Tags organize notes so the person and agents can find them by what they
+are about. A tag is a lowercase English word or words joined by `-`.
+
+- Tag a note when the person asks to tag or organize it, with the tags
+  they ask for.
+- Before choosing tags, run `witt search` and reuse the tags already
+  there. Make a new tag only when none fits.
+- `--tags` on `update` replaces all the note's tags; `--tags ""` drops
+  them.
+- `witt search --tags a,b` lists the notes that have all of those tags.
+
+## Methods
+
+A note tagged `method` is a procedure: how to do something, such as how
+to build a decision tree for a choice. Save one like any note, with the
+tag `method`, written as steps another agent can follow.
+
+To apply a method, the person names it or asks for one. Find it with
+`witt search --tags method [query]`, read it with `witt get`, and follow
+its steps. Follow only a method the person asked for. When the result
+is saved, say in it which method produced it, by the method's first
+line and id.
 
 ## Reply
 
