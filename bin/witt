@@ -16,6 +16,8 @@ usage:
   witt update <id> [-m reason] [--tags a,b] < content
       replace a note's content; --tags replaces its tags, --tags "" drops
       them
+  witt rename <id> <slug> [-m reason]
+      change the slug in a note's file name; its id stays
   witt search [--tags a,b] [query]
       list notes newest first, as id, title and tags; --tags keeps the
       notes that have all of the tags
@@ -154,6 +156,23 @@ with_tags() {
     { print }'
 }
 
+# with_id <file> <frontmatter> <id>: the file's text with the id added to its
+# frontmatter, or to a new one when it has none or it is never closed.
+with_id() {
+  case $2 in
+    ---*$'\n'---)
+      awk -v id="$3" '
+        NR == 1 { print; print "id: " id; fm = 1; next }
+        fm && /^---[ \t\r]*$/ { fm = 0 }
+        fm && /^id:[ \t\r]*$/ { next }
+        { print }' "$1" ;;
+    *)
+      new_frontmatter "$3"
+      printf '\n\n'
+      cat "$1" ;;
+  esac
+}
+
 # Print the tags of a comma-separated list as witt keeps them: lowercase,
 # trimmed, each once, joined by commas. Die on a tag that is not a-z0-9-.
 normalize_tags() {
@@ -270,6 +289,42 @@ cmd_update() {
   echo "$id"
 }
 
+cmd_rename() {
+  local id="" slug="" reason="" name="" file fm target
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -m) [ $# -ge 2 ] || die "-m needs a reason"; reason=$2; shift 2 ;;
+      -*) die "unknown option: $1" ;;
+      *)
+        if [ -z "$id" ]; then id=$1
+        elif [ -z "$name" ]; then name=$1
+        else die "too many arguments"
+        fi
+        shift ;;
+    esac
+  done
+  [ -n "$id" ] && [ -n "$name" ] || die "usage: witt rename <id> <slug> [-m reason]"
+  check_id "$id"
+  slug=$(slugify "$name")
+  [ -n "$slug" ] || die "bad slug: $name (use a-z, 0-9 and -)"
+  sync
+  file=$(find_note "$id") || die "no note $id"
+  target="$NOTES/$id-$slug.md"
+  if [ -e "$target" ] && ! [ "$target" -ef "$file" ]; then
+    die "file exists: $target"
+  fi
+  # A file without an id takes its id from its name: write it in first.
+  fm=$(frontmatter "$file")
+  if ! grep -q '^id: *[^ ]' <<<"$fm"; then
+    with_id "$file" "$fm" "$id" >"$WITT_HOME/.rename.tmp"
+    touch -r "$file" "$WITT_HOME/.rename.tmp"
+    mv "$WITT_HOME/.rename.tmp" "$file"
+  fi
+  [ "$file" = "$target" ] || mv "$file" "$target"
+  commit "$(subject rename "$id" "$slug" "$reason")"
+  echo "$id"
+}
+
 cmd_search() {
   local query="" want=""
   while [ $# -gt 0 ]; do
@@ -295,6 +350,7 @@ case $cmd in
   create) cmd_create "$@" ;;
   get) cmd_get "$@" ;;
   update) cmd_update "$@" ;;
+  rename) cmd_rename "$@" ;;
   search) cmd_search "$@" ;;
   -h | --help | help) usage ;;
   *) usage >&2; exit 1 ;;

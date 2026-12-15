@@ -63,6 +63,7 @@ Restart the agent to load the new version.
 echo "a thought" | witt create some-slug --tags idea   # prints the id
 witt get <id>
 echo "a revised thought" | witt update <id> -m "why it changed" --tags idea,witt
+witt rename <id> new-slug                              # changes the file name, not the id
 witt search [--tags idea,witt] [query]
 ```
 
