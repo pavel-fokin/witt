@@ -35,7 +35,7 @@ Read only when the person asks, or refers to something in witt.
 witt create [slug] [-m reason] [--tags a,b] <<'EOF'   # prints the new id
 ...content...
 EOF
-witt get <id>
+witt read <id>
 witt update <id> [-m reason] [--tags a,b] <<'EOF'     # replaces the whole content
 ...content...
 EOF
@@ -48,7 +48,7 @@ witt search [--tags a,b] [query]          # id, first line and tags, newest firs
 - The slug is a few lowercase English words in the note's file name, for
   the person who reads the files. Name what the note is about, not its
   current conclusion. `rename` a note only when the person asks.
-- To revise a note, `get` it, then `update` it with the full new
+- To revise a note, `read` it, then `update` it with the full new
   content. Revise the existing note rather than create a near-copy.
 - When the understanding changes, not only the wording, pass `-m` with
   the reason. It becomes the commit message, the record of why the
@@ -64,7 +64,7 @@ are about. A tag is a lowercase English word or words joined by `-`.
 - Before choosing tags, run `witt search` and reuse the tags already
   there. Make a new tag only when none fits.
 - `--tags` on `update` replaces all the note's tags; `--tags ""` drops
-  them. To change only the tags, `get` the note and `update` it with the
+  them. To change only the tags, `read` the note and `update` it with the
   same content.
 - `witt search --tags a,b` lists the notes that have all of those tags.
 
@@ -76,7 +76,7 @@ in witt, not among the agent's own skills. Save one like any note, with
 the tag `skill`, written as steps another agent can follow.
 
 To apply a witt skill, the person names it or asks for one. Find it
-with `witt search --tags skill [query]`, read it with `witt get`, and
+with `witt search --tags skill [query]`, read it with `witt read`, and
 follow its steps. Follow only a witt skill the person asked for. When
 the result is saved, say in it which witt skill produced it, by the
 skill's first line and id.

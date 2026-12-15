@@ -11,7 +11,7 @@ usage() {
 usage:
   witt create [slug] [-m reason] [--tags a,b] < content
       save a new note, print its id
-  witt get <id>
+  witt read <id>
       print a note
   witt update <id> [-m reason] [--tags a,b] < content
       replace a note's content; --tags replaces its tags, --tags "" drops
@@ -114,7 +114,7 @@ slugify() {
 }
 
 # Read the content from stdin. A leading frontmatter block with an id, as
-# `witt get` prints it, is dropped: the CLI owns the frontmatter. A leading
+# `witt read` prints it, is dropped: the CLI owns the frontmatter. A leading
 # --- block without an id is content, such as a thematic break. Prints
 # nothing when stdin is a terminal or holds no content.
 read_content() {
@@ -259,8 +259,8 @@ cmd_create() {
   echo "$id"
 }
 
-cmd_get() {
-  [ $# -eq 1 ] || die "usage: witt get <id>"
+cmd_read() {
+  [ $# -eq 1 ] || die "usage: witt read <id>"
   check_id "$1"
   local file
   file=$(find_note "$1") || die "no note $1"
@@ -348,7 +348,7 @@ cmd=$1
 shift
 case $cmd in
   create) cmd_create "$@" ;;
-  get) cmd_get "$@" ;;
+  read) cmd_read "$@" ;;
   update) cmd_update "$@" ;;
   rename) cmd_rename "$@" ;;
   search) cmd_search "$@" ;;
