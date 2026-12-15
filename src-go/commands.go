@@ -38,11 +38,11 @@ func create(s store, args []string) error {
 	if err != nil {
 		return err
 	}
-	var doc document
-	doc.setID(id)
-	doc.setTags(tags)
-	doc.setContent(content)
-	text, err := doc.text()
+	var n note
+	n.setID(id)
+	n.setTags(tags)
+	n.setContent(content)
+	text, err := n.text()
 	if err != nil {
 		return err
 	}
@@ -59,11 +59,11 @@ func read(s store, args []string) error {
 	if err != nil {
 		return err
 	}
-	n, err := s.find(args[0])
+	stored, err := s.find(args[0])
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(os.Stdout, n.file.text)
+	_, err = io.WriteString(os.Stdout, stored.file.text)
 	return err
 }
 
@@ -79,7 +79,7 @@ func update(s store, args []string) error {
 	if err != nil {
 		return err
 	}
-	n, err := s.find(args[0])
+	stored, err := s.find(args[0])
 	if err != nil {
 		return err
 	}
@@ -88,20 +88,20 @@ func update(s store, args []string) error {
 		return err
 	}
 
-	n.doc.setID(n.id)
+	stored.note.setID(stored.id)
 	if flags.Changed("tags") {
-		n.doc.setTags(tags)
+		stored.note.setTags(tags)
 	}
-	n.doc.setContent(content)
-	text, err := n.doc.text()
+	stored.note.setContent(content)
+	text, err := stored.note.text()
 	if err != nil {
 		return err
 	}
-	updated := file{name: n.file.name, text: text}
-	if err := s.save(n.file, updated, commitMessage("update", n.id, n.slug(), *reason)); err != nil {
+	updated := file{name: stored.file.name, text: text}
+	if err := s.save(stored.file, updated, commitMessage("update", stored.id, stored.slug(), *reason)); err != nil {
 		return err
 	}
-	fmt.Println(n.id)
+	fmt.Println(stored.id)
 	return nil
 }
 
@@ -116,22 +116,22 @@ func rename(s store, args []string) error {
 	if slug == "" {
 		return fmt.Errorf("slug %q has no letters a-z or digits", args[1])
 	}
-	n, err := s.find(args[0])
+	stored, err := s.find(args[0])
 	if err != nil {
 		return err
 	}
 
 	// The new file name no longer gives the id, so the frontmatter has to.
-	n.doc.setID(n.id)
-	text, err := n.doc.text()
+	stored.note.setID(stored.id)
+	text, err := stored.note.text()
 	if err != nil {
 		return err
 	}
-	renamed := file{name: fileName(n.id, slug), text: text, modTime: n.file.modTime}
-	if err := s.save(n.file, renamed, commitMessage("rename", n.id, slug, *reason)); err != nil {
+	renamed := file{name: fileName(stored.id, slug), text: text, modTime: stored.file.modTime}
+	if err := s.save(stored.file, renamed, commitMessage("rename", stored.id, slug, *reason)); err != nil {
 		return err
 	}
-	fmt.Println(n.id)
+	fmt.Println(stored.id)
 	return nil
 }
 
@@ -157,16 +157,16 @@ func search(s store, args []string) error {
 	if err != nil {
 		return err
 	}
-	slices.SortStableFunc(notes, func(a, b note) int {
+	slices.SortStableFunc(notes, func(a, b storedNote) int {
 		return b.file.modTime.Compare(a.file.modTime)
 	})
-	for _, n := range notes {
-		if !n.hasTags(tags) || !query.MatchString(n.file.text) {
+	for _, stored := range notes {
+		if !stored.hasTags(tags) || !query.MatchString(stored.file.text) {
 			continue
 		}
-		title := printable(n.doc.title())
-		tags := printable(strings.Join(n.doc.tags(), ","))
-		if _, err := fmt.Printf("%s\t%s\t%s\n", n.id, title, tags); err != nil {
+		title := printable(stored.note.title())
+		tags := printable(strings.Join(stored.note.tags(), ","))
+		if _, err := fmt.Printf("%s\t%s\t%s\n", stored.id, title, tags); err != nil {
 			return err
 		}
 	}
@@ -210,23 +210,6 @@ func parseArgs(flags *pflag.FlagSet, args []string, minArgs, maxArgs int) ([]str
 	return flags.Args(), nil
 }
 
-var validTag = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-
-func parseTags(list string) ([]string, error) {
-	var tags []string
-	for tag := range strings.SplitSeq(list, ",") {
-		tag = strings.ToLower(strings.TrimSpace(tag))
-		if tag == "" || slices.Contains(tags, tag) {
-			continue
-		}
-		if !validTag.MatchString(tag) {
-			return nil, fmt.Errorf("bad tag %q: use a-z, 0-9 and -, not starting with -", tag)
-		}
-		tags = append(tags, tag)
-	}
-	return tags, nil
-}
-
 // readContent reads the content of a note from stdin. Frontmatter with an id
 // is dropped, so that the output of witt read can be passed to witt update.
 func readContent(stdin *os.File) (string, error) {
@@ -242,8 +225,8 @@ func readContent(stdin *os.File) (string, error) {
 		return "", err
 	}
 	content := trimBlankLines(string(input))
-	if doc := parseDocument(content); doc.id() != "" {
-		content = trimBlankLines(doc.content)
+	if n := parseNote(content); n.id() != "" {
+		content = trimBlankLines(n.content)
 	}
 	if content == "" {
 		return "", errors.New("no content on stdin")

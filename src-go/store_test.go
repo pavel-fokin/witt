@@ -8,21 +8,6 @@ import (
 	"time"
 )
 
-func TestSlugify(t *testing.T) {
-	tests := []struct{ text, want string }{
-		{"  Some, BIG idea! ", "some-big-idea"},
-		{"a -- b", "a-b"},
-		{"идея", ""},
-		{strings.Repeat("a", 39) + "-bc", strings.Repeat("a", 39)},
-		{strings.Repeat("a", 50), strings.Repeat("a", 40)},
-	}
-	for _, tt := range tests {
-		if got := slugify(tt.text); got != tt.want {
-			t.Errorf("slugify(%q) = %q, want %q", tt.text, got, tt.want)
-		}
-	}
-}
-
 func TestFileName(t *testing.T) {
 	tests := []struct{ id, slug, want string }{
 		{"k3f9x", "", "k3f9x.md"},
@@ -36,7 +21,7 @@ func TestFileName(t *testing.T) {
 	}
 }
 
-func TestNoteSlug(t *testing.T) {
+func TestStoredNoteSlug(t *testing.T) {
 	tests := []struct{ name, text, want string }{
 		{"a-some-slug.md", "---\nid: a\n---\n", "some-slug"},
 		{"a.md", "---\nid: a\n---\n", ""},
@@ -44,7 +29,7 @@ func TestNoteSlug(t *testing.T) {
 		{"no-id.md", "text", ""},
 	}
 	for _, tt := range tests {
-		if got := newNote(file{name: tt.name, text: tt.text}).slug(); got != tt.want {
+		if got := newStoredNote(file{name: tt.name, text: tt.text}).slug(); got != tt.want {
 			t.Errorf("slug of %s = %q, want %q", tt.name, got, tt.want)
 		}
 	}

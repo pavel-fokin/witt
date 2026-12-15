@@ -10,13 +10,13 @@ import (
 	"strings"
 )
 
-// repository is the git repository that keeps the history of the notes.
-type repository struct {
+// repo is the git repository that keeps the history of the notes.
+type repo struct {
 	dir string
 }
 
 // init makes the repository, or does nothing if there is one.
-func (r repository) init() error {
+func (r repo) init() error {
 	if _, err := os.Stat(filepath.Join(r.dir, ".git")); err == nil {
 		return nil
 	}
@@ -25,7 +25,7 @@ func (r repository) init() error {
 }
 
 // commitNotes commits all changes in the notes folder, if there are any.
-func (r repository) commitNotes(message string) error {
+func (r repo) commitNotes(message string) error {
 	if _, err := r.git("add", "--all", "--", "notes"); err != nil {
 		return err
 	}
@@ -43,13 +43,13 @@ func (r repository) commitNotes(message string) error {
 
 // hasIdentity reports whether the person has told git their name and email.
 // Without useConfigOnly git would make them up from the user and host names.
-func (r repository) hasIdentity() bool {
+func (r repo) hasIdentity() bool {
 	_, err := r.git("-c", "user.useConfigOnly=true", "var", "GIT_COMMITTER_IDENT")
 	return err == nil
 }
 
 // git runs a git command in the repository and returns its output.
-func (r repository) git(args ...string) (string, error) {
+func (r repo) git(args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = r.dir
 	// Set when witt runs inside a git hook, these point to another repository.

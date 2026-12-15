@@ -7,14 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 )
-
-const maxSlugLength = 40
 
 // store is the folder with the notes and their git repository.
 type store struct {
@@ -28,23 +25,25 @@ type file struct {
 	modTime time.Time // zero for a file that is yet to be written
 }
 
-type note struct {
+// storedNote is a note together with its file. Its id is the one in the
+// frontmatter, or the file name if there is none.
+type storedNote struct {
 	id   string
 	file file
-	doc  document
+	note note
 }
 
-func newNote(f file) note {
-	doc := parseDocument(f.text)
-	id := doc.id()
+func newStoredNote(f file) storedNote {
+	n := parseNote(f.text)
+	id := n.id()
 	if id == "" {
 		id = printable(strings.TrimSuffix(f.name, ".md"))
 	}
-	return note{id: id, file: f, doc: doc}
+	return storedNote{id: id, file: f, note: n}
 }
 
 // slug returns the slug in the file name, or "" if witt did not name the file.
-func (n note) slug() string {
+func (n storedNote) slug() string {
 	slug, ok := strings.CutPrefix(n.file.name, strings.TrimSuffix(fileName(n.id, ""), ".md")+"-")
 	if !ok {
 		return ""
@@ -52,10 +51,10 @@ func (n note) slug() string {
 	return strings.TrimSuffix(slug, ".md")
 }
 
-func (n note) hasTags(tags []string) bool {
+func (n storedNote) hasTags(tags []string) bool {
 	for _, tag := range tags {
 		same := func(t string) bool { return strings.EqualFold(t, tag) }
-		if !slices.ContainsFunc(n.doc.tags(), same) {
+		if !slices.ContainsFunc(n.note.tags(), same) {
 			return false
 		}
 	}
@@ -63,7 +62,7 @@ func (n note) hasTags(tags []string) bool {
 }
 
 // notes reads all notes.
-func (s store) notes() ([]note, error) {
+func (s store) notes() ([]storedNote, error) {
 	entries, err := os.ReadDir(s.path(""))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -71,7 +70,7 @@ func (s store) notes() ([]note, error) {
 	if err != nil {
 		return nil, err
 	}
-	var notes []note
+	var notes []storedNote
 	for _, entry := range entries {
 		name := entry.Name()
 		if !entry.Type().IsRegular() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".md") {
@@ -85,25 +84,25 @@ func (s store) notes() ([]note, error) {
 		if err != nil {
 			return nil, err
 		}
-		notes = append(notes, newNote(file{name: name, text: string(text), modTime: info.ModTime()}))
+		notes = append(notes, newStoredNote(file{name: name, text: string(text), modTime: info.ModTime()}))
 	}
 	return notes, nil
 }
 
 // find returns the note with the id.
-func (s store) find(id string) (note, error) {
+func (s store) find(id string) (storedNote, error) {
 	notes, err := s.notes()
 	if err != nil {
-		return note{}, err
+		return storedNote{}, err
 	}
-	notes = slices.DeleteFunc(notes, func(n note) bool { return n.id != id })
+	notes = slices.DeleteFunc(notes, func(n storedNote) bool { return n.id != id })
 	switch len(notes) {
 	case 0:
-		return note{}, fmt.Errorf("no note %q", id)
+		return storedNote{}, fmt.Errorf("no note %q", id)
 	case 1:
 		return notes[0], nil
 	default:
-		return note{}, fmt.Errorf("several notes have the id %q: %s and %s", id, notes[0].file.name, notes[1].file.name)
+		return storedNote{}, fmt.Errorf("several notes have the id %q: %s and %s", id, notes[0].file.name, notes[1].file.name)
 	}
 }
 
@@ -115,7 +114,7 @@ func (s store) newID() (string, error) {
 	}
 	for {
 		id := strings.ToLower(rand.Text()[:5]) // a-z and 2-7
-		if !slices.ContainsFunc(notes, func(n note) bool { return n.id == id }) {
+		if !slices.ContainsFunc(notes, func(n storedNote) bool { return n.id == id }) {
 			return id, nil
 		}
 	}
@@ -135,17 +134,17 @@ func (s store) save(from, to file, message string) error {
 	if err := os.MkdirAll(s.path(""), 0o755); err != nil {
 		return err
 	}
-	repo := repository{dir: s.home}
-	if err := repo.init(); err != nil {
+	r := repo{dir: s.home}
+	if err := r.init(); err != nil {
 		return err
 	}
-	if err := repo.commitNotes("sync: edits made outside witt"); err != nil {
+	if err := r.commitNotes("sync: edits made outside witt"); err != nil {
 		return err
 	}
 
 	err := s.replace(from, to)
 	if err == nil {
-		err = repo.commitNotes(message)
+		err = r.commitNotes(message)
 	}
 	if err != nil {
 		return errors.Join(err, s.replace(to, from))
@@ -186,17 +185,6 @@ func fileName(id, slug string) string {
 		name += "-" + slug
 	}
 	return name + ".md"
-}
-
-var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
-
-// slugify makes a slug out of any text. It may come out empty.
-func slugify(text string) string {
-	slug := strings.Trim(notSlug.ReplaceAllString(strings.ToLower(text), "-"), "-")
-	if len(slug) > maxSlugLength {
-		slug = strings.TrimRight(slug[:maxSlugLength], "-")
-	}
-	return slug
 }
 
 // printable replaces tabs, line breaks and other control characters by spaces,

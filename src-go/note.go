@@ -8,10 +8,10 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// document is the text of a note: YAML frontmatter, if any, and the content.
+// note is the text of a note: YAML frontmatter, if any, and the content.
 // The frontmatter is kept as a YAML node, so that fields witt does not know
 // stay as they are.
-type document struct {
+type note struct {
 	front   string     // the frontmatter as written, with its `---` lines
 	fields  *yaml.Node // the frontmatter parsed, a mapping
 	edited  bool       // fields have changed and front is out of date
@@ -22,19 +22,19 @@ type document struct {
 // is the YAML between the `---` lines.
 var frontmatter = regexp.MustCompile(`\A---\r?\n((?:.*\n)*?)---\r?(?:\n(?:\s*\n)?|\z)`)
 
-// parseDocument splits a text into frontmatter and content. A block that is
+// parseNote splits a text into frontmatter and content. A block that is
 // not a valid YAML mapping is content, like one that is never closed.
-func parseDocument(text string) document {
+func parseNote(text string) note {
 	match := frontmatter.FindStringSubmatch(text)
 	if match == nil {
-		return document{content: text}
+		return note{content: text}
 	}
 	front, header := match[0], match[1]
 	fields, ok := parseMapping(header)
 	if !ok {
-		return document{content: text}
+		return note{content: text}
 	}
-	return document{front: front, fields: fields, content: text[len(front):]}
+	return note{front: front, fields: fields, content: text[len(front):]}
 }
 
 // parseMapping parses YAML that is a single mapping or empty.
@@ -50,35 +50,35 @@ func parseMapping(text string) (mapping *yaml.Node, ok bool) {
 	return root, len(docs) == 1 && root.Kind == yaml.MappingNode
 }
 
-// text returns the document as it is written to a file.
-func (d document) text() (string, error) {
-	if !d.edited {
-		return d.front + d.content, nil
+// text returns the note as it is written to a file.
+func (n note) text() (string, error) {
+	if !n.edited {
+		return n.front + n.content, nil
 	}
-	header, err := yaml.Dump(d.fields, yaml.WithLineWidth(-1))
+	header, err := yaml.Dump(n.fields, yaml.WithLineWidth(-1))
 	if err != nil {
 		return "", err
 	}
-	return "---\n" + string(header) + "---\n\n" + d.content, nil
+	return "---\n" + string(header) + "---\n\n" + n.content, nil
 }
 
 // id returns the id as written in the frontmatter, or "" if it has none.
-func (d document) id() string {
-	if node := d.field("id"); node != nil && node.Kind == yaml.ScalarNode {
+func (n note) id() string {
+	if node := n.field("id"); node != nil && node.Kind == yaml.ScalarNode {
 		return printable(node.Value)
 	}
 	return ""
 }
 
 // setID adds the id to the frontmatter if it has none.
-func (d *document) setID(id string) {
-	if d.id() == "" {
-		d.setField("id", scalar(id))
+func (n *note) setID(id string) {
+	if n.id() == "" {
+		n.setField("id", scalar(id))
 	}
 }
 
-func (d document) tags() []string {
-	node := d.field("tags")
+func (n note) tags() []string {
+	node := n.field("tags")
 	if node == nil || node.Kind != yaml.SequenceNode {
 		return nil
 	}
@@ -92,66 +92,66 @@ func (d document) tags() []string {
 }
 
 // setTags replaces the tags. Without tags it removes the field.
-func (d *document) setTags(tags []string) {
+func (n *note) setTags(tags []string) {
 	if len(tags) == 0 {
-		d.setField("tags", nil)
+		n.setField("tags", nil)
 		return
 	}
 	list := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
 	for _, tag := range tags {
 		list.Content = append(list.Content, scalar(tag))
 	}
-	d.setField("tags", list)
+	n.setField("tags", list)
 }
 
 // title returns the first non-blank line of the content without leading #s.
-func (d document) title() string {
-	line, _, _ := strings.Cut(strings.TrimSpace(d.content), "\n")
+func (n note) title() string {
+	line, _, _ := strings.Cut(strings.TrimSpace(n.content), "\n")
 	return strings.TrimSpace(strings.TrimLeft(line, "#"))
 }
 
-func (d *document) setContent(content string) {
-	if d.front != "" && !strings.HasSuffix(d.front, "\n") {
-		d.front += "\n"
+func (n *note) setContent(content string) {
+	if n.front != "" && !strings.HasSuffix(n.front, "\n") {
+		n.front += "\n"
 	}
-	d.content = content + "\n"
+	n.content = content + "\n"
 }
 
 // field returns the value of a frontmatter field, or nil if it is not there.
-func (d document) field(key string) *yaml.Node {
-	if i := d.fieldIndex(key); i >= 0 {
-		return d.fields.Content[i+1]
+func (n note) field(key string) *yaml.Node {
+	if i := n.fieldIndex(key); i >= 0 {
+		return n.fields.Content[i+1]
 	}
 	return nil
 }
 
 // setField sets a frontmatter field, or removes it if value is nil.
-func (d *document) setField(key string, value *yaml.Node) {
-	if d.fields == nil {
-		d.fields = &yaml.Node{Kind: yaml.MappingNode}
+func (n *note) setField(key string, value *yaml.Node) {
+	if n.fields == nil {
+		n.fields = &yaml.Node{Kind: yaml.MappingNode}
 	}
-	i := d.fieldIndex(key)
+	i := n.fieldIndex(key)
 	switch {
 	case i < 0 && value == nil:
 		return
 	case i < 0:
-		d.fields.Content = append(d.fields.Content, scalar(key), value)
+		n.fields.Content = append(n.fields.Content, scalar(key), value)
 	case value == nil:
-		d.fields.Content = slices.Delete(d.fields.Content, i, i+2)
+		n.fields.Content = slices.Delete(n.fields.Content, i, i+2)
 	default:
-		d.fields.Content[i+1] = value
+		n.fields.Content[i+1] = value
 	}
-	d.edited = true
+	n.edited = true
 }
 
 // fieldIndex returns where the key of a field is in the content of the mapping
 // node, in which keys and values alternate, or -1.
-func (d document) fieldIndex(key string) int {
-	if d.fields == nil {
+func (n note) fieldIndex(key string) int {
+	if n.fields == nil {
 		return -1
 	}
-	for i := 0; i < len(d.fields.Content); i += 2 {
-		if d.fields.Content[i].Value == key {
+	for i := 0; i < len(n.fields.Content); i += 2 {
+		if n.fields.Content[i].Value == key {
 			return i
 		}
 	}

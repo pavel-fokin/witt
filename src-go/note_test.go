@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestParseDocument(t *testing.T) {
+func TestParseNote(t *testing.T) {
 	tests := []struct {
 		name  string
 		text  string
@@ -28,72 +28,72 @@ func TestParseDocument(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			doc := parseDocument(tt.text)
-			if got := doc.id(); got != tt.id {
+			n := parseNote(tt.text)
+			if got := n.id(); got != tt.id {
 				t.Errorf("id = %q, want %q", got, tt.id)
 			}
-			if got := doc.tags(); !slices.Equal(got, tt.tags) {
+			if got := n.tags(); !slices.Equal(got, tt.tags) {
 				t.Errorf("tags = %q, want %q", got, tt.tags)
 			}
-			if got := doc.title(); got != tt.title {
+			if got := n.title(); got != tt.title {
 				t.Errorf("title = %q, want %q", got, tt.title)
 			}
-			if got := documentText(t, doc); got != tt.text {
+			if got := noteText(t, n); got != tt.text {
 				t.Errorf("text = %q, want it unchanged: %q", got, tt.text)
 			}
 		})
 	}
 }
 
-func TestEditDocument(t *testing.T) {
+func TestEditNote(t *testing.T) {
 	tests := []struct {
 		name string
 		text string
-		edit func(*document)
+		edit func(*note)
 		want string
 	}{
 		{
-			"new document",
+			"new note",
 			"",
-			func(d *document) { d.setID("a"); d.setTags([]string{"2026", "b"}); d.setContent("text") },
+			func(n *note) { n.setID("a"); n.setTags([]string{"2026", "b"}); n.setContent("text") },
 			"---\nid: a\ntags: [2026, b]\n---\n\ntext\n",
 		},
 		{
 			"id is added and the content kept",
 			"# Title\r\n\r\nno newline",
-			func(d *document) { d.setID("a") },
+			func(n *note) { n.setID("a") },
 			"---\nid: a\n---\n\n# Title\r\n\r\nno newline",
 		},
 		{
 			"id is kept",
 			"---\nid: a\n---\n\ntext\n",
-			func(d *document) { d.setID("b") },
+			func(n *note) { n.setID("b") },
 			"---\nid: a\n---\n\ntext\n",
 		},
 		{
 			"other fields and comments are kept",
 			"---\n# mine\ndate: 2026-01-02\ntags:\n  - a\nsize: 010 # octal\n---\ntext\n",
-			func(d *document) { d.setTags([]string{"b"}) },
+			func(n *note) { n.setTags([]string{"b"}) },
 			"---\n# mine\ndate: 2026-01-02\ntags: [b]\nsize: 010 # octal\n---\n\ntext\n",
 		},
 		{
 			"tags are removed",
 			"---\nid: a\ntags: [b]\n---\n\ntext\n",
-			func(d *document) { d.setTags(nil) },
+			func(n *note) { n.setTags(nil) },
 			"---\nid: a\n---\n\ntext\n",
 		},
 		{
 			"new content leaves the frontmatter as written",
 			"---\nid:   a\ntags: [ b,c ]\n---",
-			func(d *document) { d.setContent("text") },
+			func(n *note) { n.setContent("text") },
 			"---\nid:   a\ntags: [ b,c ]\n---\ntext\n",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			doc := parseDocument(tt.text)
-			tt.edit(&doc)
-			if got := documentText(t, doc); got != tt.want {
+			n := parseNote(tt.text)
+			tt.edit(&n)
+			if got := noteText(t, n); got != tt.want {
 				t.Errorf("got:\n%s\nwant:\n%s", got, tt.want)
 			}
 		})
@@ -102,10 +102,10 @@ func TestEditDocument(t *testing.T) {
 
 func TestAnyIDCanBeWritten(t *testing.T) {
 	for _, id := range []string{"00123", "1e100", "null", "a: b", "#a", "- a", "what [draft]", " a ", "'a'", "заметка"} {
-		var doc document
-		doc.setID(id)
-		text := documentText(t, doc)
-		if got := parseDocument(text).id(); got != id {
+		var n note
+		n.setID(id)
+		text := noteText(t, n)
+		if got := parseNote(text).id(); got != id {
 			t.Errorf("id %q is read back as %q from:\n%s", id, got, text)
 		}
 	}
@@ -127,9 +127,9 @@ func TestTrimBlankLines(t *testing.T) {
 	}
 }
 
-func documentText(t *testing.T, doc document) string {
+func noteText(t *testing.T, n note) string {
 	t.Helper()
-	text, err := doc.text()
+	text, err := n.text()
 	if err != nil {
 		t.Fatal(err)
 	}
