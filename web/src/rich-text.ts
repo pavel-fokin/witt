@@ -26,7 +26,7 @@ import {
 import { gfm, remarkGFMPlugin, strikethroughInputRule, strikethroughSchema, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
 import { markRule } from "@milkdown/kit/prose";
 import { InputRule } from "@milkdown/kit/prose/inputrules";
-import type { Mark, Node } from "@milkdown/kit/prose/model";
+import type { Node } from "@milkdown/kit/prose/model";
 import { Plugin, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { $inputRule, $prose, replaceAll } from "@milkdown/kit/utils";
@@ -70,23 +70,15 @@ const typedLetter = $inputRule(
     }),
 );
 
-const count = (text: string, char: string) => text.split(char).length - 1;
-
-/** Whether code has been started before a place in a block: its first ` is there, and the last is not typed yet. */
-const inOpenCode = (block: Node, offset: number) => count(block.textBetween(0, offset, undefined, " "), "`") % 2 === 1;
-
 /** `[text](address)` becomes a link when its last bracket is typed, as `**text**` becomes bold. */
 const typedLink = $inputRule(
   () =>
-    new InputRule(/(?<!!)\[([^[\]]+)\]\((\S+)\)$/, (state, [, text, href], start, end) => {
+    new InputRule(new RegExp(`${outsideCode}(?<!!)\\[([^[\\]]+)\\]\\((\\S+)\\)$`), (state, [, text, href], start, end) => {
       const { inlineCode, link } = state.schema.marks;
-      const $start = state.doc.resolve(start);
       const from = start + 1;
       const to = from + text.length;
       // The address can have brackets of its own.
-      if (count(href, "(") !== count(href, ")") || inOpenCode($start.parent, $start.parentOffset)) return null;
-      // The text can be code, but not the brackets.
-      if (state.doc.rangeHasMark(start, from, inlineCode) || state.doc.rangeHasMark(to, end, inlineCode)) return null;
+      if (href.split("(").length !== href.split(")").length || state.doc.rangeHasMark(to, end, inlineCode)) return null;
 
       return state.tr.delete(to, end).addMark(from, to, link.create({ href })).delete(start, from);
     }),
@@ -94,15 +86,17 @@ const typedLink = $inputRule(
 
 /** The address that a word starts with, as markdown reads it: without the full stop after it, for one. */
 function addressIn(word: string): string | undefined {
-  const [link] = allOf(parse(word), "link");
-  const address = link?.children?.[0]?.value;
-  if (address && word.startsWith(address)) return address;
+  const [paragraph] = parse(word).children;
+  const link = paragraph?.type === "paragraph" ? paragraph.children[0] : undefined;
+  const text = link?.type === "link" ? link.children[0] : undefined;
+  if (text?.type === "text" && word.startsWith(text.value)) return text.value;
 }
 
 /** The links of the addresses that were typed. One that is being typed is left for later, unless `all` are asked for. */
 function linkAddresses(state: EditorState, { all = false, before }: { all?: boolean; before?: EditorState }): Transaction | null {
   const { link, inlineCode } = state.schema.marks;
   const { tr, selection } = state;
+  const edited = before?.selection.$from.parent.textContent;
 
   state.doc.descendants((block, start, parent) => {
     if (parent === state.doc && openedNodes.has(block)) return false;
@@ -111,43 +105,23 @@ function linkAddresses(state: EditorState, { all = false, before }: { all?: bool
 
     // A node that is not text takes one place, as the character that stands for it here.
     const text = block.textBetween(0, block.content.size, undefined, "\ufffc");
-    for (const { 0: word, index } of text.matchAll(/(?<![a-z])https?:\/\/[^\s\ufffc]+/gi)) {
+    for (const { 0: word, index } of text.matchAll(address)) {
       const from = start + 1 + index;
       const end = from + word.length;
-      if (state.doc.rangeHasMark(from, end, inlineCode)) continue;
-
       const touched = selection.from <= end && selection.to >= from;
-      const mark = link.isInSet(state.doc.nodeAt(from)!.marks);
-      // A link that led where it said still does after its text is edited. Any other link is what the person made it.
-      if (mark ? !before || !touched || !hasAddress(before.selection.$from.parent, mark) : !all && (touched || inOpenCode(block, index))) continue;
+      const old = link.isInSet(state.doc.nodeAt(from)!.marks);
+      // A link that showed its own address leads to the new one after an edit. Any other link is what the person made it.
+      if (old ? !touched || !edited?.includes(old.attrs.href) : (touched && !all) || state.doc.rangeHasMark(from, end, link)) continue;
 
-      const href = addressIn(word);
-      if (!href || (mark && keepsAddress(block, index, mark, href)) || hasOtherLink(state.doc, from, end, mark)) continue;
-
-      if (mark) tr.removeMark(from, end, mark);
-      tr.addMark(from, from + href.length, link.create({ ...mark?.attrs, href }));
+      const href = state.doc.rangeHasMark(from, end, inlineCode) ? undefined : addressIn(word);
+      if (href) tr.removeMark(from, end, old ?? link).addMark(from, from + href.length, link.create({ ...old?.attrs, href }));
     }
   });
 
-  return tr.docChanged ? tr : null;
+  return tr.doc.eq(state.doc) ? null : tr;
 }
 
-/** Whether a block has a link with its own address as the text. */
-const hasAddress = (block: Node, link: Mark) => block.children.some((node) => node.text === link.attrs.href && link.isInSet(node.marks));
-
-/** Whether the link at a place of a block still says its address, and nothing was typed on to it. */
-function keepsAddress(block: Node, offset: number, link: Mark, address: string) {
-  const text = block.childAfter(offset).node?.text;
-  return text === link.attrs.href && address.length <= text!.length;
-}
-
-function hasOtherLink(doc: Node, from: number, to: number, link?: Mark) {
-  let found = false;
-  doc.nodesBetween(from, to, (node) => {
-    found ||= node.marks.some((mark) => mark.type.name === "link" && !(link && mark.eq(link)));
-  });
-  return found;
-}
+const address = new RegExp(`${outsideCode}(?<![a-z])https?://[^\\s\\ufffc]+`, "gi");
 
 const typedAddresses = $prose(
   () =>
@@ -173,21 +147,6 @@ const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
     },
   };
 });
-
-type Place = { offset?: number };
-type MarkdownNode = {
-  type: string;
-  value?: string;
-  identifier?: string;
-  position?: { start: Place; end: Place };
-  children?: MarkdownNode[];
-};
-
-/** Every node of a parsed markdown that has the type. */
-const allOf = (node: MarkdownNode, type: string): MarkdownNode[] => [
-  ...(node.type === type ? [node] : []),
-  ...(node.children ?? []).flatMap((child) => allOf(child, type)),
-];
 
 // An empty paragraph would be saved as <br />, and the id of a heading is of no use here.
 const unused = new Set(
