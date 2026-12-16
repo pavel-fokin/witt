@@ -1,34 +1,52 @@
-import { useEffect, useEffectEvent, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useLocation, useNavigate, useNavigation } from "react-router";
 import { readFilter, useRoot } from "../loaders";
 import { Input } from "./ui/input";
 
-// The filter lives in the address and replaces its entry, so typing leaves no history; the page's scroll stays.
-function useSetParam() {
-  const [, setParams] = useSearchParams();
+/**
+ * The filter in the address, and how to change it. A change builds on the address that is still loading, if any:
+ * two quick presses both count, and a note that was just clicked still opens.
+ */
+function useFilter() {
+  const navigate = useNavigate();
+  const current = useLocation();
+  const target = useNavigation().location ?? current;
 
-  return (name: string, value: string) =>
-    setParams(
-      (params) => {
-        if (value) params.set(name, value);
-        else params.delete(name);
-        return params;
-      },
-      { replace: true, preventScrollReset: true },
+  const set = (name: string, value: string) => {
+    const params = new URLSearchParams(target.search);
+    if (value) params.set(name, value);
+    else params.delete(name);
+
+    // Replaces the address, so typing leaves no history, unless it takes over a move to another page.
+    navigate(
+      { pathname: target.pathname, search: params.toString(), hash: target.hash },
+      { replace: target.pathname === current.pathname, preventScrollReset: true },
     );
+  };
+
+  return { ...readFilter(new URLSearchParams(target.search)), set };
 }
 
 /** Filters the list through the server; the answer comes after the typing pauses. */
 export function Search() {
-  const [params] = useSearchParams();
-  const setParam = useSetParam();
-  const q = readFilter(params).q;
+  const { q, set } = useFilter();
   const [text, setText] = useState(q);
+  const known = useRef(q);
 
-  const commit = useEffectEvent(() => setParam("q", text.trim()));
+  // The browser's history changed the address: the box follows. What the box itself sent is known already.
+  useEffect(() => {
+    if (q === known.current) return;
+    known.current = q;
+    setText(q);
+  }, [q]);
+
+  const commit = useEffectEvent(() => {
+    known.current = text.trim();
+    set("q", known.current);
+  });
 
   useEffect(() => {
-    if (text.trim() === q) return;
+    if (text.trim() === known.current) return;
 
     const timer = setTimeout(commit, 200);
     return () => clearTimeout(timer);
@@ -40,15 +58,13 @@ export function Search() {
 /** Toggle chips for the tags of all notes; a note must have every chosen tag. */
 export function Tags() {
   const { all } = useRoot();
-  const [params] = useSearchParams();
-  const setParam = useSetParam();
-  const chosen = readFilter(params).tags;
+  const { tags: chosen, set } = useFilter();
   // From the unfiltered list, so the chips stay while the search narrows the notes. A tag from the address stays even if no note has it.
   const tags = [...new Set([...all.flatMap((note) => note.tags), ...chosen])].sort((a, b) => a.localeCompare(b));
 
   if (tags.length === 0) return null;
 
-  const toggle = (tag: string) => setParam("tags", (chosen.includes(tag) ? chosen.filter((t) => t !== tag) : [...chosen, tag]).join(","));
+  const toggle = (tag: string) => set("tags", (chosen.includes(tag) ? chosen.filter((t) => t !== tag) : [...chosen, tag]).join(","));
 
   // Many tags scroll in their own box, so they cannot push the list off the screen.
   return (

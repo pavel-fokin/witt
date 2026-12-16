@@ -4,9 +4,9 @@ import remarkGfm from "remark-gfm";
 
 type Tag = keyof JSX.IntrinsicElements;
 
-// react-markdown passes the syntax node as a prop; it must not reach the DOM.
+// react-markdown passes the syntax node as a prop; it must not reach the DOM. Checklists and footnotes have classes of their own.
 function styled<T extends Tag>(Tag: T, className: string): ComponentType<JSX.IntrinsicElements[T] & ExtraProps> {
-  return (props) => createElement(Tag, { className, ...props, node: undefined });
+  return ({ className: own, ...props }) => createElement(Tag, { ...props, className: own ? `${className} ${own}` : className, node: undefined });
 }
 
 const nested = "[&_ul]:mt-2 [&_ul]:mb-0 [&_ol]:mt-2 [&_ol]:mb-0";
@@ -22,7 +22,7 @@ const components: Components = {
   h5: styled("h5", "mt-6 mb-2 font-semibold"),
   h6: styled("h6", "mt-6 mb-2 font-semibold text-muted"),
   p: styled("p", "mb-4"),
-  ul: styled("ul", `mb-4 list-disc pl-6 ${nested}`),
+  ul: styled("ul", `mb-4 list-disc pl-6 [&.contains-task-list]:list-none ${nested}`),
   ol: styled("ol", `mb-4 list-decimal pl-6 ${nested}`),
   li: styled("li", "mb-2 marker:text-muted"),
   a: ({ node: _, href, ...props }) => {

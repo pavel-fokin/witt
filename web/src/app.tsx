@@ -1,6 +1,6 @@
-import { Outlet, ScrollRestoration } from "react-router";
+import { Outlet, ScrollRestoration, useRouteError } from "react-router";
 import { Sidebar } from "./components/sidebar";
-import { Unreachable } from "./components/unreachable";
+import { LoadError } from "./components/load-error";
 import { useAutoRevalidate } from "./hooks/use-auto-revalidate";
 
 export default function App() {
@@ -26,7 +26,7 @@ export function RootError() {
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 md:px-6">
-      <Unreachable />
+      <LoadError error={useRouteError()} />
     </main>
   );
 }

@@ -3,23 +3,26 @@ import { getNote, getNotes, getRevision, getRevisions, getUser, HttpError, isUna
 
 export const rootId = "root";
 
-const lastGood = new Map<string, { url: string; value: unknown }>();
+const lastGood = new Map<string, { path: string; value: unknown }>();
 
 /**
  * Every poll runs the loaders again. A poll that fails because the server is gone keeps the page the person reads,
- * so `load` answers with the last good result of the loader, if the address is still the same. Otherwise it fails.
+ * so `load` answers with the last good result of the loader, if it is for the same path. Otherwise it fails.
  */
-async function load<T>(loader: string, request: Request, fetch: () => Promise<T>): Promise<T> {
+async function load<T>(loader: string, path: string, fetch: () => Promise<T>): Promise<T> {
   try {
     const value = await fetch();
-    lastGood.set(loader, { url: request.url, value });
+    lastGood.set(loader, { path, value });
     return value;
   } catch (error) {
     const last = lastGood.get(loader);
-    if (isUnavailable(error) && last?.url === request.url) return last.value as T;
+    if (isUnavailable(error) && last?.path === path) return last.value as T;
     throw error;
   }
 }
+
+/** A page's loader. The address's query is only for the list, so a search does not make it another page. */
+const loadPage = <T>(loader: string, request: Request, fetch: () => Promise<T>) => load(loader, new URL(request.url).pathname, fetch);
 
 /** The search text and tags the address carries; the list in the sidebar follows them. */
 export function readFilter(params: URLSearchParams) {
@@ -27,7 +30,8 @@ export function readFilter(params: URLSearchParams) {
 }
 
 export function loadRoot({ request }: LoaderFunctionArgs) {
-  return load("root", request, async () => {
+  // The same path for every address: once loaded, the layout never fails because of the server, and an open editor keeps its text.
+  return load("root", "", async () => {
     const filter = readFilter(new URL(request.url).searchParams);
     const filtered = filter.q !== "" || filter.tags.length > 0;
     // The unfiltered list gives the tags and the latest note, so they stay while the search narrows the list.
@@ -48,17 +52,17 @@ export function useRoot() {
   return useRouteLoaderData<Awaited<ReturnType<typeof loadRoot>>>(rootId)!;
 }
 
-export const loadNote = ({ request, params }: LoaderFunctionArgs) => load("note", request, () => getNote(params.id!, request.signal));
+export const loadNote = ({ request, params }: LoaderFunctionArgs) => loadPage("note", request, () => getNote(params.id!, request.signal));
 
 export const loadHistory = ({ request, params }: LoaderFunctionArgs) =>
-  load("history", request, async () => {
+  loadPage("history", request, async () => {
     const [note, revisions] = await Promise.all([getNote(params.id!, request.signal), getRevisions(params.id!, request.signal)]);
 
     return { note, revisions };
   });
 
 export const loadRevision = ({ request, params }: LoaderFunctionArgs) =>
-  load("revision", request, () => getRevision(params.id!, params.revision!, request.signal));
+  loadPage("revision", request, () => getRevision(params.id!, params.revision!, request.signal));
 
 /** Typing in the search changes only the address's query, and the page shown stays as it is. */
 export const keepOnSearch: ShouldRevalidateFunction = ({ currentUrl, nextUrl, defaultShouldRevalidate }) =>

@@ -81,12 +81,12 @@ function Editor({ note }: { note?: Note }) {
         result = await updateNote(note.id, { ...input, revision });
       }
 
+      // Still saving until the next page opens: another press must not save again.
       saved.current = true;
       navigate({ pathname: `/notes/${result.id}`, search });
     } catch (e) {
       if (e instanceof HttpError && e.status === 409) setConflict(true);
       else setError(e instanceof HttpError ? e.message : "Cannot reach the server. Your text is kept here.");
-    } finally {
       setSaving(false);
     }
   };
@@ -143,16 +143,18 @@ function Editor({ note }: { note?: Note }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm text-faint">
             Tags, separated by commas
-            <Input value={tags} onChange={(event) => setTags(event.target.value)} />
+            <Input value={tags} readOnly={saving} onChange={(event) => setTags(event.target.value)} />
           </label>
           <label className="flex flex-col gap-1 text-sm text-faint">
             Reason (optional)
-            <Input value={reason} onChange={(event) => setReason(event.target.value)} />
+            <Input value={reason} readOnly={saving} onChange={(event) => setReason(event.target.value)} />
           </label>
         </div>
         <textarea
           aria-label="Markdown"
           value={content}
+          // What is typed after the text was sent would be lost.
+          readOnly={saving}
           onChange={(event) => setContent(event.target.value)}
           spellCheck={false}
           className="min-h-[60dvh] w-full flex-1 resize-y rounded-md border border-border bg-bg p-3 font-mono text-base leading-6 field-sizing-content"

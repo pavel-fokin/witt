@@ -1,7 +1,6 @@
 import { useRouteError } from "react-router";
+import { LoadError } from "../components/load-error";
 import { PageHeader, column } from "../components/page-header";
-import { Unreachable } from "../components/unreachable";
-import { HttpError, isUnavailable } from "../api";
 import { isNotFound } from "../loaders";
 import { NotFound } from "./not-found";
 
@@ -15,7 +14,7 @@ export function PageError() {
     <>
       <PageHeader title="Something went wrong" />
       <div className={column}>
-        {error instanceof HttpError && !isUnavailable(error) ? <p className="text-muted">{error.message}</p> : <Unreachable />}
+        <LoadError error={error} />
       </div>
     </>
   );
