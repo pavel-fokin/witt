@@ -84,6 +84,22 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
     };
   }, []);
 
+  // With the keyboard open, iOS moves the page up under the edge of the screen, and the header with it.
+  useEffect(() => {
+    const seen = window.visualViewport!;
+    const { style } = document.documentElement;
+    const follow = () => style.setProperty("--seen-top", `${Math.max(0, seen.offsetTop)}px`);
+    follow();
+    seen.addEventListener("resize", follow);
+    seen.addEventListener("scroll", follow);
+
+    return () => {
+      style.removeProperty("--seen-top");
+      seen.removeEventListener("resize", follow);
+      seen.removeEventListener("scroll", follow);
+    };
+  }, []);
+
   useShortcut("s", save);
 
   return (
@@ -103,7 +119,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
         </div>
         {/* Stuck under the header, so the message shows even when the text is long and scrolled. */}
         {problem && (
-          <div role="alert" className="sticky top-15 z-10 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-surface p-3 pl-4 text-sm">
+          <div role="alert" className="sticky top-[calc(var(--seen-top)+3.75rem)] z-10 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-surface p-3 pl-4 text-sm">
             {problem.conflict ? (
               <>
                 <p className="flex-1 basis-60">

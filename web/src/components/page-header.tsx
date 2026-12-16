@@ -18,7 +18,7 @@ export function PageHeader({ title, back = <Back to="/" label="Notes" />, action
   const desktop = useDesktop();
 
   return (
-    <header className="sticky top-0 z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6">
+    <header className="sticky top-(--seen-top) z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6">
       <title>{`${title} · witt`}</title>
       {!desktop && back}
       {tools && <div className="mx-auto w-full max-w-[40rem]">{tools}</div>}

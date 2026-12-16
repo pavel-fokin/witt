@@ -69,6 +69,8 @@ body {
 
 /* Scroll targets land below the sticky page header. */
 html {
+  /* How far iOS has moved the page up under its edge to show the caret over the keyboard. The editor sets it. */
+  --seen-top: 0px;
   @apply scroll-pt-15;
 }
 
