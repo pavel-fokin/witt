@@ -5,6 +5,7 @@ import {
   editorViewOptionsCtx,
   markdownSourceKey,
   preserveSourceCtx,
+  remarkCtx,
   remarkStringifyOptionsCtx,
   rootCtx,
   sourceParserCtx,
@@ -83,6 +84,8 @@ const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
 const unused = new Set([remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin].flat());
 
 let locked = false;
+/** The paragraphs, lists and other blocks of the markdown that was opened. */
+let opened = new Set<string>();
 let onChange: ((content: string) => void) | undefined;
 
 /**
@@ -117,12 +120,58 @@ const view = editor.ctx.get(editorViewCtx);
 /** The markdown of the text. An address still being typed is a link already. */
 function readText() {
   const doc = linkAddresses(view.state, { all: true })?.doc ?? view.state.doc;
-  return editor.ctx.get(documentSerializerCtx)(doc, markdownSourceKey.getState(view.state));
+  return dropEscapes(editor.ctx.get(documentSerializerCtx)(doc, markdownSourceKey.getState(view.state)));
+}
+
+const parse = (markdown: string) => editor.ctx.get(remarkCtx).parse(markdown);
+
+/** What the markdown says, to compare two ways to write it. */
+const meaning = (markdown: string) => JSON.stringify(parse(markdown), (key, value) => (key === "position" ? undefined : value));
+
+/** Where the blocks of the markdown start and end. */
+const blocksOf = (markdown: string) => parse(markdown).children.map(({ position }) => [position!.start.offset!, position!.end.offset!] as const);
+
+const escape = /\\([!-/:-@[-`{-~])/g;
+
+/**
+ * Takes out the backslashes that change nothing. The writer puts one before every character that could mean something in
+ * markdown, and agents would read them all. Only the blocks that were edited are cleaned: the others stay as they were.
+ */
+function dropEscapes(markdown: string): string {
+  if (markdown.search(escape) === -1) return markdown;
+
+  let clean = "";
+  let done = 0;
+  for (const [start, end] of blocksOf(markdown)) {
+    const block = markdown.slice(start, end);
+    clean += markdown.slice(done, start) + (opened.has(block) ? block : dropFromBlock(block));
+    done = end;
+  }
+  clean += markdown.slice(done);
+
+  // A block can read differently among the others, as [^1] does next to a footnote.
+  return meaning(clean) === meaning(markdown) ? clean : markdown;
+}
+
+function dropFromBlock(block: string): string {
+  const escapes = [...block.matchAll(escape)];
+  if (escapes.length === 0) return block;
+
+  const same = meaning(block);
+  const bare = block.replace(escape, "$1");
+  if (meaning(bare) === same) return bare;
+
+  // From the end, so that the places before stay right.
+  return escapes.reduceRight((text, { index }) => {
+    const without = text.slice(0, index) + text.slice(index + 1);
+    return meaning(without) === same ? without : text;
+  }, block);
 }
 
 /** Shows the markdown in `parent`, with a new undo history. Returns what takes it away. */
 export function openText(parent: HTMLElement, content: string, change: (content: string) => void) {
   const { doc } = editor.ctx.get(sourceParserCtx)(content);
+  opened = new Set(blocksOf(content).map(([start, end]) => content.slice(start, end)));
   view.updateState(EditorState.create({ doc, plugins: view.state.plugins }));
   parent.append(view.dom);
   locked = false;
