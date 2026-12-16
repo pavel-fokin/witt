@@ -74,7 +74,7 @@ const editor = await Editor.make()
     // What was not edited is saved as it was written, so the history shows only the edit.
     ctx.set(preserveSourceCtx, true);
     ctx.set(remarkGFMPlugin.options.key, { tablePipeAlign: false });
-    ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, rule: "-" as const }));
+    ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, bullet: "-" as const, rule: "-" as const }));
     ctx.set(editorViewOptionsCtx, {
       attributes: { class: "note-text", "aria-label": "Note", "aria-multiline": "true", spellcheck: "false" },
       dispatchTransaction(this: EditorView, tr) {
