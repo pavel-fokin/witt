@@ -357,6 +357,8 @@ export function openText(parent: HTMLElement, content: string, change: (content:
 export function placeCaret(caret?: Caret) {
   const point = caret && pointOf(view.dom, caret);
   const { doc, tr } = view.state;
+  // What the editor adds to the text by itself, as a line after a list, is not for the person to undo.
+  tr.setMeta("addToHistory", false);
   view.dispatch(tr.setSelection(point ? Selection.near(doc.resolve(view.posAtDOM(point.node, point.offset))) : Selection.atEnd(doc)));
   view.focus();
   if (caret) scrollToPlace(view.dom, caret);
