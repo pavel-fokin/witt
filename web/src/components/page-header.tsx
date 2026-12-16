@@ -9,26 +9,30 @@ type Props = {
   /** On the left below md, where there is no column: the way back, or what the home page shows in its place. */
   back?: React.ReactNode;
   actions?: React.ReactNode;
+  /** What can be done to the text. Over the text from md up, and as wide as the header lets it below. */
+  tools?: React.ReactNode;
 };
 
 /** The bar at the top of every page, with what can be done to the page. */
-export function PageHeader({ title, back = <Back to="/" label="Notes" />, actions }: Props) {
+export function PageHeader({ title, back = <Back to="/" label="Notes" />, actions, tools }: Props) {
   const desktop = useDesktop();
 
   return (
     <header className="sticky top-0 z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6">
       <title>{`${title} · witt`}</title>
       {!desktop && back}
+      {tools && <div className="mx-auto w-full max-w-[40rem]">{tools}</div>}
       {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
     </header>
   );
 }
 
-export function Back({ to, label }: { to: string; label: string }) {
+/** `short` leaves only the arrow to see. */
+export function Back({ to, label, short }: { to: string; label: string; short?: boolean }) {
   return (
     <Link to={to} className={buttonClass("ghost")}>
       <Icon d={chevron} className="size-4 rotate-180" />
-      {label}
+      <span className={short ? "sr-only" : undefined}>{label}</span>
     </Link>
   );
 }

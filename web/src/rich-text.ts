@@ -83,9 +83,9 @@ const editor = await Editor.make()
       attributes: { class: "note-text", "aria-label": "Note", "aria-multiline": "true", spellcheck: "false" },
       // As it is seen, and not as markdown.
       clipboardTextSerializer: () => getSelection()!.toString(),
-      // The buttons stand over the bottom of the page on a phone.
-      scrollThreshold: { top: 0, right: 0, bottom: 60, left: 0 },
-      scrollMargin: { top: 5, right: 5, bottom: 70, left: 5 },
+      // The header stands over the top of the page.
+      scrollThreshold: { top: 60, right: 0, bottom: 0, left: 0 },
+      scrollMargin: { top: 70, right: 5, bottom: 5, left: 5 },
       dispatchTransaction(this: EditorView, tr) {
         // What is typed while the editor closes would be lost.
         if (locked && tr.docChanged) return;

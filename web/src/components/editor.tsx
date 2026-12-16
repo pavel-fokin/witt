@@ -5,14 +5,14 @@ import { useSaving } from "../hooks/use-saving";
 import { useShortcut } from "../hooks/use-shortcut";
 import { caretInText, lockText, openText, placeCaret } from "../rich-text";
 import { FormatBar } from "./format-bar";
-import { column, PageHeader } from "./page-header";
+import { Back, column, PageHeader } from "./page-header";
 import { Button, buttonClass } from "./ui/button";
 
 /** Edits a note in the place where it is read, or a new one. `onDone` gets the caret, and the note if it was saved. */
 export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; onDone: (caret: Caret, saved?: Note) => void }) {
-  const { text, id, changed, saved, problem, change, save } = useSaving(note);
+  const { text, id, saved, problem, change, save } = useSaving(note);
   const [finishing, setFinishing] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
 
   const finish = async (overwrite = false) => {
@@ -26,7 +26,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
     if (result.ok) onDone(caretInText(), result.note ?? saved);
   };
 
-  const onOutside = useEffectEvent(() => finish());
+  const onFinish = useEffectEvent(() => finish());
 
   // Before the paint, so the text does not jump.
   const open = useEffectEvent(() => {
@@ -39,10 +39,10 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
   // A press outside the text finishes. Both the press and the release count, or selecting past the edge would finish too.
   useEffect(() => {
     let pressed = false;
-    const isOutside = (event: Event) => !form.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover], [role=toolbar]");
+    const isOutside = (event: Event) => !root.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover], [role=toolbar]");
     const onDown = (event: Event) => void (pressed = isOutside(event));
     const onClick = (event: Event) => {
-      if (pressed && isOutside(event)) onOutside();
+      if (pressed && isOutside(event)) onFinish();
       pressed = false;
     };
 
@@ -55,36 +55,46 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
     };
   }, []);
 
+  // The ✓ over the keyboard of a phone takes the focus from the text, and that finishes too.
+  useEffect(() => {
+    if (!matchMedia("(pointer: coarse)").matches) return;
+
+    let timer: number | undefined;
+    const onFocusOut = () => {
+      clearTimeout(timer);
+      // The focus may be on its way to a field here, or leave with the whole page.
+      timer = window.setTimeout(() => {
+        if (document.hasFocus() && document.activeElement === document.body) onFinish();
+      }, 100);
+    };
+    // A button and a link do their own work, and the keyboard stays.
+    const keepFocus = (event: Event) => {
+      const target = event.target as Element;
+      if (target.closest("a, button") && !area.current?.contains(target)) event.preventDefault();
+    };
+
+    const edited = root.current!;
+    edited.addEventListener("focusout", onFocusOut);
+    document.addEventListener("mousedown", keepFocus);
+
+    return () => {
+      clearTimeout(timer);
+      edited.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("mousedown", keepFocus);
+    };
+  }, []);
+
   useShortcut("s", save);
 
   return (
     <>
-      <PageHeader
-        title={note?.title ?? "New note"}
-        actions={
-          <>
-            <FormatBar />
-            <span role="status" className="px-2 text-xs text-faint">
-              {problem ? "Not saved" : saved && !changed ? "Saved" : "Saved when you finish"}
-            </span>
-            {!problem?.conflict && (
-              <Button type="submit" form="editor" variant="accent" disabled={finishing}>
-                Done
-              </Button>
-            )}
-          </>
-        }
-      />
-      <form
-        ref={form}
-        id="editor"
+      <PageHeader title={note?.title ?? "New note"} back={<Back to="/" label="Notes" short />} tools={<FormatBar />} />
+      <div
+        ref={root}
         className={`${column} flex flex-1 flex-col`}
-        onSubmit={(event) => {
-          event.preventDefault();
-          finish();
-        }}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && !event.nativeEvent.isComposing) finish();
+          const done = event.key === "Escape" || (event.key === "Enter" && event.target instanceof HTMLInputElement);
+          if (done && !event.nativeEvent.isComposing) finish();
         }}
       >
         <div className="mb-3 flex flex-wrap gap-2">
@@ -114,7 +124,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
           </div>
         )}
         <div ref={area} className="flex flex-1 flex-col" data-placeholder={text.content.trim() ? undefined : "Write here. The first line is the title."} />
-      </form>
+      </div>
     </>
   );
 }

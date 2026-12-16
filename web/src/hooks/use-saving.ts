@@ -106,5 +106,5 @@ export function useSaving(note?: Note) {
     };
   }, []);
 
-  return { text: draft.text, id: draft.base?.id, changed: isChanged(draft.text, draft.base), saved, problem, change, save };
+  return { text: draft.text, id: draft.base?.id, saved, problem, change, save };
 }

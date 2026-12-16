@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { format, formatsHere, watchText } from "../rich-text";
 import { code, Icon, list } from "./icon";
 import { Button } from "./ui/button";
@@ -11,33 +11,18 @@ const buttons = [
   { name: "code", label: "Code", face: <Icon d={code} />, press: format.code },
 ];
 
-/** What can be done to the text at the caret. In the header with a mouse, right above the keyboard on a phone. */
+/** What can be done to the text at the caret. */
 export function FormatBar() {
-  const bar = useRef<HTMLDivElement>(null);
   const here = useSyncExternalStore(watchText, formatsHere).split(" ");
 
-  // iOS lays the keyboard over the page, so the bottom of the window is under it.
-  useEffect(() => {
-    const seen = window.visualViewport!;
-    const place = () => bar.current!.style.setProperty("--keyboard", `${Math.max(0, window.innerHeight - seen.height - seen.offsetTop)}px`);
-    place();
-    seen.addEventListener("resize", place);
-    seen.addEventListener("scroll", place);
-
-    return () => {
-      seen.removeEventListener("resize", place);
-      seen.removeEventListener("scroll", place);
-    };
-  }, []);
-
   return (
+    // From md up the first name stands right over the edge of the text.
     <div
-      ref={bar}
       role="toolbar"
       aria-label="Format"
-      // The text keeps the focus and the selection, and a phone its keyboard.
+      // The text keeps the focus and the selection.
       onMouseDown={(event) => event.preventDefault()}
-      className="flex pointer-coarse:fixed pointer-coarse:inset-x-0 pointer-coarse:bottom-(--keyboard) pointer-coarse:border-t pointer-coarse:border-border pointer-coarse:bg-bg pointer-coarse:*:flex-1"
+      className="flex max-md:*:flex-1 md:-ml-3"
     >
       {buttons.map(({ name, label, face, press }) => (
         <Button key={name} variant="ghost" aria-pressed={here.includes(name)} aria-label={label} title={label} onClick={press}>
