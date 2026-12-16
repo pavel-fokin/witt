@@ -11,8 +11,8 @@ import (
 func TestFileName(t *testing.T) {
 	tests := []struct{ id, slug, want string }{
 		{"k3f9x", "", "k3f9x.md"},
-		{"k3f9x", "slug", "k3f9x-slug.md"},
-		{"../a/b", "slug", "-a-b-slug.md"},
+		{"k3f9x", "slug", "slug.md"},
+		{"../a/b", "", "-a-b.md"},
 	}
 	for _, tt := range tests {
 		if got := fileName(tt.id, tt.slug); got != tt.want {
@@ -23,9 +23,9 @@ func TestFileName(t *testing.T) {
 
 func TestStoredNoteSlug(t *testing.T) {
 	tests := []struct{ name, text, want string }{
-		{"a-some-slug.md", "---\nid: a\n---\n", "some-slug"},
+		{"some-slug.md", "---\nid: a\n---\n", "some-slug"},
 		{"a.md", "---\nid: a\n---\n", ""},
-		{"other-name.md", "---\nid: a\n---\n", ""},
+		{"Other name.md", "---\nid: a\n---\n", ""},
 		{"no-id.md", "text", ""},
 	}
 	for _, tt := range tests {
@@ -63,7 +63,7 @@ func TestSaveUndoesWhatItCannotCommit(t *testing.T) {
 	}{
 		{"create", file{}, file{name: "b.md", text: "new"}},
 		{"update", old, file{name: "a.md", text: "new"}},
-		{"rename", old, file{name: "a-slug.md", text: "with id", modTime: old.modTime}},
+		{"rename", old, file{name: "slug.md", text: "with id", modTime: old.modTime}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

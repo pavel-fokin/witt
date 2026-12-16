@@ -45,9 +45,12 @@ witt search [--tags a,b] [query]          # id, first line and tags, newest firs
 
 - Content is markdown. The CLI adds the frontmatter with the id.
 - Write in the language of the conversation.
-- The slug is a few lowercase English words in the note's file name, for
+- The slug is a few lowercase English words, the note's file name, for
   the person who reads the files. Name what the note is about, not its
   current conclusion. `rename` a note only when the person asks.
+- If the slug is taken, the error gives the id of the note that has it.
+  `read` that note. If it is about the same thing, `update` it;
+  otherwise choose another slug.
 - To revise a note, `read` it, then `update` it with the full new
   content. Revise the existing note rather than create a near-copy.
 - When the understanding changes, not only the wording, pass `-m` with

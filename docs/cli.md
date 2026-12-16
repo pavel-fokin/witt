@@ -26,7 +26,9 @@ arguments are errors. So is `witt` alone, which shows the usage.
 - Notes are the regular `*.md` files directly in `$WITT_HOME/notes`,
   except those whose name starts with a dot. `WITT_HOME` is `~/.witt` by
   default. The folder and its git repository are made when first needed.
-- witt names a file `<id>-<slug>.md`, or `<id>.md` without a slug.
+- witt names a file `<slug>.md`, or `<id>.md` without a slug.
+- If another file has the name, `create` and `rename` fail and give the
+  id of the note in it.
 - A new id is 5 characters of a-z and 0-9, not used by another note.
 - A slug is lowercase a-z, 0-9 and `-`, at most 40 characters. Any other
   run of characters becomes one `-`, with none at the ends.
@@ -81,9 +83,9 @@ frontmatter afterwards, and fields it does not know keep their values.
 
 ## Rename
 
-`rename` changes the slug in the file name, not the id or the content,
-and does not move the note in the `search` order. It is an error if the
-slug comes out empty or another file has the name.
+`rename` changes the slug, which is the file name, not the id or the
+content, and does not move the note in the `search` order. It is an error
+if the slug comes out empty or another file has the name.
 
 ## Search
 

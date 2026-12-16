@@ -19,7 +19,7 @@ Usage:
   witt create [slug] [-m reason] [--tags a,b] < content   make a note, print its id
   witt read <id>                                          print the note's file
   witt update <id> [-m reason] [--tags a,b] < content     replace the content
-  witt rename <id> <slug> [-m reason]                     change the slug in the file name
+  witt rename <id> <slug> [-m reason]                     change the slug, the file name
   witt search [--tags a,b] [query]                        list id, title and tags
   witt help                                               print this text
 

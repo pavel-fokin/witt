@@ -58,8 +58,8 @@ func TestOptionsGoAnywhere(t *testing.T) {
 	c := newCLI(t)
 	a := c.create("one\n", "-m", "why", "--tags", "x", "first")
 	b := c.create("two\n", "second", "-m", "why", "--tags", "x")
-	equal(t, "file", c.fileOf(a), a+"-first.md")
-	equal(t, "file", c.fileOf(b), b+"-second.md")
+	equal(t, "file", c.fileOf(a), "first.md")
+	equal(t, "file", c.fileOf(b), "second.md")
 	equal(t, "ids", c.ids("one", "--tags", "x"), a)
 	equal(t, "ids", c.ids("--tags", "x", "one"), a)
 }
@@ -72,7 +72,7 @@ func TestCreate(t *testing.T) {
 	if !regexp.MustCompile(`^[a-z0-9]{5}$`).MatchString(id) {
 		t.Errorf("bad id %q", id)
 	}
-	equal(t, "file", c.fileOf(id), id+"-some-slug.md")
+	equal(t, "file", c.fileOf(id), "some-slug.md")
 	equal(t, "note", c.read(id), "---\nid: "+id+"\n---\n\n# Title\n\nText.\n")
 }
 
@@ -85,11 +85,11 @@ func TestCreateWithoutSlug(t *testing.T) {
 func TestCreateMakesSlug(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("text\n", "  Some, BIG idea! ")
-	equal(t, "file", c.fileOf(id), id+"-some-big-idea.md")
+	equal(t, "file", c.fileOf(id), "some-big-idea.md")
 
 	id = c.create("text\n", "aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa-aaaaaaaaa")
 	name := c.fileOf(id)
-	if len(name) > len(id+"-.md")+40 {
+	if len(name) > len(".md")+40 {
 		t.Errorf("slug is too long: %s", name)
 	}
 	if strings.HasSuffix(name, "-.md") {
@@ -107,6 +107,18 @@ func TestCreateRefusesNoContent(t *testing.T) {
 	c := newCLI(t)
 	c.refuses("", "create")
 	c.refuses("\n  \n\n", "create")
+}
+
+func TestCreateRefusesTakenName(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("one\n", "topic")
+	contains(t, c.refuses("two\n", "create", "Topic"), id)
+	c.note("hand.md", "by hand\n")
+	contains(t, c.refuses("two\n", "create", "hand"), `"hand"`)
+	c.note("folder.md/inner.md", "inner\n")
+	if _, stderr, err := c.run("two\n", "create", "folder"); err == nil || stderr == "" {
+		t.Error("the name of a folder is accepted")
+	}
 }
 
 func TestCreateDropsFrontmatterWithID(t *testing.T) {
@@ -167,7 +179,7 @@ func TestUpdate(t *testing.T) {
 	text := c.read(id)
 	contains(t, text, "new text")
 	lacks(t, text, "old text")
-	equal(t, "file", c.fileOf(id), id+"-slug.md")
+	equal(t, "file", c.fileOf(id), "slug.md")
 	equal(t, "tags", c.tags(), "a,b")
 }
 
@@ -226,7 +238,7 @@ func TestRename(t *testing.T) {
 	id := c.create("text\n", "old", "--tags", "a")
 	before := c.read(id)
 	equal(t, "output", c.witt("", "rename", id, "New Slug"), id+"\n")
-	equal(t, "file", c.fileOf(id), id+"-new-slug.md")
+	equal(t, "file", c.fileOf(id), "new-slug.md")
 	equal(t, "note", c.read(id), before)
 }
 
@@ -234,9 +246,19 @@ func TestRenameFileWithoutID(t *testing.T) {
 	c := newCLI(t)
 	c.note("hand.md", "# By hand\n")
 	c.witt("", "rename", "hand", "topic")
-	equal(t, "file", c.fileOf("hand"), "hand-topic.md")
+	equal(t, "file", c.fileOf("hand"), "topic.md")
 	contains(t, c.read("hand"), "id: hand")
 	contains(t, c.read("hand"), "# By hand")
+}
+
+// Notes made before the slug became the whole file name.
+func TestRenameFileWithIDInName(t *testing.T) {
+	c := newCLI(t)
+	text := "---\nid: abc12\n---\n\ntext\n"
+	c.note("abc12-topic.md", text)
+	c.witt("", "rename", "abc12", "topic")
+	equal(t, "file", c.fileOf("abc12"), "topic.md")
+	equal(t, "note", c.read("abc12"), text)
 }
 
 func TestRenameKeepsSearchOrder(t *testing.T) {
@@ -249,9 +271,9 @@ func TestRenameKeepsSearchOrder(t *testing.T) {
 
 func TestRenameRefuses(t *testing.T) {
 	c := newCLI(t)
-	c.note("abc12-one.md", "---\nid: abc12\n---\n\none\n")
-	c.note("abc12-two.md", "---\nid: other\n---\n\ntwo\n")
-	c.refuses("", "rename", "abc12", "two")
+	c.note("one.md", "---\nid: abc12\n---\n\none\n")
+	c.note("two.md", "---\nid: other\n---\n\ntwo\n")
+	contains(t, c.refuses("", "rename", "abc12", "two"), "other")
 	c.refuses("", "rename", "abc12", "!!!")
 	c.refuses("", "rename", "nope0", "slug")
 }
@@ -516,8 +538,8 @@ func (c *cli) witt(input string, args ...string) string {
 }
 
 // refuses runs a command that has to fail with a message and leave the notes
-// as they were.
-func (c *cli) refuses(input string, args ...string) {
+// as they were. It returns the message.
+func (c *cli) refuses(input string, args ...string) string {
 	c.t.Helper()
 	before := c.files()
 	_, stderr, err := c.run(input, args...)
@@ -530,6 +552,7 @@ func (c *cli) refuses(input string, args ...string) {
 	if after := c.files(); !maps.Equal(after, before) {
 		c.t.Errorf("witt %q: notes = %q, want %q", args, after, before)
 	}
+	return stderr
 }
 
 // create makes a note and returns its id.
@@ -628,12 +651,12 @@ func (c *cli) files() map[string]string {
 	return files
 }
 
-// fileOf returns the name of the only file that starts with the id.
+// fileOf returns the name of the only file with the id in its frontmatter.
 func (c *cli) fileOf(id string) string {
 	c.t.Helper()
 	var names []string
-	for name := range c.files() {
-		if strings.HasPrefix(name, id) {
+	for name, text := range c.files() {
+		if strings.HasPrefix(text, "---\nid: "+id+"\n") {
 			names = append(names, name)
 		}
 	}

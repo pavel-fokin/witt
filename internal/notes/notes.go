@@ -77,8 +77,8 @@ func (s Store) Update(id, content string, tags *[]string, reason string) error {
 	return s.save(stored.file, updated, commitMessage("update", stored.id, stored.slug(), reason))
 }
 
-// Rename changes the slug in the name of a note's file. The new slug may be
-// made of any text with letters a-z or digits.
+// Rename changes the slug, which is the name of a note's file. The new slug may
+// be made of any text with letters a-z or digits.
 func (s Store) Rename(id, newSlug, reason string) error {
 	slug := slugify(newSlug)
 	if slug == "" {

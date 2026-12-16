@@ -48,13 +48,14 @@ func newStoredNote(f file) storedNote {
 	return storedNote{id: id, file: f, note: n}
 }
 
-// slug returns the slug in the file name, or "" if witt did not name the file.
+// slug returns the slug that is the file name, or "" if the file is named by
+// the id or has a name that witt would not give it.
 func (n storedNote) slug() string {
-	slug, ok := strings.CutPrefix(n.file.name, strings.TrimSuffix(fileName(n.id, ""), ".md")+"-")
-	if !ok {
+	name := strings.TrimSuffix(n.file.name, ".md")
+	if n.file.name == fileName(n.id, "") || name != slugify(name) {
 		return ""
 	}
-	return strings.TrimSuffix(slug, ".md")
+	return name
 }
 
 func (n storedNote) hasTags(tags []string) bool {
@@ -133,8 +134,8 @@ func (s Store) save(from, to file, message string) error {
 		return nil
 	}
 	if to.name != from.name {
-		if _, err := os.Lstat(s.path(to.name)); err == nil {
-			return fmt.Errorf("%s already exists", to.name)
+		if err := s.checkNameIsFree(to.name); err != nil {
+			return err
 		}
 	}
 	if err := os.MkdirAll(s.path(""), 0o755); err != nil {
@@ -156,6 +157,27 @@ func (s Store) save(from, to file, message string) error {
 		return errors.Join(err, s.replace(to, from))
 	}
 	return nil
+}
+
+// checkNameIsFree returns an error if there is a file with the name. The error
+// gives the id of the note in that file, so that the note can be read.
+func (s Store) checkNameIsFree(name string) error {
+	taken, err := os.Lstat(s.path(name))
+	if err != nil {
+		return nil // writing the file will tell if anything is wrong
+	}
+	notes, err := s.notes()
+	if err != nil {
+		return err
+	}
+	for _, n := range notes {
+		// The names may differ in case if the file system ignores it.
+		info, err := os.Lstat(s.path(n.file.name))
+		if err == nil && os.SameFile(info, taken) {
+			return fmt.Errorf("%s already exists, it is the note %q", name, n.id)
+		}
+	}
+	return fmt.Errorf("%s already exists", name)
 }
 
 // replace turns one file into the other on disk. Either may be file{}, to
@@ -183,14 +205,14 @@ func (s Store) path(name string) string {
 	return filepath.Join(s.home, "notes", name)
 }
 
-// fileName returns the name of the file for a note. An id written by hand may
-// have characters that would move the file to another folder or hide it.
+// fileName returns the name of the file for a note: the slug, or the id if
+// there is none. An id written by hand may have characters that would move the
+// file to another folder or hide it.
 func fileName(id, slug string) string {
-	name := strings.TrimLeft(strings.ReplaceAll(id, "/", "-"), ".")
 	if slug != "" {
-		name += "-" + slug
+		return slug + ".md"
 	}
-	return name + ".md"
+	return strings.TrimLeft(strings.ReplaceAll(id, "/", "-"), ".") + ".md"
 }
 
 // printable replaces tabs, line breaks and other control characters by spaces,
