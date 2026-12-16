@@ -15,7 +15,7 @@ dev: dev-server dev-web
 
 # Restarts on Go and SQL changes.
 dev-server:
-    WITT_HOME=.dev watchexec -r -e go,sql -- go run ./cmd/witt serve
+    WITT_HOME=.dev watchexec -r -e go,sql -- go run ./cmd/witt serve --addr 127.0.0.1:8081
 
 # Serves the page with hot reload, with /api from dev-server.
 dev-web:

@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   // The app is embedded in the Go binary and served from the same machine, so one 500 kB script is fine.
   build: { chunkSizeWarningLimit: 600 },
+  // The port of `just dev-server`, not the one where `witt serve` has the real notes.
   server: {
-    proxy: { "/api": "http://127.0.0.1:8080" },
+    proxy: { "/api": "http://127.0.0.1:8081" },
   },
 });
