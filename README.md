@@ -76,3 +76,10 @@ build a decision tree, that an agent follows when asked.
 Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
 of them. To back them up, copy that file. Set `WITT_HOME` to use another
 folder.
+
+## Develop
+
+Building needs Go, Node and [just](https://just.systems). `just install`
+builds this checkout into `~/.local/bin`. `just dev` runs the server and
+the web page with reload, on notes of its own in `.dev`; it also needs
+`watchexec`. `just test` runs the tests.
