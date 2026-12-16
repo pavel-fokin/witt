@@ -2,7 +2,13 @@
  * A place in a text: before or after one of its characters, and how far from the top of the window the person sees it.
  * The note has the same text when it is read and when it is edited. Only the spaces differ, so they are not counted.
  */
-export type Caret = { char: number; after: boolean; top?: number };
+export type Caret = {
+  char: number;
+  after: boolean;
+  top?: number;
+  /** Where the selection that ends here starts, if there is one. */
+  anchor?: Caret;
+};
 
 type Point = { node: Node; offset: number };
 
@@ -20,9 +26,17 @@ export function caretOf(root: HTMLElement, node: Node, offset: number): Caret {
   const chars = range.toString().replace(/\s/g, "").length;
 
   // A place between two blocks is at both of them. The character it touches tells which one.
-  const before = chars === 0 || (node instanceof Text && /\S/.test(node.data.slice(offset)));
+  const before = chars === 0 || (node instanceof Text && /\S/.test(node.data.charAt(offset)));
   const caret = { char: before ? chars : chars - 1, after: !before };
   return { ...caret, top: topOf(root, caret) };
+}
+
+/** The text selected in `root`, up to the place where the selection ends. */
+export function selectedIn(root: HTMLElement): Caret | undefined {
+  const { anchorNode, anchorOffset, focusNode, focusOffset, isCollapsed } = getSelection()!;
+  if (isCollapsed || !root.contains(anchorNode) || !root.contains(focusNode)) return;
+
+  return { ...caretOf(root, focusNode!, focusOffset), anchor: caretOf(root, anchorNode!, anchorOffset) };
 }
 
 /** The point of the document at a place. Past the end of the text it is the end; an empty text has none. */

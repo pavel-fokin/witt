@@ -24,7 +24,7 @@ import {
 import { gfm, remarkGFMPlugin, strikethroughInputRule, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
 import { setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
 import { liftListItem, wrapInList } from "@milkdown/kit/prose/schema-list";
-import { Selection, type Command } from "@milkdown/kit/prose/state";
+import { Selection, TextSelection, type Command } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
@@ -161,13 +161,17 @@ export function openText(parent: HTMLElement, content: string, change: (content:
   };
 }
 
-/** Puts the caret where it was in the text that was read, or at the end, and gives the text the focus. */
+/** Puts the caret or the selection where it was in the text that was read, or at the end, and gives the text the focus. */
 export function placeCaret(caret?: Caret) {
-  const point = caret && pointOf(view.dom, caret);
   const { doc, tr } = view.state;
+  const resolve = (place?: Caret) => {
+    const point = place && pointOf(view.dom, place);
+    return point && doc.resolve(view.posAtDOM(point.node, point.offset));
+  };
+  const head = resolve(caret);
   // What the editor adds to the text by itself, as a line after a list, is not for the person to undo.
   tr.setMeta("addToHistory", false);
-  view.dispatch(tr.setSelection(point ? Selection.near(doc.resolve(view.posAtDOM(point.node, point.offset))) : Selection.atEnd(doc)));
+  view.dispatch(tr.setSelection(head ? TextSelection.between(resolve(caret?.anchor) ?? head, head) : Selection.atEnd(doc)));
   view.focus();
   if (caret) scrollToPlace(view.dom, caret);
 }

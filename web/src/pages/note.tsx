@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
-import { caretAt, scrollToPlace, type Caret } from "../caret";
+import { caretAt, scrollToPlace, selectedIn, type Caret } from "../caret";
 import { Editor } from "../components/editor";
 import { Markdown } from "../components/markdown";
 import { NoteMeta } from "../components/note-meta";
@@ -50,7 +50,7 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   );
 }
 
-/** A press on the text starts editing at that place. `place` is where the last edit ended. */
+/** A press on the text starts editing at that place, and so does selecting a part of it with a mouse. `place` is where the last edit ended. */
 function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdit: (caret?: Caret) => void }) {
   const article = useRef<HTMLElement>(null);
 
@@ -80,10 +80,21 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
   }, []);
 
   const onClick = (event: React.MouseEvent) => {
-    // Following a link and selecting text to copy are not edits.
+    // Following a link is not an edit. Neither is selecting text on a phone, which has its own menu to copy it.
     if ((event.target as Element).closest("a, button, input") || !getSelection()?.isCollapsed) return;
 
     onEdit(caretAt(article.current!, event.clientX, event.clientY));
+  };
+
+  /** The click that ends a selection can land outside the text, so it is caught on the whole page. */
+  const onMouseDown = () => {
+    if (!matchMedia("(pointer: fine)").matches) return;
+
+    const onSelected = (event: MouseEvent) => {
+      const selected = article.current && selectedIn(article.current);
+      if (selected && !(event.target as Element).closest?.("a, button, input")) onEdit(selected);
+    };
+    document.addEventListener("click", onSelected, { once: true });
   };
 
   return (
@@ -105,7 +116,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
       />
       <div className={`${column} flex flex-1 flex-col`}>
         <NoteMeta id={note.id} tags={note.tags} time={note.updatedAt} />
-        <article ref={article} onClick={onClick} className="flex-1 cursor-text">
+        <article ref={article} onMouseDown={onMouseDown} onClick={onClick} className="flex-1 cursor-text">
           <Markdown text={note.content} />
         </article>
       </div>
