@@ -31,6 +31,12 @@ type Note struct {
 	UpdatedAt time.Time // a new slug does not count
 }
 
+// Where a change came from.
+const (
+	SourceCLI = "cli"
+	SourceWeb = "web"
+)
+
 // Revision is a state that a note has had.
 type Revision struct {
 	NoteID    uuid.UUID
@@ -39,6 +45,7 @@ type Revision struct {
 	Tags      []string
 	Content   string
 	Reason    string // why the note was changed, or ""
+	Source    string // where the change came from: a Source constant, or "" if unknown
 	CreatedAt time.Time
 }
 
@@ -101,7 +108,7 @@ func (n *Note) Rename(newSlug string) (changed bool, err error) {
 }
 
 // Snapshot returns the current state of the note as a revision.
-func (n Note) Snapshot(reason string, now time.Time) Revision {
+func (n Note) Snapshot(reason, source string, now time.Time) Revision {
 	return Revision{
 		NoteID:    n.ID,
 		Number:    n.Revision,
@@ -109,6 +116,7 @@ func (n Note) Snapshot(reason string, now time.Time) Revision {
 		Tags:      n.Tags,
 		Content:   n.Content,
 		Reason:    strings.TrimSpace(reason),
+		Source:    source,
 		CreatedAt: now,
 	}
 }

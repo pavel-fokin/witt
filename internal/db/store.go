@@ -72,13 +72,13 @@ func (s store) UpdateNote(ctx context.Context, note core.Note) error {
 
 func (s store) CreateRevision(ctx context.Context, revision core.Revision) error {
 	_, err := s.q.ExecContext(ctx, `
-		INSERT INTO revisions (note_id, revision, slug, tags, content, reason, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		revision.NoteID, revision.Number, nullable(revision.Slug), encodeTags(revision.Tags), revision.Content, nullable(revision.Reason), formatTime(revision.CreatedAt))
+		INSERT INTO revisions (note_id, revision, slug, tags, content, reason, source, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		revision.NoteID, revision.Number, nullable(revision.Slug), encodeTags(revision.Tags), revision.Content, nullable(revision.Reason), nullable(revision.Source), formatTime(revision.CreatedAt))
 	return err
 }
 
-const selectRevisions = `SELECT note_id, revision, slug, tags, content, reason, created_at FROM revisions `
+const selectRevisions = `SELECT note_id, revision, slug, tags, content, reason, source, created_at FROM revisions `
 
 func (s store) Revisions(ctx context.Context, noteID uuid.UUID) ([]core.Revision, error) {
 	rows, err := s.q.QueryContext(ctx, selectRevisions+`WHERE note_id = ? ORDER BY revision DESC`, noteID)
@@ -100,7 +100,7 @@ func scanNote(r row) (core.Note, error) {
 
 func scanRevision(r row) (core.Revision, error) {
 	var revision core.Revision
-	err := r.Scan(&revision.NoteID, &revision.Number, textColumn{&revision.Slug}, tagsColumn{&revision.Tags}, &revision.Content, textColumn{&revision.Reason}, timeColumn{&revision.CreatedAt})
+	err := r.Scan(&revision.NoteID, &revision.Number, textColumn{&revision.Slug}, tagsColumn{&revision.Tags}, &revision.Content, textColumn{&revision.Reason}, textColumn{&revision.Source}, timeColumn{&revision.CreatedAt})
 	return revision, notFound(err)
 }
 

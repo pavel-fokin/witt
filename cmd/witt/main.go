@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/db"
 )
 
@@ -77,7 +78,7 @@ func withApp(command func(context.Context, *app.App, []string) error, args []str
 	if err != nil {
 		return err
 	}
-	a, err := app.New(ctx, store)
+	a, err := app.New(ctx, store, core.SourceCLI)
 	if err == nil {
 		err = command(ctx, a, args)
 	}

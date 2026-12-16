@@ -53,7 +53,7 @@ func newApp(t *testing.T) (*App, *brokenStore) {
 	}
 	t.Cleanup(func() { d.Close() })
 	store := &brokenStore{Store: d}
-	a, err := New(t.Context(), store)
+	a, err := New(t.Context(), store, core.SourceCLI)
 	if err != nil {
 		t.Fatal(err)
 	}

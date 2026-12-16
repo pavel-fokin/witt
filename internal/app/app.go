@@ -17,12 +17,15 @@ const username = "local"
 
 // App works on the notes in a store. The ids it takes are short ids.
 type App struct {
-	store core.Store
-	user  core.User
+	store  core.Store
+	user   core.User
+	source string // recorded in the revisions this App makes
 }
 
-// New returns an App for the local user, who is created in a new store.
-func New(ctx context.Context, store core.Store) (*App, error) {
+// New returns an App for the local user, who is created in a new store. The
+// source is one of the core.Source constants, or "" if unknown. Every revision
+// the App makes has it.
+func New(ctx context.Context, store core.Store, source string) (*App, error) {
 	user, err := store.User(ctx, username)
 	if errors.Is(err, core.ErrNotFound) {
 		user, err = createUser(ctx, store)
@@ -30,7 +33,7 @@ func New(ctx context.Context, store core.Store) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{store: store, user: user}, nil
+	return &App{store: store, user: user, source: source}, nil
 }
 
 func createUser(ctx context.Context, store core.Store) (core.User, error) {
@@ -67,7 +70,7 @@ func (a *App) Create(ctx context.Context, content, slug string, tags []string, r
 		if err != nil {
 			return err
 		}
-		return s.CreateRevision(ctx, note.Snapshot(reason, now))
+		return s.CreateRevision(ctx, note.Snapshot(reason, a.source, now))
 	})
 	return note, err
 }
@@ -132,7 +135,7 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 		if err := s.UpdateNote(ctx, note); err != nil {
 			return err
 		}
-		return s.CreateRevision(ctx, note.Snapshot(reason, now))
+		return s.CreateRevision(ctx, note.Snapshot(reason, a.source, now))
 	})
 }
 

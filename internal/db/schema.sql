@@ -25,6 +25,7 @@ CREATE TABLE revisions (
     tags        TEXT    NOT NULL,
     content     TEXT    NOT NULL,
     reason      TEXT,
+    source      TEXT,                  -- where the change came from, NULL if unknown
     created_at  TEXT    NOT NULL,
     PRIMARY KEY (note_id, revision)
 ) STRICT;

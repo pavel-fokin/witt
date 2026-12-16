@@ -20,7 +20,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 1
+const schemaVersion = 2
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -59,7 +59,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 // Close closes the database.
 func (d *DB) Close() error { return d.conn.Close() }
 
-// prepare makes the tables in a new database.
+// prepare makes the tables in a new database, and brings an old one up to date.
 func (d *DB) prepare(ctx context.Context) error {
 	version, err := d.version(ctx)
 	if err != nil {
@@ -67,6 +67,14 @@ func (d *DB) prepare(ctx context.Context) error {
 	}
 	if version == 0 {
 		if err := d.inTx(ctx, func(s store) error { return s.createSchema(ctx) }); err != nil {
+			return err
+		}
+		if version, err = d.version(ctx); err != nil {
+			return err
+		}
+	}
+	if version == 1 {
+		if err := d.inTx(ctx, func(s store) error { return s.addSource(ctx) }); err != nil {
 			return err
 		}
 		if version, err = d.version(ctx); err != nil {
@@ -88,6 +96,19 @@ func (s store) createSchema(ctx context.Context) error {
 		return err
 	}
 	_, err := s.q.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
+	return err
+}
+
+// addSource migrates a database from version 1, where revisions have no source.
+func (s store) addSource(ctx context.Context) error {
+	// Another process may have done it while this one waited for the lock.
+	if version, err := s.version(ctx); err != nil || version != 1 {
+		return err
+	}
+	if _, err := s.q.ExecContext(ctx, "ALTER TABLE revisions ADD COLUMN source TEXT"); err != nil {
+		return err
+	}
+	_, err := s.q.ExecContext(ctx, "PRAGMA user_version = 2")
 	return err
 }
 

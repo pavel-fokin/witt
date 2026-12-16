@@ -95,7 +95,9 @@ empty or another note has it.
 - Every create, update and rename records a revision of the note: its
   whole content, slug and tags, the time, and the reason given by `-m`.
   A command that changes nothing records none.
-- Revisions of a note are numbered from 1. They never change.
+- Revisions of a note are numbered from 1. They never change. A revision
+  also records its `source`: `cli`, `web`, or unknown for revisions made
+  before it was recorded. `history` does not print it.
 - `history` prints one line per revision: its number, the time in UTC
   such as `2026-12-16T10:15:30Z`, and the reason, separated by tabs. The
   newest comes first. The reason is empty if there was none.
