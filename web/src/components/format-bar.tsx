@@ -22,7 +22,7 @@ export function FormatBar() {
       aria-label="Format"
       // The text keeps the focus and the selection.
       onMouseDown={(event) => event.preventDefault()}
-      className="flex max-md:*:flex-1 md:-ml-3"
+      className="flex max-md:flex-1 max-md:*:flex-1 md:-ml-3"
     >
       {buttons.map(({ name, label, face, press }) => (
         <Button key={name} variant="ghost" aria-pressed={here.includes(name)} aria-label={label} title={label} onClick={press}>

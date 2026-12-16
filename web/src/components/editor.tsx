@@ -5,6 +5,7 @@ import { useSaving } from "../hooks/use-saving";
 import { useShortcut } from "../hooks/use-shortcut";
 import { caretInText, lockText, openText, placeCaret } from "../rich-text";
 import { FormatBar } from "./format-bar";
+import { check, Icon } from "./icon";
 import { Back, column, PageHeader } from "./page-header";
 import { Button, buttonClass } from "./ui/button";
 
@@ -104,7 +105,25 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
 
   return (
     <>
-      <PageHeader title={note?.title ?? "New note"} back={<Back to="/" label="Notes" short />} tools={<FormatBar />} />
+      <PageHeader
+        title={note?.title ?? "New note"}
+        back={<Back to="/" label="Notes" short />}
+        tools={
+          <>
+            <FormatBar />
+            <button
+              type="button"
+              aria-label="Done"
+              title="Done"
+              disabled={finishing}
+              onClick={() => finish()}
+              className="ml-auto flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-accent text-bg transition-colors hover:bg-accent/85 disabled:opacity-50 pointer-fine:size-8"
+            >
+              <Icon d={check} className="size-5 pointer-fine:size-4" />
+            </button>
+          </>
+        }
+      />
       <div
         ref={root}
         className={`${column} flex flex-1 flex-col`}
