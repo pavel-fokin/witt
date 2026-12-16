@@ -53,10 +53,11 @@ const get = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, u
 
 export const getUser = (signal?: AbortSignal) => get<{ username: string }>("/user", signal);
 
-export function getNotes(filter: { q: string; tags: string[] }, signal?: AbortSignal) {
+/** `tags` are joined by commas; a note must have them all. */
+export function getNotes(filter: { q: string; tags: string }, signal?: AbortSignal) {
   const params = new URLSearchParams();
   if (filter.q) params.set("q", filter.q);
-  if (filter.tags.length > 0) params.set("tags", filter.tags.join(","));
+  if (filter.tags) params.set("tags", filter.tags);
 
   return get<NoteSummary[]>(`/notes?${params}`, signal);
 }

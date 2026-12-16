@@ -1,4 +1,4 @@
-import { Link, useLoaderData, useLocation } from "react-router";
+import { Link, useLoaderData } from "react-router";
 import type { RevisionSummary } from "../api";
 import type { loadHistory } from "../loaders";
 import { column, PageHeader, PageTitle } from "../components/page-header";
@@ -11,14 +11,13 @@ const details = (revision: RevisionSummary) => [revision.reason, sources[revisio
 
 export function History() {
   const { note, revisions } = useLoaderData<Awaited<ReturnType<typeof loadHistory>>>();
-  const { search } = useLocation();
 
   return (
     <>
       <PageHeader
         title={`History: ${note.title}`}
         actions={
-          <Link to={{ pathname: `/notes/${note.id}`, search }} className={buttonClass("ghost")}>
+          <Link to={`/notes/${note.id}`} className={buttonClass("ghost")}>
             Back to note
           </Link>
         }
@@ -29,7 +28,7 @@ export function History() {
           {revisions.map((revision) => (
             <li key={revision.number}>
               <Link
-                to={{ pathname: `/notes/${note.id}/history/${revision.number}`, search }}
+                to={`/notes/${note.id}/history/${revision.number}`}
                 className="flex min-h-11 items-baseline gap-4 rounded-md px-3 py-2 hover:bg-border/50 pointer-fine:min-h-8"
               >
                 <span className="w-8 flex-none font-mono text-sm text-muted">#{revision.number}</span>

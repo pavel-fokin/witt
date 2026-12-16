@@ -1,6 +1,7 @@
 const clock = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const monthDay = new Intl.DateTimeFormat("en", { month: "long", day: "numeric" });
 const monthDayYear = new Intl.DateTimeFormat("en", { month: "long", day: "numeric", year: "numeric" });
+const weekday = new Intl.DateTimeFormat("en", { weekday: "long" });
 const month = new Intl.DateTimeFormat("en", { month: "long" });
 const monthYear = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
 
@@ -21,6 +22,17 @@ export function formatDateTime(iso: string): string {
   const day = days <= 0 ? "Today" : days === 1 ? "Yesterday" : (sameYear ? monthDay : monthDayYear).format(date);
 
   return `${day}, ${clock.format(date)}`;
+}
+
+/** The time of a note changed today, the weekday within a week, the date of an older one. */
+export function formatDay(iso: string): string {
+  const date = new Date(iso);
+  const now = new Date();
+  const days = daysSince(date, now);
+  if (days <= 0) return clock.format(date);
+  if (days < 7) return weekday.format(date);
+
+  return (date.getFullYear() === now.getFullYear() ? monthDay : monthDayYear).format(date);
 }
 
 /** Cuts a list, newest first, into "Today", "Previous 7 days" and then months. */

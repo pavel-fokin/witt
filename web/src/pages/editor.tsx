@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useBlocker, useLoaderData, useLocation, useNavigate } from "react-router";
+import { Link, useBlocker, useLoaderData, useNavigate } from "react-router";
 import { createNote, getNote, HttpError, updateNote, type Note } from "../api";
 import { column, PageHeader } from "../components/page-header";
 import { Button } from "../components/ui/button";
@@ -28,7 +28,6 @@ const parseTags = (text: string) =>
 
 function Editor({ note }: { note?: Note }) {
   const navigate = useNavigate();
-  const { search } = useLocation();
   const [content, setContent] = useState(note?.content ?? "");
   const [tags, setTags] = useState(note?.tags.join(", ") ?? "");
   const [reason, setReason] = useState("");
@@ -83,7 +82,7 @@ function Editor({ note }: { note?: Note }) {
 
       // Still saving until the next page opens: another press must not save again.
       saved.current = true;
-      navigate({ pathname: `/notes/${result.id}`, search });
+      navigate(`/notes/${result.id}`);
     } catch (e) {
       if (e instanceof HttpError && e.status === 409) setConflict(true);
       else setError(e instanceof HttpError ? e.message : "Cannot reach the server. Your text is kept here.");
@@ -101,7 +100,7 @@ function Editor({ note }: { note?: Note }) {
         title={note ? `Edit: ${note.title}` : "New note"}
         actions={
           <>
-            <Button variant="ghost" onClick={() => navigate({ pathname: back, search })}>
+            <Button variant="ghost" onClick={() => navigate(back)}>
               Cancel
             </Button>
             <Button type="submit" form="editor" variant="primary" disabled={!canSave}>

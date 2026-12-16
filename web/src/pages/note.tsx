@@ -1,13 +1,13 @@
-import { Link, useLoaderData, useLocation } from "react-router";
+import { Link, useLoaderData } from "react-router";
 import type { loadNote } from "../loaders";
 import { Markdown } from "../components/markdown";
 import { NoteMeta } from "../components/note-meta";
 import { column, PageHeader } from "../components/page-header";
+import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
 
 export function Note() {
   const note = useLoaderData<Awaited<ReturnType<typeof loadNote>>>();
-  const { search } = useLocation();
   const path = `/notes/${note.id}`;
 
   return (
@@ -16,10 +16,11 @@ export function Note() {
         title={note.title}
         actions={
           <>
-            <Link to={{ pathname: `${path}/history`, search }} className={buttonClass("ghost")}>
+            <SearchButton />
+            <Link to={`${path}/history`} className={buttonClass("ghost")}>
               History
             </Link>
-            <Link to={{ pathname: `${path}/edit`, search }} className={buttonClass("primary")}>
+            <Link to={`${path}/edit`} className={buttonClass("primary")}>
               Edit
             </Link>
           </>

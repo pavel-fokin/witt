@@ -5,10 +5,11 @@
 
   /* The fonts are Tailwind's system ones. Serif is for a note's title and its two top levels of headings, mono for code and ids. */
 
-  /* One background for the whole page; a line parts the list from the note. Surface is for what lies on it, selected for the open row. */
+  /* One background for the whole page; a line parts the list from the note. Surface is for what lies on it, selected for the open row, panel for what lies over it. */
   --color-bg: #000;
   --color-surface: var(--graphite-900);
   --color-selected: var(--graphite-850);
+  --color-panel: var(--graphite-950);
   --color-text: var(--graphite-200);
   /* Roles: text is content and what is active; muted is secondary content; faint is metadata and labels. Faint text is never smaller than text-xs. */
   --color-muted: var(--graphite-300);
@@ -22,6 +23,7 @@
   --color-bg: #fff;
   --color-surface: var(--graphite-100);
   --color-selected: var(--graphite-150);
+  --color-panel: #fff;
   --color-text: var(--graphite-950);
   --color-muted: var(--graphite-700);
   --color-faint: var(--graphite-600);
@@ -80,6 +82,27 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
   background-color: color-mix(in srgb, var(--graphite-950) 60%, transparent);
+}
+
+/* Below md the search slides up from the bottom. Plain values for the reason given at the drawer. */
+@media (prefers-reduced-motion: no-preference) and (width < 48rem) {
+  .search-panel {
+    translate: 0 100%;
+    transition: translate, display, overlay;
+    transition-duration: 0.2s;
+    transition-timing-function: var(--ease-in);
+    transition-behavior: allow-discrete;
+
+    &[open] {
+      translate: 0 0;
+      transition-duration: 0.3s;
+      transition-timing-function: var(--ease-out);
+
+      @starting-style {
+        translate: 0 100%;
+      }
+    }
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

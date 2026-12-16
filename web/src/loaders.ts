@@ -21,27 +21,14 @@ async function load<T>(loader: string, path: string, fetch: () => Promise<T>): P
   }
 }
 
-/** A page's loader. The address's query is only for the list, so a search does not make it another page. */
 const loadPage = <T>(loader: string, request: Request, fetch: () => Promise<T>) => load(loader, new URL(request.url).pathname, fetch);
-
-/** The search text and tags the address carries; the list in the sidebar follows them. */
-export function readFilter(params: URLSearchParams) {
-  return { q: params.get("q") ?? "", tags: (params.get("tags") ?? "").split(",").filter(Boolean) };
-}
 
 export function loadRoot({ request }: LoaderFunctionArgs) {
   // The same path for every address: once loaded, the layout never fails because of the server, and an open editor keeps its text.
   return load("root", "", async () => {
-    const filter = readFilter(new URL(request.url).searchParams);
-    const filtered = filter.q !== "" || filter.tags.length > 0;
-    // The unfiltered list gives the tags and the latest note, so they stay while the search narrows the list.
-    const [user, all, shown] = await Promise.all([
-      getUser(request.signal),
-      getNotes({ q: "", tags: [] }, request.signal),
-      filtered ? getNotes(filter, request.signal) : undefined,
-    ]);
+    const [user, notes] = await Promise.all([getUser(request.signal), getNotes({ q: "", tags: "" }, request.signal)]);
 
-    return { username: user.username, all, shown: shown ?? all };
+    return { username: user.username, notes };
   });
 }
 
@@ -63,10 +50,6 @@ export const loadHistory = ({ request, params }: LoaderFunctionArgs) =>
 
 export const loadRevision = ({ request, params }: LoaderFunctionArgs) =>
   loadPage("revision", request, () => getRevision(params.id!, params.revision!, request.signal));
-
-/** Typing in the search changes only the address's query, and the page shown stays as it is. */
-export const keepOnSearch: ShouldRevalidateFunction = ({ currentUrl, nextUrl, defaultShouldRevalidate }) =>
-  currentUrl.pathname === nextUrl.pathname && currentUrl.search !== nextUrl.search ? false : defaultShouldRevalidate;
 
 /**
  * The editor reads its note once, when it opens. A poll must not hand it a newer revision,

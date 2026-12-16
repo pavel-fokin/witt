@@ -1,4 +1,4 @@
-import { Link, Navigate, useLocation } from "react-router";
+import { Link, Navigate } from "react-router";
 import { PageHeader, PageTitle, column } from "../components/page-header";
 import { buttonClass } from "../components/ui/button";
 import { Icon, plus } from "../components/icon";
@@ -6,10 +6,9 @@ import { useRoot } from "../loaders";
 
 /** Opens the most recently updated note; with no notes, offers the first. */
 export function Home() {
-  const { all } = useRoot();
-  const { search } = useLocation();
+  const { notes } = useRoot();
 
-  if (all.length > 0) return <Navigate to={{ pathname: `/notes/${all[0].id}`, search }} replace />;
+  if (notes.length > 0) return <Navigate to={`/notes/${notes[0].id}`} replace />;
 
   return (
     <>
