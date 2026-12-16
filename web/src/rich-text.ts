@@ -12,13 +12,63 @@ import {
 import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { history } from "@milkdown/kit/plugin/history";
 import { trailing } from "@milkdown/kit/plugin/trailing";
-import { commonmark, linkSchema, paragraphSchema, remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin } from "@milkdown/kit/preset/commonmark";
-import { gfm, remarkGFMPlugin, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
+import {
+  commonmark,
+  emphasisSchema,
+  emphasisStarInputRule,
+  emphasisUnderscoreInputRule,
+  linkSchema,
+  paragraphSchema,
+  remarkPreserveEmptyLinePlugin,
+  strongInputRule,
+  strongSchema,
+  syncHeadingIdPlugin,
+} from "@milkdown/kit/preset/commonmark";
+import { gfm, remarkGFMPlugin, strikethroughInputRule, strikethroughSchema, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
+import { markRule } from "@milkdown/kit/prose";
 import { InputRule } from "@milkdown/kit/prose/inputrules";
 import { Plugin, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { $inputRule, $prose, replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
+
+/**
+ * Finds text between two marks, as it is typed. The rules of Milkdown also take marks that stand apart from the text, as
+ * in 2 * 3 * 4 or from ~5 to ~10, are not made for letters that are not Latin, and work in code that has no last ` yet.
+ */
+const between = (mark: string, end = "") =>
+  new RegExp(`${outsideCode}${outsideAddress}(?<![\\p{L}\\p{N}:/])(${mark})(?!\\s)((?:(?!\\1).)+)(?<!\\s)${end}\\1$`, "u");
+const outsideCode = "(?<=^(?:[^`]*`[^`]*`)*[^`]*)";
+const outsideAddress = "(?<!https?://\\S*)";
+
+const marker = ([text]: RegExpMatchArray) => ({ marker: text[0] });
+const typedMarks = [
+  $inputRule((ctx) => markRule(between("(?<!\\*)\\*\\*|(?<!_)__"), strongSchema.type(ctx), { getAttr: marker })),
+  $inputRule((ctx) => markRule(between("(?<!\\*)\\*|(?<!_)_", outsideAddress), emphasisSchema.type(ctx), { getAttr: marker })),
+  $inputRule((ctx) => markRule(between("(?<!~)~~?", outsideAddress), strikethroughSchema.type(ctx))),
+];
+
+/**
+ * Markdown does not end _ before a letter, as in _id and user_name. What comes next is not known when the second _ is
+ * typed, so a letter right after it brings both back.
+ */
+const typedLetter = $inputRule(
+  () =>
+    new InputRule(/[\p{L}\p{N}]$/u, (state, [letter], start) => {
+      const $start = state.doc.resolve(start);
+      const mark = $start.nodeBefore?.marks.find(({ attrs }) => attrs.marker === "_");
+      if (!mark || $start.textOffset > 0 || !state.storedMarks || mark.isInSet(state.storedMarks)) return null;
+
+      let from = start;
+      for (let i = $start.index(); i > 0 && mark.isInSet($start.parent.child(i - 1).marks); i--) from -= $start.parent.child(i - 1).nodeSize;
+
+      const edge = mark.type.name === "strong" ? "__" : "_";
+      return state.tr
+        .removeMark(from, start, mark)
+        .insertText(edge + letter, start)
+        .insertText(edge, from);
+    }),
+);
 
 /** `[text](address)` becomes a link when its last bracket is typed, as `**text**` becomes bold. */
 const typedLink = $inputRule(
@@ -77,7 +127,16 @@ const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
 });
 
 // An empty paragraph would be saved as <br />, and the id of a heading is of no use here.
-const unused = new Set([remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin].flat());
+const unused = new Set(
+  [
+    remarkPreserveEmptyLinePlugin,
+    syncHeadingIdPlugin,
+    emphasisStarInputRule,
+    emphasisUnderscoreInputRule,
+    strongInputRule,
+    strikethroughInputRule,
+  ].flat(),
+);
 
 let locked = false;
 /** The paragraphs, lists and other blocks of the markdown that was opened. */
@@ -107,8 +166,10 @@ const editor = await Editor.make()
       },
     });
   })
-  .use(commonmark.filter((plugin) => !unused.has(plugin)))
-  .use([emptyParagraph, gfm, taskCheckboxPlugin, typedLink, typedAddresses, clipboard, history, trailing].flat())
+  .use([...commonmark, ...gfm].filter((plugin) => !unused.has(plugin)))
+  .use(emptyParagraph)
+  .use([...typedMarks, typedLetter, typedLink, typedAddresses])
+  .use([taskCheckboxPlugin, clipboard, history, trailing].flat())
   .create();
 
 const view = editor.ctx.get(editorViewCtx);
