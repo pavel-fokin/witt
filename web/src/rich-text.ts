@@ -69,14 +69,21 @@ const typedAddresses = $prose(
   () => new Plugin({ appendTransaction: (steps, _, state) => linkAddresses(state, { edited: steps.some((step) => step.docChanged) }) }),
 );
 
-/** Writes an empty paragraph as one with nothing in it. Without this, an empty task cannot be saved. */
+/** A paragraph that wrote nothing gets an empty list of children, not none. Without one, an empty task cannot be saved. */
 const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
   const schema = prev(ctx);
   const { match, runner } = schema.toMarkdown;
 
   return {
     ...schema,
-    toMarkdown: { match, runner: (state, node) => (node.childCount ? runner(state, node) : void state.addNode("paragraph", [])) },
+    toMarkdown: {
+      match,
+      runner: (state, node) => {
+        runner(state, node);
+        const written = state.top()?.children?.at(-1);
+        if (written) written.children ??= [];
+      },
+    },
   };
 });
 
