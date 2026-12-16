@@ -313,6 +313,41 @@ func TestNoChangeNoRevision(t *testing.T) {
 	equal(t, "state", c.state(), before)
 }
 
+func TestHistory(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("a\n", "slug")
+	c.witt("b\n", "update", id, "-m", "new\tfacts")
+	c.witt("", "rename", id, "other", "-m", "clearer")
+	c.create("another note\n", "-m", "not here")
+	output := c.witt("", "history", id)
+	times := regexp.MustCompile(`\t\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\t`)
+	equal(t, "output", times.ReplaceAllString(output, " TIME "), "3 TIME clearer\n2 TIME new facts\n1 TIME \n")
+	c.refuses("", "history", "nope00")
+	c.refuses("", "history")
+}
+
+func TestReadRevision(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("old\n", "--tags", "a")
+	old := c.read(id)
+	c.witt("new\n", "update", id, "--tags", "b")
+	equal(t, "revision 1", c.witt("", "read", id, "--rev", "1"), old)
+	equal(t, "revision 2", c.witt("", "read", "--rev=2", id), c.read(id))
+	for _, number := range []string{"0", "3", "-1", "x", ""} {
+		c.refuses("", "read", id, "--rev", number)
+	}
+	c.refuses("", "read", "nope00", "--rev", "1")
+}
+
+func TestRestoreRevision(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("old\n")
+	c.witt("new\n", "update", id)
+	c.witt(c.witt("", "read", id, "--rev", "1"), "update", id, "-m", "back")
+	contains(t, c.read(id), "old")
+	equal(t, "revisions", c.revisions(), "1  [] old ()\n2  [] new ()\n3  [] old (back)")
+}
+
 // storage
 
 func TestDefaultHome(t *testing.T) {

@@ -19,7 +19,8 @@ const usage = `witt keeps markdown notes and every revision of them.
 
 Usage:
   witt create [slug] [-m reason] [--tags a,b] < content   make a note, print its id
-  witt read <id>                                          print the note
+  witt read <id> [--rev n]                                print the note, or an old revision
+  witt history <id>                                       list revision, time and reason
   witt update <id> [-m reason] [--tags a,b] < content     replace the content
   witt rename <id> <slug> [-m reason]                     change the slug
   witt search [--tags a,b] [query]                        list id, title and tags
@@ -50,6 +51,8 @@ func run(args []string) error {
 		return withApp(create, args)
 	case "read":
 		return withApp(read, args)
+	case "history":
+		return withApp(history, args)
 	case "update":
 		return withApp(update, args)
 	case "rename":

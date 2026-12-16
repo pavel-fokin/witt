@@ -113,6 +113,14 @@ func (n Note) Snapshot(reason string, now time.Time) Revision {
 	}
 }
 
+// At returns the note as it was in a revision.
+func (n Note) At(revision Revision) Note {
+	n.Revision = revision.Number
+	n.Slug, n.Tags, n.Content = revision.Slug, revision.Tags, revision.Content
+	n.UpdatedAt = revision.CreatedAt
+	return n
+}
+
 // Title returns the first non-blank line of the content without leading #s.
 func (n Note) Title() string {
 	line, _, _ := strings.Cut(strings.TrimSpace(n.Content), "\n")

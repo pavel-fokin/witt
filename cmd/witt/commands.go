@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/spf13/pflag"
@@ -46,16 +47,40 @@ func create(ctx context.Context, a *app.App, args []string) error {
 }
 
 func read(ctx context.Context, a *app.App, args []string) error {
-	args, err := parseArgs(newFlags("read"), args, 1, 1)
+	flags := newFlags("read")
+	revision := flags.Int("rev", 0, "number of a revision")
+	args, err := parseArgs(flags, args, 1, 1)
 	if err != nil {
 		return err
 	}
-	note, err := a.Read(ctx, args[0])
+	var note core.Note
+	if flags.Changed("rev") {
+		note, err = a.ReadRevision(ctx, args[0], *revision)
+	} else {
+		note, err = a.Read(ctx, args[0])
+	}
 	if err != nil {
 		return err
 	}
 	_, err = io.WriteString(os.Stdout, note.Text())
 	return err
+}
+
+func history(ctx context.Context, a *app.App, args []string) error {
+	args, err := parseArgs(newFlags("history"), args, 1, 1)
+	if err != nil {
+		return err
+	}
+	revisions, err := a.History(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	for _, r := range revisions {
+		if _, err := fmt.Printf("%d\t%s\t%s\n", r.Number, r.CreatedAt.UTC().Format(time.RFC3339), printable(r.Reason)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func update(ctx context.Context, a *app.App, args []string) error {

@@ -42,19 +42,7 @@ const selectNotes = `SELECT id, short_id, user_id, revision, slug, tags, content
 
 func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
 	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? ORDER BY updated_at DESC, id DESC`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var notes []core.Note
-	for rows.Next() {
-		note, err := scanNote(rows)
-		if err != nil {
-			return nil, err
-		}
-		notes = append(notes, note)
-	}
-	return notes, rows.Err()
+	return scanAll(rows, err, scanNote)
 }
 
 func (s store) Note(ctx context.Context, userID uuid.UUID, shortID string) (core.Note, error) {
@@ -90,6 +78,17 @@ func (s store) CreateRevision(ctx context.Context, revision core.Revision) error
 	return err
 }
 
+const selectRevisions = `SELECT note_id, revision, slug, tags, content, reason, created_at FROM revisions `
+
+func (s store) Revisions(ctx context.Context, noteID uuid.UUID) ([]core.Revision, error) {
+	rows, err := s.q.QueryContext(ctx, selectRevisions+`WHERE note_id = ? ORDER BY revision DESC`, noteID)
+	return scanAll(rows, err, scanRevision)
+}
+
+func (s store) Revision(ctx context.Context, noteID uuid.UUID, number int) (core.Revision, error) {
+	return scanRevision(s.q.QueryRowContext(ctx, selectRevisions+`WHERE note_id = ? AND revision = ?`, noteID, number))
+}
+
 // row is a *sql.Row or a *sql.Rows.
 type row interface{ Scan(dest ...any) error }
 
@@ -97,6 +96,29 @@ func scanNote(r row) (core.Note, error) {
 	var note core.Note
 	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, textColumn{&note.Slug}, tagsColumn{&note.Tags}, &note.Content, timeColumn{&note.UpdatedAt})
 	return note, notFound(err)
+}
+
+func scanRevision(r row) (core.Revision, error) {
+	var revision core.Revision
+	err := r.Scan(&revision.NoteID, &revision.Number, textColumn{&revision.Slug}, tagsColumn{&revision.Tags}, &revision.Content, textColumn{&revision.Reason}, timeColumn{&revision.CreatedAt})
+	return revision, notFound(err)
+}
+
+// scanAll reads all the rows that a query has returned.
+func scanAll[T any](rows *sql.Rows, err error, scan func(row) (T, error)) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var all []T
+	for rows.Next() {
+		one, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, one)
+	}
+	return all, rows.Err()
 }
 
 func notFound(err error) error {

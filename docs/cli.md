@@ -8,7 +8,8 @@ implementation.
 
 ```
 witt create [slug] [-m reason] [--tags a,b] < content   # prints the new id
-witt read <id>                                          # prints the note
+witt read <id> [--rev n]                                # prints the note
+witt history <id>                                       # revision, time, reason
 witt update <id> [-m reason] [--tags a,b] < content     # prints the id
 witt rename <id> <slug> [-m reason]                     # prints the id
 witt search [--tags a,b] [query]                        # id, title, tags
@@ -95,3 +96,10 @@ empty or another note has it.
   whole content, slug and tags, the time, and the reason given by `-m`.
   A command that changes nothing records none.
 - Revisions of a note are numbered from 1. They never change.
+- `history` prints one line per revision: its number, the time in UTC
+  such as `2026-12-16T10:15:30Z`, and the reason, separated by tabs. The
+  newest comes first. The reason is empty if there was none.
+- `read --rev n` prints the note as it was in revision `n`, with the tags
+  it had. A number that the note does not have is an error.
+- To bring an old revision back, pass it to `update`. That makes a new
+  revision. The tags stay as they are unless `--tags` is given.

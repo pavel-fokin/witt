@@ -77,6 +77,28 @@ func (a *App) Read(ctx context.Context, id string) (core.Note, error) {
 	return a.note(ctx, a.store, id)
 }
 
+// ReadRevision returns a note as it was in a revision.
+func (a *App) ReadRevision(ctx context.Context, id string, number int) (core.Note, error) {
+	note, err := a.note(ctx, a.store, id)
+	if err != nil {
+		return core.Note{}, err
+	}
+	revision, err := a.store.Revision(ctx, note.ID, number)
+	if errors.Is(err, core.ErrNotFound) {
+		return core.Note{}, fmt.Errorf("the note %q has no revision %d, the last is %d", id, number, note.Revision)
+	}
+	return note.At(revision), err
+}
+
+// History returns the revisions of a note, the newest first.
+func (a *App) History(ctx context.Context, id string) ([]core.Revision, error) {
+	note, err := a.note(ctx, a.store, id)
+	if err != nil {
+		return nil, err
+	}
+	return a.store.Revisions(ctx, note.ID)
+}
+
 // Update replaces the content of a note, and its tags unless they are nil.
 func (a *App) Update(ctx context.Context, id, content string, tags *[]string, reason string) error {
 	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {

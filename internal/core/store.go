@@ -33,6 +33,10 @@ type Store interface {
 	UpdateNote(ctx context.Context, note Note) error
 
 	CreateRevision(ctx context.Context, revision Revision) error
+	// Revisions returns the revisions of a note, the newest first.
+	Revisions(ctx context.Context, noteID uuid.UUID) ([]Revision, error)
+	// Revision returns ErrNotFound if the note has no revision with the number.
+	Revision(ctx context.Context, noteID uuid.UUID, number int) (Revision, error)
 
 	// InTx runs fn with a Store whose changes are all kept, or all undone if fn
 	// fails. fn must use only that Store.
