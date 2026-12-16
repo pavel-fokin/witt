@@ -1,0 +1,17 @@
+import { Link } from "react-router";
+import { PageHeader, column } from "../components/page-header";
+import { buttonClass } from "../components/ui/button";
+
+export function NotFound() {
+  return (
+    <>
+      <PageHeader title="Not found" />
+      <div className={`${column} flex flex-col items-start gap-4`}>
+        <p className="text-muted">There is nothing at this address.</p>
+        <Link to="/" className={buttonClass("secondary")}>
+          Go home
+        </Link>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,212 @@
+@import "tailwindcss";
+
+/* Latin and Cyrillic are separate files, so a page in one script does not load the other. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-cyrillic-400-normal.woff2") format("woff2");
+  unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 600;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  font-weight: 600;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-sans/files/ibm-plex-sans-cyrillic-600-normal.woff2") format("woff2");
+  unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-cyrillic-400-normal.woff2") format("woff2");
+  unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-cyrillic-500-normal.woff2") format("woff2");
+  unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
+}
+
+@theme {
+  --color-*: initial;
+
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-bg: #000;
+  --color-surface: var(--graphite-900);
+  --color-text: var(--graphite-100);
+  /* Roles: text is content and what is active; muted is secondary content; faint is metadata and labels. Faint text is never smaller than text-sm. */
+  --color-muted: var(--graphite-300);
+  --color-faint: var(--graphite-400);
+  /* Marks focus only: the caret, the focus ring and the wordmark dot. */
+  --color-accent: var(--ink-400);
+  --color-border: var(--graphite-800);
+}
+
+:root[data-theme="light"] {
+  --color-bg: #fff;
+  --color-surface: var(--graphite-100);
+  --color-text: var(--graphite-950);
+  --color-muted: var(--graphite-700);
+  --color-faint: var(--graphite-600);
+  --color-accent: var(--ink-600);
+  --color-border: var(--graphite-300);
+  color-scheme: light;
+}
+
+/* The scales stay out of @theme: a utility for a step would not follow the theme. */
+:root {
+  --graphite-100: #f2f4f5;
+  --graphite-300: #d4d8dc;
+  --graphite-400: #b2b8bf;
+  --graphite-600: #525960;
+  --graphite-700: #3b4047;
+  --graphite-800: #25292f;
+  --graphite-900: #161a1e;
+  --graphite-950: #0e1114;
+
+  /* Hue 262 at the maximum sRGB chroma for each lightness. In use: 400 (dark) and 600 (light) as the accent. */
+  --ink-400: #71a2ff;
+  --ink-600: #003caf;
+
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-bg font-sans text-text;
+}
+
+.scroll-list {
+  scrollbar-color: light-dark(var(--graphite-600), var(--graphite-400)) transparent;
+}
+
+@media (prefers-contrast: more) {
+  .scroll-list {
+    scrollbar-color: var(--color-text) transparent;
+  }
+}
+
+/* Scroll targets land below the sticky page header. */
+html {
+  @apply scroll-pt-15;
+}
+
+/* Keep modal scroll inside the dialog instead of locking root overflow. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@supports (position-area: block-end) {
+  .menu-popover {
+    inset: auto;
+    margin: 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .menu-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menu-popover {
+    opacity: 0;
+    translate: 0 -0.25rem;
+    transition: opacity, translate, display, overlay;
+    transition-duration: 0.15s;
+    transition-behavior: allow-discrete;
+  }
+
+  .menu-popover:is(:popover-open, .\:popover-open) {
+    opacity: 1;
+    translate: 0 0;
+    transition-duration: 0.1s;
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 -0.25rem;
+    }
+  }
+
+  /* Plain values, not Tailwind's translate utilities: WebKit on iOS ignores their variables inside @starting-style, so the drawer would not slide. */
+  .sidebar-drawer {
+    translate: -100% 0;
+    transition: translate, display, overlay;
+    transition-duration: 0.2s;
+    transition-timing-function: var(--ease-in);
+    transition-behavior: allow-discrete;
+
+    &[open] {
+      translate: 0 0;
+      transition-duration: 0.3s;
+      transition-timing-function: var(--ease-out);
+
+      @starting-style {
+        translate: -100% 0;
+      }
+    }
+  }
+}
+
+/* The scrim of a modal dialog stays dark in either theme. Popovers, such as menus, take none. */
+dialog::backdrop {
+  background-color: color-mix(in srgb, var(--graphite-950) 60%, transparent);
+}
+
+:focus-visible {
+  @apply outline-2 outline-offset-2 outline-accent;
+}
+
+input,
+textarea {
+  caret-color: var(--color-accent);
+}
