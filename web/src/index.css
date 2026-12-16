@@ -1,23 +1,19 @@
 @import "tailwindcss";
-/* Each has all the scripts, with the range of every one, so the browser loads only those on the page. */
-@import "@fontsource/ibm-plex-sans/400.css";
-@import "@fontsource/ibm-plex-sans/600.css";
-@import "@fontsource/ibm-plex-mono/400.css";
-@import "@fontsource/ibm-plex-mono/500.css";
 
 @theme {
   --color-*: initial;
 
-  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* The fonts are Tailwind's system ones. Serif is for a note's title and its two top levels of headings, mono for code and ids. */
 
+  /* One background for the whole page; a line parts the list from the note. Surface is for what lies on it, selected for the open row. */
   --color-bg: #000;
   --color-surface: var(--graphite-900);
-  --color-text: var(--graphite-100);
-  /* Roles: text is content and what is active; muted is secondary content; faint is metadata and labels. Faint text is never smaller than text-sm. */
+  --color-selected: var(--graphite-850);
+  --color-text: var(--graphite-200);
+  /* Roles: text is content and what is active; muted is secondary content; faint is metadata and labels. Faint text is never smaller than text-xs. */
   --color-muted: var(--graphite-300);
   --color-faint: var(--graphite-400);
-  /* Marks focus only: the caret, the focus ring and the wordmark dot. */
+  /* Draws attention, so it is never decoration: the caret and the focus ring. */
   --color-accent: var(--ink-400);
   --color-border: var(--graphite-800);
 }
@@ -25,6 +21,7 @@
 :root[data-theme="light"] {
   --color-bg: #fff;
   --color-surface: var(--graphite-100);
+  --color-selected: var(--graphite-150);
   --color-text: var(--graphite-950);
   --color-muted: var(--graphite-700);
   --color-faint: var(--graphite-600);
@@ -36,11 +33,14 @@
 /* The scales stay out of @theme: a utility for a step would not follow the theme. */
 :root {
   --graphite-100: #f2f4f5;
+  --graphite-150: #eceef0;
+  --graphite-200: #e6e9eb;
   --graphite-300: #d4d8dc;
   --graphite-400: #b2b8bf;
   --graphite-600: #525960;
   --graphite-700: #3b4047;
   --graphite-800: #25292f;
+  --graphite-850: #1d2126;
   --graphite-900: #161a1e;
   --graphite-950: #0e1114;
 

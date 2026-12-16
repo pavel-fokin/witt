@@ -98,14 +98,14 @@ function Panel({ close }: { close?: React.ReactNode }) {
   );
 }
 
-/** The class of a NavLink row, marked by background, text colour, and a leading bar when `aria-current="page"`. */
+/** The class of a NavLink row, marked by background, text colour and weight when `aria-current="page"`. 16px on touch, like the search. */
 const navItem =
-  "relative flex h-11 items-center rounded-md px-3 text-sm text-muted hover:bg-border/50 hover:text-text pointer-fine:h-8 aria-[current=page]:bg-border/50 aria-[current=page]:text-text aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:left-0 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-text aria-[current=page]:forced-colors:border aria-[current=page]:forced-colors:border-current";
+  "flex h-11 items-center rounded-md px-3 text-base text-muted hover:bg-selected/60 hover:text-text pointer-fine:h-8 pointer-fine:text-sm aria-[current=page]:bg-selected aria-[current=page]:font-medium aria-[current=page]:text-text aria-[current=page]:forced-colors:border aria-[current=page]:forced-colors:border-current";
 
 function Wordmark({ search }: { search: string }) {
   return (
-    <Link to={{ pathname: "/", search }} className="font-mono text-xl font-medium tracking-tight whitespace-nowrap">
-      witt<span className="text-accent">.</span>
+    <Link to={{ pathname: "/", search }} className="text-2xl font-semibold tracking-tight whitespace-nowrap">
+      witt
     </Link>
   );
 }

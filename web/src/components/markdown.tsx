@@ -13,12 +13,12 @@ const nested = "[&_ul]:mt-2 [&_ul]:mb-0 [&_ol]:mt-2 [&_ol]:mb-0";
 
 const Table = styled("table", "border-collapse");
 
-// The first heading of a note is its title, so it is the largest; each level below steps down.
+// A heading that opens the note is its title, so it is the largest; each level below steps down.
 const components: Components = {
-  h1: styled("h1", "mt-10 mb-4 text-3xl leading-tight font-semibold"),
-  h2: styled("h2", "mt-10 mb-3 border-b border-border pb-2 text-2xl leading-tight font-semibold"),
-  h3: styled("h3", "mt-8 mb-2 text-xl leading-snug font-semibold"),
-  h4: styled("h4", "mt-6 mb-2 text-lg font-semibold"),
+  h1: styled("h1", "mt-10 mb-3 font-serif text-[1.75rem] leading-tight font-semibold first:mb-4 first:text-[2.125rem]"),
+  h2: styled("h2", "mt-8 mb-2 font-serif text-[1.4375rem] leading-tight font-semibold"),
+  h3: styled("h3", "mt-6 mb-2 text-lg leading-snug font-semibold"),
+  h4: styled("h4", "mt-6 mb-2 font-semibold"),
   h5: styled("h5", "mt-6 mb-2 font-semibold"),
   h6: styled("h6", "mt-6 mb-2 font-semibold text-muted"),
   p: styled("p", "mb-4"),

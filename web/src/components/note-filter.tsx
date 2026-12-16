@@ -75,7 +75,7 @@ export function Tags() {
           type="button"
           aria-pressed={chosen.includes(tag)}
           onClick={() => toggle(tag)}
-          className="h-11 max-w-full cursor-pointer truncate rounded-full border border-border px-3 text-sm text-muted hover:border-muted hover:text-text aria-pressed:border-text aria-pressed:bg-text aria-pressed:text-bg pointer-fine:h-7"
+          className="h-11 max-w-full cursor-pointer truncate rounded-full border border-border px-3 text-xs text-muted hover:border-muted hover:text-text aria-pressed:border-text aria-pressed:bg-text aria-pressed:text-bg pointer-fine:h-7"
         >
           {tag}
         </button>

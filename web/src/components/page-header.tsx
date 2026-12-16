@@ -6,7 +6,7 @@ export function PageHeader({ title, actions }: { title: string; actions?: React.
   const desktop = useDesktop();
 
   return (
-    <header className="sticky top-0 z-10 flex h-15 items-center gap-1 border-b border-border bg-bg px-2 md:px-6">
+    <header className="sticky top-0 z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6">
       {/* The title also names the tab. */}
       <title>{`${title} · witt`}</title>
       {!desktop && <NavigationDrawer />}
