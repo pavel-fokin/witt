@@ -8,7 +8,7 @@ const variants: Record<Variant, string> = {
   primary: "bg-text font-semibold text-bg hover:bg-text/85",
   accent: "bg-accent font-semibold text-bg hover:bg-accent/85",
   secondary: "border border-border bg-surface text-text hover:border-muted",
-  ghost: "text-muted hover:bg-border/50 hover:text-text",
+  ghost: "text-muted hover:bg-border/50 hover:text-text aria-pressed:bg-selected aria-pressed:text-text",
 };
 
 /** The class of a button, for a link that looks like one. Height follows the pointer: 44px on touch, 32px with a mouse. */

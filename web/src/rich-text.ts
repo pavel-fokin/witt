@@ -23,6 +23,7 @@ import {
 } from "@milkdown/kit/preset/commonmark";
 import { gfm, remarkGFMPlugin, strikethroughInputRule, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
 import { setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
+import type { MarkType } from "@milkdown/kit/prose/model";
 import { liftListItem, wrapInList } from "@milkdown/kit/prose/schema-list";
 import { Selection, TextSelection, type Command } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
@@ -64,6 +65,7 @@ let locked = false;
 /** The paragraphs, lists and other blocks of the markdown that was opened. */
 let opened = new Set<string>();
 let onChange: ((content: string) => void) | undefined;
+const watchers = new Set<() => void>();
 
 /**
  * One editor for the whole page, made before the first render. Making one takes a moment, and iOS shows the keyboard
@@ -90,6 +92,7 @@ const editor = await Editor.make()
 
         this.updateState(this.state.apply(tr));
         if (tr.docChanged) onChange?.(readText());
+        watchers.forEach((watcher) => watcher());
       },
     });
   })
@@ -205,6 +208,29 @@ export const format = {
     if (!run(liftListItem(list_item))) run(setBlockType(paragraph), wrapInList(bullet_list));
   },
 };
+
+/** Calls back after every change of the text or the caret. Returns what stops it. */
+export function watchText(watcher: () => void) {
+  watchers.add(watcher);
+  return () => void watchers.delete(watcher);
+}
+
+/** The formats of the text at the caret, or of the selected text, in one line. */
+export function formatsHere(): string {
+  const { doc, schema, selection, storedMarks } = view.state;
+  const { $from, from, to, empty } = selection;
+  const { strong, inlineCode } = schema.marks;
+  const has = (mark: MarkType) => (empty ? mark.isInSet(storedMarks ?? $from.marks()) : doc.rangeHasMark(from, to, mark));
+
+  return [
+    $from.parent.type.name === "heading" && `heading${$from.parent.attrs.level}`,
+    $from.node(-1)?.type.name === "list_item" && "list",
+    has(strong) && "bold",
+    has(inlineCode) && "code",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /** Runs the commands in turn. Returns whether the last one had something to do. */
 function run(...commands: Command[]): boolean {
