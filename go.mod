@@ -1,4 +1,4 @@
-module github.com/pavel-fokin/witt/src-go
+module github.com/pavel-fokin/witt
 
 go 1.26.0
 
