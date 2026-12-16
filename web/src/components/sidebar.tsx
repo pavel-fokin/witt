@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useDesktop } from "../hooks/use-desktop";
 import { useRoot } from "../loaders";
+import { groupByTime } from "../time";
 import { cross, Icon, panel, plus } from "./icon";
 import { Search, Tags } from "./note-filter";
 import { buttonClass, IconButton } from "./ui/button";
@@ -81,15 +82,20 @@ function Panel({ close }: { close?: React.ReactNode }) {
         {shown.length === 0 ? (
           <p className="px-3 py-2 text-sm text-faint">{all.length === 0 ? "No notes yet" : "Nothing found"}</p>
         ) : (
-          <ul className="grid grid-cols-1 gap-0.5">
-            {shown.map((note) => (
-              <li key={note.id}>
-                <NavLink to={{ pathname: `/notes/${note.id}`, search }} title={note.title} className={navItem}>
-                  <span className="min-w-0 truncate">{note.title}</span>
-                </NavLink>
-              </li>
-            ))}
-          </ul>
+          groupByTime(shown).map(({ label, items }) => (
+            <section key={label} className="mb-5">
+              <h2 className="px-3 pb-1 text-xs font-medium text-faint">{label}</h2>
+              <ul>
+                {items.map((note) => (
+                  <li key={note.id}>
+                    <NavLink to={{ pathname: `/notes/${note.id}`, search }} title={note.title} className={navItem}>
+                      <span className="min-w-0 truncate">{note.title}</span>
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))
         )}
       </nav>
 

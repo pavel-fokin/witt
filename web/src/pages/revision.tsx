@@ -4,7 +4,7 @@ import { Markdown } from "../components/markdown";
 import { NoteMeta } from "../components/note-meta";
 import { column, PageHeader } from "../components/page-header";
 import { buttonClass } from "../components/ui/button";
-import { formatDateTime } from "../relative-time";
+import { formatDateTime } from "../time";
 
 /** A note as it was. It cannot be changed here. */
 export function Revision() {
@@ -32,7 +32,7 @@ export function Revision() {
             Back to the current note
           </Link>
         </div>
-        <NoteMeta id={id!} slug={revision.slug} tags={revision.tags} time={revision.createdAt} />
+        <NoteMeta id={id!} tags={revision.tags} time={revision.createdAt} />
         <Markdown text={revision.content} />
       </article>
     </>

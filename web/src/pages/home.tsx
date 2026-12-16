@@ -1,5 +1,5 @@
 import { Link, Navigate, useLocation } from "react-router";
-import { PageHeader, column } from "../components/page-header";
+import { PageHeader, PageTitle, column } from "../components/page-header";
 import { buttonClass } from "../components/ui/button";
 import { Icon, plus } from "../components/icon";
 import { useRoot } from "../loaders";
@@ -15,7 +15,7 @@ export function Home() {
     <>
       <PageHeader title="witt" />
       <div className={`${column} flex flex-col items-start gap-4`}>
-        <p className="text-muted">No notes yet</p>
+        <PageTitle>No notes yet</PageTitle>
         <Link to="/new" className={buttonClass("primary")}>
           New note
           <Icon d={plus} />

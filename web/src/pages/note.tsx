@@ -26,7 +26,7 @@ export function Note() {
         }
       />
       <article className={column}>
-        <NoteMeta id={note.id} slug={note.slug} tags={note.tags} time={note.updatedAt} />
+        <NoteMeta id={note.id} tags={note.tags} time={note.updatedAt} />
         <Markdown text={note.content} />
       </article>
     </>

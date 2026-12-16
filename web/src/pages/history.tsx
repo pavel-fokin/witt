@@ -1,9 +1,9 @@
 import { Link, useLoaderData, useLocation } from "react-router";
 import type { RevisionSummary } from "../api";
 import type { loadHistory } from "../loaders";
-import { column, PageHeader } from "../components/page-header";
+import { column, PageHeader, PageTitle } from "../components/page-header";
 import { buttonClass } from "../components/ui/button";
-import { formatDateTime } from "../relative-time";
+import { formatDateTime } from "../time";
 
 const sources = { web: "in the browser", cli: "with the CLI", "": "" } as const;
 
@@ -23,7 +23,8 @@ export function History() {
           </Link>
         }
       />
-      <div className={column}>
+      <div className={`${column} flex flex-col gap-4`}>
+        <PageTitle>History</PageTitle>
         <ol className="grid grid-cols-1 gap-0.5">
           {revisions.map((revision) => (
             <li key={revision.number}>
