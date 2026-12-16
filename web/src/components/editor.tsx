@@ -1,8 +1,9 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { Note } from "../api";
-import { caretIn, placeCaret, type Caret } from "../caret";
+import type { Caret } from "../caret";
 import { useSaving } from "../hooks/use-saving";
 import { useShortcut } from "../hooks/use-shortcut";
+import { caretInText, lockText, openText, placeCaret } from "../rich-text";
 import { column, PageHeader } from "./page-header";
 import { Button, buttonClass } from "./ui/button";
 
@@ -11,22 +12,28 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
   const { text, id, changed, saved, problem, change, save } = useSaving(note);
   const [finishing, setFinishing] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  const area = useRef<HTMLTextAreaElement>(null);
+  const area = useRef<HTMLDivElement>(null);
 
   const finish = async (overwrite = false) => {
     if (finishing) return;
 
     setFinishing(true);
+    lockText(true);
     const result = await save(overwrite);
+    lockText(false);
     setFinishing(false);
-    if (result.ok) onDone(caretIn(area.current!), result.note ?? saved);
+    if (result.ok) onDone(caretInText(), result.note ?? saved);
   };
 
   const onOutside = useEffectEvent(() => finish());
 
   // Before the paint, so the text does not jump.
-  const place = useEffectEvent(() => placeCaret(area.current!, caret ?? { offset: text.content.length }));
-  useLayoutEffect(() => place(), []);
+  const open = useEffectEvent(() => {
+    const close = openText(area.current!, text.content, (content) => change({ content }));
+    placeCaret(caret);
+    return close;
+  });
+  useLayoutEffect(() => open(), []);
 
   // A press outside the text finishes. Both the press and the release count, or selecting past the edge would finish too.
   useEffect(() => {
@@ -104,18 +111,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
             )}
           </div>
         )}
-        <textarea
-          ref={area}
-          aria-label="Markdown"
-          placeholder="Write in markdown. The first line is the title."
-          value={text.content}
-          // What is typed while the editor closes would be lost.
-          readOnly={finishing}
-          onChange={(event) => change({ content: event.target.value })}
-          spellCheck={false}
-          // The caret shows the focus.
-          className="min-h-[60dvh] w-full flex-1 resize-none text-base leading-7 outline-none placeholder:text-faint field-sizing-content"
-        />
+        <div ref={area} className="flex flex-1 flex-col" data-placeholder={text.content.trim() ? undefined : "Write here. The first line is the title."} />
       </form>
     </>
   );

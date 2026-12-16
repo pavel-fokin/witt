@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
-import { caretAt, showPlace, type Caret } from "../caret";
+import { caretAt, scrollToPlace, type Caret } from "../caret";
 import { Editor } from "../components/editor";
 import { Markdown } from "../components/markdown";
 import { NoteMeta } from "../components/note-meta";
@@ -25,14 +25,18 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   // Just saved, the note is newer here than in the loader.
   const note = saved.revision > loaded.revision ? saved : loaded;
   // An edit that could not be saved goes on.
-  const [caret, setCaret] = useState<Caret | null>(() => {
-    const draft = readDraft(loaded);
-    return draft && { offset: draft.text.content.length };
-  });
+  const [editing, setEditing] = useState(() => readDraft(loaded) !== null);
+  // Where the edit starts: at the end if there is none.
+  const [caret, setCaret] = useState<Caret>();
 
   const [left, setLeft] = useState<Caret>();
 
-  if (!caret) return <Reading note={note} place={left} onEdit={setCaret} />;
+  const edit = (caret?: Caret) => {
+    setCaret(caret);
+    setEditing(true);
+  };
+
+  if (!editing) return <Reading note={note} place={left} onEdit={edit} />;
 
   return (
     <Editor
@@ -41,7 +45,7 @@ function NotePage({ loaded }: { loaded: NoteData }) {
       onDone={(place, result) => {
         if (result) setSaved(result);
         setLeft(place);
-        setCaret(null);
+        setEditing(false);
         revalidator.revalidate();
       }}
     />
@@ -49,11 +53,11 @@ function NotePage({ loaded }: { loaded: NoteData }) {
 }
 
 /** A press on the text starts editing at that place. `place` is where the last edit ended. */
-function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdit: (caret: Caret) => void }) {
+function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdit: (caret?: Caret) => void }) {
   const article = useRef<HTMLElement>(null);
 
-  // Before the paint: the source and the text differ in height, and the person would lose the place.
-  const returnToPlace = useEffectEvent(() => place && showPlace(article.current!, place));
+  // Before the paint, so the text stays where it was.
+  const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
   useLayoutEffect(() => void returnToPlace(), []);
 
   useEffect(() => markSeen(note), [note]);
@@ -61,7 +65,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
   /** From the keyboard: at the first line on screen. */
   const editHere = () => {
     const { left, top } = article.current!.getBoundingClientRect();
-    onEdit(caretAt(note.content, left + 1, Math.max(top + 14, 80)));
+    onEdit(caretAt(article.current!, left + 1, Math.max(top + 14, 80)));
   };
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -81,7 +85,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
     // Following a link and selecting text to copy are not edits.
     if ((event.target as Element).closest("a, button, input") || !getSelection()?.isCollapsed) return;
 
-    onEdit(caretAt(note.content, event.clientX, event.clientY));
+    onEdit(caretAt(article.current!, event.clientX, event.clientY));
   };
 
   return (
