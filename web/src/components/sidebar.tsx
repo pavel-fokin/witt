@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { useRef } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useDesktop } from "../hooks/use-desktop";
 import { useRoot } from "../loaders";
@@ -6,15 +6,6 @@ import { cross, Icon, panel, plus } from "./icon";
 import { Search, Tags } from "./note-filter";
 import { buttonClass, IconButton } from "./ui/button";
 import { UserMenu } from "./user-menu";
-
-const hasInvoker = typeof HTMLButtonElement !== "undefined" && "commandForElement" in HTMLButtonElement.prototype;
-const hasClosedBy = typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
-
-function isOutside(event: PointerEvent, dialog: HTMLDialogElement) {
-  const rect = dialog.getBoundingClientRect();
-
-  return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
-}
 
 /** A column on the left from md up. Below md the page's header holds the button that slides the same panel in. */
 export function Sidebar() {
@@ -29,69 +20,33 @@ export function Sidebar() {
 
 /** The button that slides the sidebar's panel in over the page, below md. */
 export function NavigationDrawer() {
-  const drawerId = useId();
   const drawer = useRef<HTMLDialogElement>(null);
 
-  // Safari lacks `closedby="any"`; require both press and release outside so text-selection drags don't dismiss.
-  useEffect(() => {
-    const dialog = drawer.current;
-    if (!dialog || hasClosedBy) return;
-
-    let pressedOutside = false;
-
-    const onDown = (event: PointerEvent) => {
-      pressedOutside = isOutside(event, dialog);
-    };
-
-    const onUp = (event: PointerEvent) => {
-      if (pressedOutside && isOutside(event, dialog)) dialog.close();
-      pressedOutside = false;
-    };
-
-    dialog.addEventListener("pointerdown", onDown);
-    dialog.addEventListener("pointerup", onUp);
-
-    return () => {
-      dialog.removeEventListener("pointerdown", onDown);
-      dialog.removeEventListener("pointerup", onUp);
-    };
-  }, []);
-
-  // Moving between notes keeps the same page mounted, so a followed link has to close the drawer itself.
-  const closeOnLink = (event: React.MouseEvent<HTMLDialogElement>) => {
-    if ((event.target as Element).closest("a")) event.currentTarget.close();
+  // A click on the backdrop lands on the dialog itself. Moving between notes keeps the same page mounted, so a
+  // followed link has to close the drawer too.
+  const closeOnClick = (event: React.MouseEvent<HTMLDialogElement>) => {
+    if (event.target === event.currentTarget || (event.target as Element).closest("a")) event.currentTarget.close();
   };
-
-  const openProps = {
-    command: "show-modal",
-    commandfor: drawerId,
-    onClick: hasInvoker ? undefined : () => drawer.current?.showModal(),
-  } as React.ComponentProps<"button">;
-
-  const closeProps = {
-    command: "close",
-    commandfor: drawerId,
-    onClick: hasInvoker ? undefined : () => drawer.current?.close(),
-    // `showModal()` focuses the element with the attribute, not the first link (the wordmark). React's `autoFocus` sets none.
-    ref: (button: HTMLButtonElement | null) => button?.setAttribute("autofocus", ""),
-  } as React.ComponentProps<"button">;
 
   return (
     <>
-      <IconButton label="Open navigation" {...openProps}>
+      <IconButton label="Open navigation" onClick={() => drawer.current?.showModal()}>
         <Icon d={panel} />
       </IconButton>
       <dialog
         ref={drawer}
-        id={drawerId}
         aria-label="Navigation"
-        {...({ closedby: "any" } as Record<string, string>)}
-        onClick={closeOnLink}
+        onClick={closeOnClick}
         className="sidebar-drawer h-dvh max-h-none w-72 max-w-full border-r border-border bg-bg pb-[env(safe-area-inset-bottom)] text-text"
       >
         <Panel
           close={
-            <IconButton label="Close navigation" {...closeProps}>
+            <IconButton
+              label="Close navigation"
+              onClick={() => drawer.current?.close()}
+              // `showModal()` focuses the element with the attribute, not the first link (the wordmark). React's `autoFocus` sets none.
+              ref={(button) => button?.setAttribute("autofocus", "")}
+            >
               <Icon d={cross} />
             </IconButton>
           }

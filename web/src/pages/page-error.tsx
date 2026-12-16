@@ -1,6 +1,6 @@
 import { useRouteError } from "react-router";
-import { Unreachable } from "../app";
 import { PageHeader, column } from "../components/page-header";
+import { Unreachable } from "../components/unreachable";
 import { HttpError, isUnavailable } from "../api";
 import { isNotFound } from "../loaders";
 import { NotFound } from "./not-found";

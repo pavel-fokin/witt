@@ -3,22 +3,20 @@ import { getNote, getNotes, getRevision, getRevisions, getUser, HttpError, isUna
 
 export const rootId = "root";
 
-const lastGood = new Map<string, unknown>();
+const lastGood = new Map<string, { url: string; value: unknown }>();
 
 /**
  * Every poll runs the loaders again. A poll that fails because the server is gone keeps the page the person reads,
- * so `load` answers with the last good result for the same address. A page never loaded has none, and fails.
+ * so `load` answers with the last good result of the loader, if the address is still the same. Otherwise it fails.
  */
 async function load<T>(loader: string, request: Request, fetch: () => Promise<T>): Promise<T> {
-  // Every loader of a page gets the page's address, so the loader's name is part of the key.
-  const key = `${loader} ${request.url}`;
-
   try {
     const value = await fetch();
-    lastGood.set(key, value);
+    lastGood.set(loader, { url: request.url, value });
     return value;
   } catch (error) {
-    if (isUnavailable(error) && lastGood.has(key)) return lastGood.get(key) as T;
+    const last = lastGood.get(loader);
+    if (isUnavailable(error) && last?.url === request.url) return last.value as T;
     throw error;
   }
 }

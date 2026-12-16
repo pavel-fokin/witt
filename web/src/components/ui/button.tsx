@@ -11,10 +11,10 @@ const variants: Record<Variant, string> = {
 };
 
 /** The class of a button, for a link that looks like one. Height follows the pointer: 44px on touch, 32px with a mouse. */
-export const buttonClass = (variant: Variant, className = "") => `${base} h-11 px-3 pointer-fine:h-8 ${variants[variant]} ${className}`;
+export const buttonClass = (variant: Variant) => `${base} h-11 px-3 pointer-fine:h-8 ${variants[variant]}`;
 
-export function Button({ variant, className = "", ...props }: React.ComponentProps<"button"> & { variant: Variant }) {
-  return <button type="button" className={buttonClass(variant, className)} {...props} />;
+export function Button({ variant, ...props }: Omit<React.ComponentProps<"button">, "className"> & { variant: Variant }) {
+  return <button type="button" className={buttonClass(variant)} {...props} />;
 }
 
 // An icon alone tells no one what the button does, so the label is required.

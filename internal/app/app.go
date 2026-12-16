@@ -83,31 +83,17 @@ func (a *App) Read(ctx context.Context, id string) (core.Note, error) {
 	return a.note(ctx, a.store, id)
 }
 
-// ReadRevision returns a note as it was in a revision.
-func (a *App) ReadRevision(ctx context.Context, id string, number int) (core.Note, error) {
-	note, revision, err := a.revision(ctx, id, number)
-	if err != nil {
-		return core.Note{}, err
-	}
-	return note.At(revision), nil
-}
-
-// Revision returns a revision of a note, with its reason and source.
-func (a *App) Revision(ctx context.Context, id string, number int) (core.Revision, error) {
-	_, revision, err := a.revision(ctx, id, number)
-	return revision, err
-}
-
-func (a *App) revision(ctx context.Context, id string, number int) (core.Note, core.Revision, error) {
+// Revision returns a note as it was in a revision, and the revision itself.
+func (a *App) Revision(ctx context.Context, id string, number int) (core.Note, core.Revision, error) {
 	note, err := a.note(ctx, a.store, id)
 	if err != nil {
 		return core.Note{}, core.Revision{}, err
 	}
 	revision, err := a.store.Revision(ctx, note.ID, number)
 	if errors.Is(err, core.ErrNotFound) {
-		return core.Note{}, core.Revision{}, core.Errorf(core.NotFound, "the note %q has no revision %d, the last is %d", id, number, note.Revision)
+		err = core.Errorf(core.NotFound, "the note %q has no revision %d, the last is %d", id, number, note.Revision)
 	}
-	return note, revision, err
+	return note.At(revision), revision, err
 }
 
 // History returns the revisions of a note, the newest first.
@@ -149,9 +135,9 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 		if err != nil {
 			return err
 		}
-		result = note
 		now := now()
 		changed, err := edit(&note, now)
+		result = note
 		if err != nil || !changed {
 			return err
 		}
@@ -161,7 +147,6 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 		if err := s.UpdateNote(ctx, note); err != nil {
 			return err
 		}
-		result = note
 		return s.CreateRevision(ctx, note.Snapshot(reason, a.source, now))
 	})
 	if err != nil {
@@ -185,7 +170,7 @@ func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.N
 		return nil, err
 	}
 	return slices.DeleteFunc(notes, func(note core.Note) bool {
-		return !note.HasTags(tags) || !pattern.MatchString(note.Text())
+		return !note.HasTags(tags) || query != "" && !pattern.MatchString(note.Text())
 	}), nil
 }
 

@@ -12,7 +12,7 @@ import (
 
 var errNotJSON = errors.New("the request body is not application/json")
 
-var errBadJSON = core.Error{Kind: core.Invalid, Message: "The request body is not valid JSON."}
+var errBadJSON = core.Errorf(core.Invalid, "The request body is not valid JSON.")
 
 // handle runs fn and writes its result as JSON. A returned error is the only
 // way for fn to fail.

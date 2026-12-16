@@ -70,9 +70,9 @@ func toRevisionSummary(r core.Revision) revisionSummaryJSON {
 	return revisionSummaryJSON{r.Number, r.Reason, r.Source, timestamp(r.CreatedAt)}
 }
 
-func toRevision(r core.Revision) revisionJSON {
-	title := core.Note{Content: r.Content}.Title()
-	return revisionJSON{toRevisionSummary(r), r.Slug, title, tagsOf(r.Tags), r.Content}
+// toRevision takes a revision and the note as it was in it.
+func toRevision(n core.Note, r core.Revision) revisionJSON {
+	return revisionJSON{toRevisionSummary(r), n.Slug, n.Title(), tagsOf(n.Tags), n.Content}
 }
 
 // tagsOf makes sure that tags are a JSON array, not null.

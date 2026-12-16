@@ -110,9 +110,9 @@ func (n notes) revision(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, core.Errorf(core.NotFound, "no revision %q", text)
 	}
-	revision, err := n.app.Revision(r.Context(), id, number)
+	note, revision, err := n.app.Revision(r.Context(), id, number)
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, toRevision(revision), nil
+	return http.StatusOK, toRevision(note, revision), nil
 }

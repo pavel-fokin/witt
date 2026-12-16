@@ -49,23 +49,25 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
   return json as T;
 }
 
-export const getUser = (signal?: AbortSignal) => request<{ username: string }>("GET", "/user", undefined, signal);
+const get = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal);
+
+export const getUser = (signal?: AbortSignal) => get<{ username: string }>("/user", signal);
 
 export function getNotes(filter: { q: string; tags: string[] }, signal?: AbortSignal) {
   const params = new URLSearchParams();
   if (filter.q) params.set("q", filter.q);
   if (filter.tags.length > 0) params.set("tags", filter.tags.join(","));
 
-  return request<NoteSummary[]>("GET", `/notes?${params}`, undefined, signal);
+  return get<NoteSummary[]>(`/notes?${params}`, signal);
 }
 
-export const getNote = (id: string, signal?: AbortSignal) => request<Note>("GET", `/notes/${encodeURIComponent(id)}`, undefined, signal);
+export const getNote = (id: string, signal?: AbortSignal) => get<Note>(`/notes/${encodeURIComponent(id)}`, signal);
 
 export const getRevisions = (id: string, signal?: AbortSignal) =>
-  request<RevisionSummary[]>("GET", `/notes/${encodeURIComponent(id)}/revisions`, undefined, signal);
+  get<RevisionSummary[]>(`/notes/${encodeURIComponent(id)}/revisions`, signal);
 
 export const getRevision = (id: string, number: string, signal?: AbortSignal) =>
-  request<Revision>("GET", `/notes/${encodeURIComponent(id)}/revisions/${encodeURIComponent(number)}`, undefined, signal);
+  get<Revision>(`/notes/${encodeURIComponent(id)}/revisions/${encodeURIComponent(number)}`, signal);
 
 export const createNote = (input: NoteInput) => request<Note>("POST", "/notes", input);
 

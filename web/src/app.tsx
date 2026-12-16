@@ -1,6 +1,6 @@
-import { Outlet, ScrollRestoration, useRevalidator } from "react-router";
+import { Outlet, ScrollRestoration } from "react-router";
 import { Sidebar } from "./components/sidebar";
-import { buttonClass } from "./components/ui/button";
+import { Unreachable } from "./components/unreachable";
 import { useAutoRevalidate } from "./hooks/use-auto-revalidate";
 
 export default function App() {
@@ -28,24 +28,5 @@ export function RootError() {
     <main className="mx-auto w-full max-w-3xl px-4 py-8 md:px-6">
       <Unreachable />
     </main>
-  );
-}
-
-/** The message for a server that does not answer, and a button to ask again. Polling also tries again by itself. */
-export function Unreachable() {
-  const revalidator = useRevalidator();
-
-  return (
-    <div className="flex flex-col items-start gap-4">
-      <p className="text-muted">Cannot reach the server.</p>
-      <button
-        type="button"
-        disabled={revalidator.state !== "idle"}
-        onClick={() => revalidator.revalidate()}
-        className={buttonClass("secondary")}
-      >
-        Retry
-      </button>
-    </div>
   );
 }

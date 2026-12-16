@@ -55,7 +55,7 @@ func read(ctx context.Context, a *app.App, args []string) error {
 	}
 	var note core.Note
 	if flags.Changed("rev") {
-		note, err = a.ReadRevision(ctx, args[0], *revision)
+		note, _, err = a.Revision(ctx, args[0], *revision)
 	} else {
 		note, err = a.Read(ctx, args[0])
 	}
