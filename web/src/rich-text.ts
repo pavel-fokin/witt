@@ -13,6 +13,7 @@ import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { history } from "@milkdown/kit/plugin/history";
 import { trailing } from "@milkdown/kit/plugin/trailing";
 import {
+  codeBlockSchema,
   commonmark,
   emphasisSchema,
   emphasisStarInputRule,
@@ -29,7 +30,7 @@ import { InputRule } from "@milkdown/kit/prose/inputrules";
 import type { Mark, Node } from "@milkdown/kit/prose/model";
 import { Plugin, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
-import { $inputRule, $prose, replaceAll } from "@milkdown/kit/utils";
+import { $inputRule, $prose, $remark, replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
 
 /**
@@ -174,6 +175,28 @@ const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
   };
 });
 
+/** Keeps what stands after the language of a code block, such as a title. */
+const codeBlock = codeBlockSchema.extendSchema((prev) => (ctx) => {
+  const schema = prev(ctx);
+
+  return {
+    ...schema,
+    attrs: { ...schema.attrs, meta: { default: null, validate: "string|null" } },
+    parseMarkdown: {
+      ...schema.parseMarkdown,
+      runner: (state, node, type) => {
+        state.openNode(type, { language: node.lang ?? "", meta: node.meta ?? null });
+        if (node.value) state.addText(node.value as string);
+        state.closeNode();
+      },
+    },
+    toMarkdown: {
+      ...schema.toMarkdown,
+      runner: (state, node) => void state.addNode("code", undefined, node.textContent, { lang: node.attrs.language, meta: node.attrs.meta }),
+    },
+  };
+});
+
 type Place = { offset?: number };
 type MarkdownNode = {
   type: string;
@@ -188,6 +211,14 @@ const allOf = (node: MarkdownNode, type: string): MarkdownNode[] => [
   ...(node.type === type ? [node] : []),
   ...(node.children ?? []).flatMap((child) => allOf(child, type)),
 ];
+
+/** Fills the short rows of a table at the end, as they are read. Otherwise the editor fills them at the start, and the cells move. */
+const evenTables = $remark("evenTables", () => () => (tree) => {
+  for (const { children: rows = [] } of allOf(tree, "table")) {
+    const width = Math.max(...rows.map((row) => row.children!.length));
+    for (const { children: cells } of rows) while (cells!.length < width) cells!.push({ type: "tableCell", children: [] });
+  }
+});
 
 // An empty paragraph would be saved as <br />, and the id of a heading is of no use here.
 const unused = new Set(
@@ -205,6 +236,8 @@ let locked = false;
 /** The paragraphs, lists and other blocks of the markdown that was opened, as text and in the editor. */
 let opened = new Set<string>();
 let openedNodes = new Set<Node>();
+/** Its link definitions, such as `[1]: address`, by name. The editor does not show them. */
+let definitions = new Map<string, string>();
 let onChange: ((content: string) => void) | undefined;
 
 /**
@@ -231,7 +264,7 @@ const editor = await Editor.make()
     });
   })
   .use([...commonmark, ...gfm].filter((plugin) => !unused.has(plugin)))
-  .use(emptyParagraph)
+  .use([emptyParagraph, codeBlock, evenTables].flat())
   .use([...typedMarks, typedLetter, typedLink, typedAddresses])
   .use([taskCheckboxPlugin, clipboard, history, trailing].flat())
   .create();
@@ -241,7 +274,21 @@ const view = editor.ctx.get(editorViewCtx);
 /** The markdown of the text. An address still being typed is a link already. */
 function readText() {
   const doc = linkAddresses(view.state, { all: true })?.doc ?? view.state.doc;
-  return dropEscapes(editor.ctx.get(documentSerializerCtx)(doc, markdownSourceKey.getState(view.state)));
+  return dropEscapes(keepDefinitions(editor.ctx.get(documentSerializerCtx)(doc, markdownSourceKey.getState(view.state))));
+}
+
+const definitionsOf = (markdown: string) =>
+  new Map(
+    allOf(parse(markdown), "definition").map(({ identifier, position }) => [identifier!, markdown.slice(position!.start.offset, position!.end.offset)]),
+  );
+
+/** Puts back the link definitions that the writer left out: it keeps only those that a block it did not write needs. */
+function keepDefinitions(markdown: string): string {
+  if (definitions.size === 0 || markdown.trim() === "") return markdown;
+
+  const written = definitionsOf(markdown);
+  const lost = [...definitions].filter(([name]) => !written.has(name)).map(([, text]) => text);
+  return lost.length === 0 ? markdown : `${markdown.trimEnd()}\n\n${lost.join("\n")}\n`;
 }
 
 const parse = (markdown: string) => editor.ctx.get(remarkCtx).parse(markdown);
@@ -295,6 +342,7 @@ export function openText(parent: HTMLElement, content: string, change: (content:
   editor.action(replaceAll(content, true));
   opened = new Set(blocksOf(parse(content)).map(([start, end]) => content.slice(start, end)));
   openedNodes = new Set(view.state.doc.children);
+  definitions = definitionsOf(content);
   parent.append(view.dom);
   locked = false;
   onChange = change;
