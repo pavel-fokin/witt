@@ -1,8 +1,8 @@
 # witt CLI contract
 
-What the `witt` command does, whatever it is written in. `tests/cli.sh`
-checks it. How a note is found, how files are written and how messages
-are worded is up to the implementation.
+What the `witt` command does, whatever it is written in.
+`cmd/witt/cli_test.go` checks it. How a note is found, how files are
+written and how messages are worded is up to the implementation.
 
 ## Commands
 
