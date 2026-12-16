@@ -19,7 +19,7 @@ Install the CLI:
 curl -fsSL https://raw.githubusercontent.com/pavel-fokin/witt/main/install.sh | sh
 ```
 
-It puts `witt` in `~/.local/bin` and needs bash and git.
+It puts `witt` in `~/.local/bin` and needs git.
 
 Install the plugin into the agent you use.
 
