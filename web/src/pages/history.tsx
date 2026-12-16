@@ -1,6 +1,6 @@
 import { Link, Navigate, NavLink, Outlet, useRouteLoaderData } from "react-router";
 import { Layout } from "../components/layout";
-import { PageHeader, PageTitle } from "../components/page-header";
+import { Back, PageHeader, PageTitle } from "../components/page-header";
 import { chevron, Icon } from "../components/icon";
 import { useDesktop } from "../hooks/use-desktop";
 import { historyId, type loadHistory } from "../loaders";
@@ -42,7 +42,7 @@ export function History() {
 
   return (
     <>
-      <PageHeader title={`History: ${note.title}`} back={{ to: `/notes/${note.id}`, label: "Note" }} />
+      <PageHeader title={`History: ${note.title}`} back={<Back to={`/notes/${note.id}`} label="Note" />} />
       <div className="flex flex-col gap-3 px-1 pt-2 pb-16">
         <div className="px-3">
           <PageTitle>History</PageTitle>

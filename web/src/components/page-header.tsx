@@ -1,25 +1,35 @@
 import { Link } from "react-router";
 import { useDesktop } from "../hooks/use-desktop";
 import { chevron, Icon } from "./icon";
-import { NavigationDrawer } from "./sidebar";
 import { buttonClass } from "./ui/button";
 
-/** The bar at the top of every page: the way back below md and what can be done to the page. The title only names the tab. */
-export function PageHeader({ title, back, actions }: { title: string; back?: { to: string; label: string }; actions?: React.ReactNode }) {
+type Props = {
+  /** Only names the tab. */
+  title: string;
+  /** On the left below md, where there is no column: the way back, or what the home page shows in its place. */
+  back?: React.ReactNode;
+  actions?: React.ReactNode;
+};
+
+/** The bar at the top of every page, with what can be done to the page. */
+export function PageHeader({ title, back = <Back to="/" label="Notes" />, actions }: Props) {
   const desktop = useDesktop();
 
   return (
     <header className="sticky top-0 z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6">
       <title>{`${title} · witt`}</title>
-      {!desktop && !back && <NavigationDrawer />}
-      {!desktop && back && (
-        <Link to={back.to} className={buttonClass("ghost")}>
-          <Icon d={chevron} className="size-4 rotate-180" />
-          {back.label}
-        </Link>
-      )}
+      {!desktop && back}
       {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
     </header>
+  );
+}
+
+export function Back({ to, label }: { to: string; label: string }) {
+  return (
+    <Link to={to} className={buttonClass("ghost")}>
+      <Icon d={chevron} className="size-4 rotate-180" />
+      {label}
+    </Link>
   );
 }
 

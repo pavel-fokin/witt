@@ -6,7 +6,7 @@ type Theme = keyof typeof themes;
 
 const row = "flex h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-sm hover:bg-border/50 pointer-fine:h-8";
 
-/** The button at the bottom of the sidebar, and the menu that it opens above itself. */
+/** The button below the list of notes, and the menu that it opens above itself. */
 export function UserMenu({ username }: { username: string }) {
   const id = useId();
   const [theme, setTheme] = useState<Theme>(document.documentElement.dataset.theme === "light" ? "light" : "dark");

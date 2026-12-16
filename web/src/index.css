@@ -84,7 +84,7 @@ dialog::backdrop {
   background-color: color-mix(in srgb, var(--graphite-950) 60%, transparent);
 }
 
-/* Below md the search slides up from the bottom. Plain values for the reason given at the drawer. */
+/* Below md the search slides up from the bottom. Plain values, not Tailwind's translate utilities: WebKit on iOS ignores their variables inside @starting-style, so the panel would not slide. */
 @media (prefers-reduced-motion: no-preference) and (width < 48rem) {
   .search-panel {
     translate: 0 100%;
@@ -100,27 +100,6 @@ dialog::backdrop {
 
       @starting-style {
         translate: 0 100%;
-      }
-    }
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  /* Plain values, not Tailwind's translate utilities: WebKit on iOS ignores their variables inside @starting-style, so the drawer would not slide. */
-  .sidebar-drawer {
-    translate: -100% 0;
-    transition: translate, display, overlay;
-    transition-duration: 0.2s;
-    transition-timing-function: var(--ease-in);
-    transition-behavior: allow-discrete;
-
-    &[open] {
-      translate: 0 0;
-      transition-duration: 0.3s;
-      transition-timing-function: var(--ease-out);
-
-      @starting-style {
-        translate: -100% 0;
       }
     }
   }

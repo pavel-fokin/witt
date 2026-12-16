@@ -3,7 +3,7 @@ import { useLoaderData, useNavigate } from "react-router";
 import { HttpError, updateNote } from "../api";
 import { Markdown } from "../components/markdown";
 import { NoteMeta } from "../components/note-meta";
-import { column, PageHeader } from "../components/page-header";
+import { Back, column, PageHeader } from "../components/page-header";
 import { Button } from "../components/ui/button";
 import type { loadRevision } from "../loaders";
 import { formatDateTime, formatFullDateTime } from "../time";
@@ -50,7 +50,7 @@ function Version({ revision, note }: Props) {
     <>
       <PageHeader
         title={revision.title}
-        back={{ to: `/notes/${note.id}/history`, label: "History" }}
+        back={<Back to={`/notes/${note.id}/history`} label="History" />}
         actions={
           !current && (
             <Button variant="secondary" disabled={restoring} onClick={restore}>

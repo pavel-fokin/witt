@@ -10,7 +10,8 @@ export default function App() {
   return (
     <SearchProvider>
       <Outlet />
-      <ScrollRestoration />
+      {/* The list on a phone is at one place however the person comes back to it. */}
+      <ScrollRestoration getKey={({ pathname, key }) => (pathname === "/" ? pathname : key)} />
     </SearchProvider>
   );
 }

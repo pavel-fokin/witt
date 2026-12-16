@@ -17,8 +17,3 @@ export const buttonClass = (variant: Variant) => `${base} h-11 px-3 pointer-fine
 export function Button({ variant, ...props }: Omit<React.ComponentProps<"button">, "className"> & { variant: Variant }) {
   return <button type="button" className={buttonClass(variant)} {...props} />;
 }
-
-// An icon alone tells no one what the button does, so the label is required.
-export function IconButton({ label, ...props }: Omit<React.ComponentProps<"button">, "aria-label" | "title" | "className"> & { label: string }) {
-  return <button type="button" aria-label={label} title={label} className={`${base} size-11 pointer-fine:size-8 ${variants.ghost}`} {...props} />;
-}
