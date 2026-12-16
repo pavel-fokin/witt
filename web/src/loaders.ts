@@ -51,10 +51,4 @@ export const loadHistory = ({ request, params }: LoaderFunctionArgs) =>
 export const loadRevision = ({ request, params }: LoaderFunctionArgs) =>
   loadPage("revision", request, () => getRevision(params.id!, params.revision!, request.signal));
 
-/**
- * The editor reads its note once, when it opens. A poll must not hand it a newer revision,
- * or the conflict check would pass over what the agent wrote.
- */
-export const loadOnce: ShouldRevalidateFunction = ({ currentParams, nextParams }) => currentParams.id !== nextParams.id;
-
 export const isNotFound = (error: unknown) => error instanceof HttpError && error.status === 404;

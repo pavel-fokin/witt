@@ -1,14 +1,85 @@
-import { Link, useLoaderData } from "react-router";
-import type { loadNote } from "../loaders";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLoaderData, useRevalidator } from "react-router";
+import type { Note as NoteData } from "../api";
+import { caretAt, showPlace, type Caret } from "../caret";
+import { Editor } from "../components/editor";
 import { Markdown } from "../components/markdown";
 import { NoteMeta } from "../components/note-meta";
 import { column, PageHeader } from "../components/page-header";
 import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
+import { readDraft } from "../drafts";
+import type { loadNote } from "../loaders";
 
 export function Note() {
   const note = useLoaderData<Awaited<ReturnType<typeof loadNote>>>();
-  const path = `/notes/${note.id}`;
+
+  // The key keeps the edit of one note out of another.
+  return <NotePage key={note.id} loaded={note} />;
+}
+
+function NotePage({ loaded }: { loaded: NoteData }) {
+  const revalidator = useRevalidator();
+  const [saved, setSaved] = useState(loaded);
+  // Just saved, the note is newer here than in the loader.
+  const note = saved.revision > loaded.revision ? saved : loaded;
+  // An edit that could not be saved goes on.
+  const [caret, setCaret] = useState<Caret | null>(() => {
+    const draft = readDraft(loaded);
+    return draft && { offset: draft.text.content.length };
+  });
+
+  const [left, setLeft] = useState<Caret>();
+
+  if (!caret) return <Reading note={note} place={left} onEdit={setCaret} />;
+
+  return (
+    <Editor
+      note={note}
+      caret={caret}
+      onDone={(place, result) => {
+        if (result) setSaved(result);
+        setLeft(place);
+        setCaret(null);
+        revalidator.revalidate();
+      }}
+    />
+  );
+}
+
+/** A press on the text starts editing at that place. `place` is where the last edit ended. */
+function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdit: (caret: Caret) => void }) {
+  const article = useRef<HTMLElement>(null);
+
+  // Before the paint: the source and the text differ in height, and the person would lose the place.
+  const returnToPlace = useEffectEvent(() => place && showPlace(article.current!, place));
+  useLayoutEffect(() => void returnToPlace(), []);
+
+  /** From the keyboard: at the first line on screen. */
+  const editHere = () => {
+    const { left, top } = article.current!.getBoundingClientRect();
+    onEdit(caretAt(note.content, left + 1, Math.max(top + 14, 80)));
+  };
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const busy = (event.target as Element).closest?.("input, textarea") || document.querySelector("dialog[open]");
+    if (event.code !== "KeyE" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || busy) return;
+
+    event.preventDefault();
+    editHere();
+  });
+
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const onClick = (event: React.MouseEvent) => {
+    // Following a link and selecting text to copy are not edits.
+    if ((event.target as Element).closest("a, button, input") || !getSelection()?.isCollapsed) return;
+
+    onEdit(caretAt(note.content, event.clientX, event.clientY));
+  };
 
   return (
     <>
@@ -16,20 +87,23 @@ export function Note() {
         title={note.title}
         actions={
           <>
-            <SearchButton />
-            <Link to={`${path}/history`} className={buttonClass("ghost")}>
-              History
-            </Link>
-            <Link to={`${path}/edit`} className={buttonClass("primary")}>
+            {/* Seen only when focused: a press on the text needs a pointer. */}
+            <button type="button" onClick={editHere} className={`${buttonClass("ghost")} not-focus:sr-only`}>
               Edit
+            </button>
+            <SearchButton />
+            <Link to={`/notes/${note.id}/history`} className={buttonClass("ghost")}>
+              History
             </Link>
           </>
         }
       />
-      <article className={column}>
+      <div className={`${column} flex flex-1 flex-col`}>
         <NoteMeta id={note.id} tags={note.tags} time={note.updatedAt} />
-        <Markdown text={note.content} />
-      </article>
+        <article ref={article} onClick={onClick} className="flex-1 cursor-text">
+          <Markdown text={note.content} />
+        </article>
+      </div>
     </>
   );
 }

@@ -1,11 +1,12 @@
-type Variant = "primary" | "secondary" | "ghost";
+type Variant = "primary" | "accent" | "secondary" | "ghost";
 
 const base =
   "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-sm whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
-// primary: the one main action of a screen; secondary: an ordinary action; ghost: a quiet action in a toolbar or panel.
+// primary: the one main action of a screen; accent: the same where attention must stay, as while editing; secondary: an ordinary action; ghost: a quiet action in a toolbar or panel.
 const variants: Record<Variant, string> = {
   primary: "bg-text font-semibold text-bg hover:bg-text/85",
+  accent: "bg-accent font-semibold text-bg hover:bg-accent/85",
   secondary: "border border-border bg-surface text-text hover:border-muted",
   ghost: "text-muted hover:bg-border/50 hover:text-text",
 };

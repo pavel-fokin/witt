@@ -37,11 +37,14 @@ export function isUnavailable(error: unknown): boolean {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const sent = body === undefined ? undefined : JSON.stringify(body);
   const response = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: sent === undefined ? undefined : { "Content-Type": "application/json" },
+    body: sent,
     signal,
+    // A save goes through even if the tab closes meanwhile. Browsers allow that only up to 64 KB.
+    keepalive: sent !== undefined && new Blob([sent]).size < 64_000,
   });
   const json = await response.json().catch(() => null);
   if (!response.ok) throw new HttpError(json?.error ?? response.statusText, response.status);

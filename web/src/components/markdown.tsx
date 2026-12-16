@@ -6,7 +6,14 @@ type Tag = keyof JSX.IntrinsicElements;
 
 // react-markdown passes the syntax node as a prop; it must not reach the DOM. Checklists and footnotes have classes of their own.
 function styled<T extends Tag>(Tag: T, className: string): ComponentType<JSX.IntrinsicElements[T] & ExtraProps> {
-  return ({ className: own, ...props }) => createElement(Tag, { ...props, className: own ? `${className} ${own}` : className, node: undefined });
+  return ({ className: own, node, ...props }) =>
+    createElement(Tag, {
+      ...props,
+      className: own ? `${className} ${own}` : className,
+      // Where the block is in the source, for `caretAt`.
+      "data-start": node?.position?.start.offset,
+      "data-end": node?.position?.end.offset,
+    });
 }
 
 const nested = "[&_ul]:mt-2 [&_ul]:mb-0 [&_ol]:mt-2 [&_ol]:mb-0";
