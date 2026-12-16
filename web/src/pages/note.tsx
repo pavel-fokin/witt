@@ -26,25 +26,23 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   const note = saved.revision > loaded.revision ? saved : loaded;
   // An edit that could not be saved goes on.
   const [editing, setEditing] = useState(() => readDraft(loaded) !== null);
-  // Where the edit starts: at the end if there is none.
-  const [caret, setCaret] = useState<Caret>();
+  // Where the person is in the text, kept from reading to editing and back. An edit without one starts at the end.
+  const [place, setPlace] = useState<Caret>();
 
-  const [left, setLeft] = useState<Caret>();
-
-  const edit = (caret?: Caret) => {
-    setCaret(caret);
+  const edit = (from?: Caret) => {
+    setPlace(from);
     setEditing(true);
   };
 
-  if (!editing) return <Reading note={note} place={left} onEdit={edit} />;
+  if (!editing) return <Reading note={note} place={place} onEdit={edit} />;
 
   return (
     <Editor
       note={note}
-      caret={caret}
-      onDone={(place, result) => {
+      caret={place}
+      onDone={(left, result) => {
         if (result) setSaved(result);
-        setLeft(place);
+        setPlace(left);
         setEditing(false);
         revalidator.revalidate();
       }}
@@ -69,7 +67,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
   };
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    const busy = (event.target as Element).closest?.("input, textarea") || document.querySelector("dialog[open]");
+    const busy = (event.target as Element).closest?.("input") || document.querySelector("dialog[open]");
     if (event.code !== "KeyE" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || busy) return;
 
     event.preventDefault();

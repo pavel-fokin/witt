@@ -8,7 +8,6 @@ import {
   remarkCtx,
   remarkStringifyOptionsCtx,
   rootCtx,
-  sourceParserCtx,
 } from "@milkdown/kit/core";
 import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { history } from "@milkdown/kit/plugin/history";
@@ -16,9 +15,9 @@ import { trailing } from "@milkdown/kit/plugin/trailing";
 import { commonmark, linkSchema, paragraphSchema, remarkPreserveEmptyLinePlugin, syncHeadingIdPlugin } from "@milkdown/kit/preset/commonmark";
 import { gfm, remarkGFMPlugin, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
 import { InputRule } from "@milkdown/kit/prose/inputrules";
-import { EditorState, Plugin, Selection, type Transaction } from "@milkdown/kit/prose/state";
+import { Plugin, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
-import { $inputRule, $prose } from "@milkdown/kit/utils";
+import { $inputRule, $prose, replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
 
 /** `[text](address)` becomes a link when its last bracket is typed, as `**text**` becomes bold. */
@@ -31,7 +30,7 @@ const typedLink = $inputRule(
 
 /** The links of the addresses in the text. One that is being typed is left for later, unless `all` are asked for; one that is being edited still leads where it says. */
 function linkAddresses(state: EditorState, { all = false, edited = false }): Transaction | null {
-  const { link } = state.schema.marks;
+  const { link, inlineCode } = state.schema.marks;
   const { tr, selection } = state;
 
   state.doc.descendants((block, start) => {
@@ -46,18 +45,8 @@ function linkAddresses(state: EditorState, { all = false, edited = false }): Tra
       const to = from + href.length;
       const touched = selection.from <= from + word.length && selection.to >= from;
 
-      let linked = false;
-      let exact = true;
-      let code = false;
-      state.doc.nodesBetween(from, to, (node) => {
-        if (!node.isText) return;
-        const mark = link.isInSet(node.marks);
-        linked ||= mark !== undefined;
-        exact &&= mark?.attrs.href === href;
-        code ||= node.marks.some((mark) => mark.type.spec.code);
-      });
-
-      if (code || exact) continue;
+      if (state.doc.rangeHasMark(from, to, inlineCode)) continue;
+      const linked = state.doc.rangeHasMark(from, to, link);
       if (linked ? edited && touched : all || !touched) tr.addMark(from, to, link.create({ href }));
     }
   });
@@ -133,10 +122,10 @@ function readText() {
 const parse = (markdown: string) => editor.ctx.get(remarkCtx).parse(markdown);
 
 /** What the markdown says, to compare two ways to write it. */
-const meaning = (markdown: string) => JSON.stringify(parse(markdown), (key, value) => (key === "position" ? undefined : value));
+const meaning = (markdown: string, tree = parse(markdown)) => JSON.stringify(tree, (key, value) => (key === "position" ? undefined : value));
 
-/** Where the blocks of the markdown start and end. */
-const blocksOf = (markdown: string) => parse(markdown).children.map(({ position }) => [position!.start.offset!, position!.end.offset!] as const);
+/** Where the blocks of a parsed markdown start and end. */
+const blocksOf = (tree: ReturnType<typeof parse>) => tree.children.map(({ position }) => [position!.start.offset!, position!.end.offset!] as const);
 
 const escape = /\\([!-/:-@[-`{-~])/g;
 
@@ -147,9 +136,10 @@ const escape = /\\([!-/:-@[-`{-~])/g;
 function dropEscapes(markdown: string): string {
   if (markdown.search(escape) === -1) return markdown;
 
+  const tree = parse(markdown);
   let clean = "";
   let done = 0;
-  for (const [start, end] of blocksOf(markdown)) {
+  for (const [start, end] of blocksOf(tree)) {
     const block = markdown.slice(start, end);
     clean += markdown.slice(done, start) + (opened.has(block) ? block : dropFromBlock(block));
     done = end;
@@ -157,7 +147,7 @@ function dropEscapes(markdown: string): string {
   clean += markdown.slice(done);
 
   // A block can read differently among the others, as [^1] does next to a footnote.
-  return meaning(clean) === meaning(markdown) ? clean : markdown;
+  return clean === markdown || meaning(clean) === meaning(markdown, tree) ? clean : markdown;
 }
 
 function dropFromBlock(block: string): string {
@@ -177,9 +167,8 @@ function dropFromBlock(block: string): string {
 
 /** Shows the markdown in `parent`, with a new undo history. Returns what takes it away. */
 export function openText(parent: HTMLElement, content: string, change: (content: string) => void) {
-  const { doc } = editor.ctx.get(sourceParserCtx)(content);
-  opened = new Set(blocksOf(content).map(([start, end]) => content.slice(start, end)));
-  view.updateState(EditorState.create({ doc, plugins: view.state.plugins }));
+  editor.action(replaceAll(content, true));
+  opened = new Set(blocksOf(parse(content)).map(([start, end]) => content.slice(start, end)));
   parent.append(view.dom);
   locked = false;
   onChange = change;

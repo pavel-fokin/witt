@@ -224,10 +224,6 @@ input,
     /* The caret shows the focus. */
     @apply relative min-h-[60dvh] flex-1 whitespace-break-spaces outline-none;
 
-    pre {
-      @apply whitespace-pre;
-    }
-
     table {
       @apply mb-4 block overflow-x-auto;
     }
