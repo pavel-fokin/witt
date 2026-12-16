@@ -14,121 +14,18 @@ import { history } from "@milkdown/kit/plugin/history";
 import { trailing } from "@milkdown/kit/plugin/trailing";
 import {
   commonmark,
-  emphasisSchema,
   emphasisStarInputRule,
   emphasisUnderscoreInputRule,
   paragraphSchema,
   remarkPreserveEmptyLinePlugin,
   strongInputRule,
-  strongSchema,
   syncHeadingIdPlugin,
 } from "@milkdown/kit/preset/commonmark";
-import { gfm, remarkGFMPlugin, strikethroughInputRule, strikethroughSchema, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
-import { markRule } from "@milkdown/kit/prose";
-import { InputRule } from "@milkdown/kit/prose/inputrules";
-import type { Node } from "@milkdown/kit/prose/model";
-import { Plugin, Selection, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
+import { gfm, remarkGFMPlugin, strikethroughInputRule, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
+import { Selection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
-import { $inputRule, $prose, replaceAll } from "@milkdown/kit/utils";
+import { replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
-
-/**
- * Finds text between two marks, as it is typed. The rules of Milkdown also take marks that stand apart from the text, as
- * in 2 * 3 * 4 or from ~5 to ~10, are not made for letters that are not Latin, and work in code that has no last ` yet.
- */
-const between = (mark: string, end = "") =>
-  new RegExp(`${outsideCode}${outsideAddress}(?<![\\p{L}\\p{N}:/])(${mark})(?!\\s)((?:(?!\\1).)+)(?<!\\s)${end}\\1$`, "u");
-const outsideCode = "(?<=^(?:[^`]*`[^`]*`)*[^`]*)";
-const outsideAddress = "(?<!https?://\\S*)";
-
-const marker = ([text]: RegExpMatchArray) => ({ marker: text[0] });
-const typedMarks = [
-  $inputRule((ctx) => markRule(between("(?<!\\*)\\*\\*|(?<!_)__"), strongSchema.type(ctx), { getAttr: marker })),
-  $inputRule((ctx) => markRule(between("(?<!\\*)\\*|(?<!_)_", outsideAddress), emphasisSchema.type(ctx), { getAttr: marker })),
-  $inputRule((ctx) => markRule(between("(?<!~)~~?", outsideAddress), strikethroughSchema.type(ctx))),
-];
-
-/**
- * Markdown does not end _ before a letter, as in _id and user_name. What comes next is not known when the second _ is
- * typed, so a letter right after it brings both back.
- */
-const typedLetter = $inputRule(
-  () =>
-    new InputRule(/[\p{L}\p{N}]$/u, (state, [letter], start) => {
-      const $start = state.doc.resolve(start);
-      const mark = $start.nodeBefore?.marks.find(({ attrs }) => attrs.marker === "_");
-      if (!mark || $start.textOffset > 0 || !state.storedMarks || mark.isInSet(state.storedMarks)) return null;
-
-      let from = start;
-      for (let i = $start.index(); i > 0 && mark.isInSet($start.parent.child(i - 1).marks); i--) from -= $start.parent.child(i - 1).nodeSize;
-
-      const edge = mark.type.name === "strong" ? "__" : "_";
-      return state.tr
-        .removeMark(from, start, mark)
-        .insertText(edge + letter, start)
-        .insertText(edge, from);
-    }),
-);
-
-/** `[text](address)` becomes a link when its last bracket is typed, as `**text**` becomes bold. */
-const typedLink = $inputRule(
-  () =>
-    new InputRule(new RegExp(`${outsideCode}(?<!!)\\[([^[\\]]+)\\]\\((\\S+)\\)$`), (state, [, text, href], start, end) => {
-      const { inlineCode, link } = state.schema.marks;
-      const from = start + 1;
-      const to = from + text.length;
-      // The address can have brackets of its own.
-      if (href.split("(").length !== href.split(")").length || state.doc.rangeHasMark(to, end, inlineCode)) return null;
-
-      return state.tr.delete(to, end).addMark(from, to, link.create({ href })).delete(start, from);
-    }),
-);
-
-/** The address that a word starts with, as markdown reads it: without the full stop after it, for one. */
-function addressIn(word: string): string | undefined {
-  const [paragraph] = parse(word).children;
-  const link = paragraph?.type === "paragraph" ? paragraph.children[0] : undefined;
-  const text = link?.type === "link" ? link.children[0] : undefined;
-  if (text?.type === "text" && word.startsWith(text.value)) return text.value;
-}
-
-/** The links of the addresses that were typed. One that is being typed is left for later, unless `all` are asked for. */
-function linkAddresses(state: EditorState, { all = false, before }: { all?: boolean; before?: EditorState }): Transaction | null {
-  const { link, inlineCode } = state.schema.marks;
-  const { tr, selection } = state;
-  const edited = before?.selection.$from.parent.textContent;
-
-  state.doc.descendants((block, start, parent) => {
-    if (parent === state.doc && openedNodes.has(block)) return false;
-    if (!block.isTextblock) return;
-    if (block.type.spec.code) return false;
-
-    // A node that is not text takes one place, as the character that stands for it here.
-    const text = block.textBetween(0, block.content.size, undefined, "\ufffc");
-    for (const { 0: word, index } of text.matchAll(address)) {
-      const from = start + 1 + index;
-      const end = from + word.length;
-      const touched = selection.from <= end && selection.to >= from;
-      const old = link.isInSet(state.doc.nodeAt(from)!.marks);
-      // A link that showed its own address leads to the new one after an edit. Any other link is what the person made it.
-      if (old ? !touched || !edited?.includes(old.attrs.href) : (touched && !all) || state.doc.rangeHasMark(from, end, link)) continue;
-
-      const href = state.doc.rangeHasMark(from, end, inlineCode) ? undefined : addressIn(word);
-      if (href) tr.removeMark(from, end, old ?? link).addMark(from, from + href.length, link.create({ ...old?.attrs, href }));
-    }
-  });
-
-  return tr.doc.eq(state.doc) ? null : tr;
-}
-
-const address = new RegExp(`${outsideCode}(?<![a-z])https?://[^\\s\\ufffc]+`, "gi");
-
-const typedAddresses = $prose(
-  () =>
-    new Plugin({
-      appendTransaction: (steps, before, state) => linkAddresses(state, { before: steps.some((step) => step.docChanged) ? before : undefined }),
-    }),
-);
 
 /** A paragraph that wrote nothing gets an empty list of children, not none. Without one, an empty task cannot be saved. */
 const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
@@ -148,7 +45,8 @@ const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
   };
 });
 
-// An empty paragraph would be saved as <br />, and the id of a heading is of no use here.
+// An empty paragraph would be saved as <br />, and the id of a heading is of no use here. The rules for typed marks eat the
+// characters of 2 * 3 * 4 and of user_name.
 const unused = new Set(
   [
     remarkPreserveEmptyLinePlugin,
@@ -161,9 +59,8 @@ const unused = new Set(
 );
 
 let locked = false;
-/** The paragraphs, lists and other blocks of the markdown that was opened, as text and in the editor. */
+/** The paragraphs, lists and other blocks of the markdown that was opened. */
 let opened = new Set<string>();
-let openedNodes = new Set<Node>();
 let onChange: ((content: string) => void) | undefined;
 
 /**
@@ -191,17 +88,13 @@ const editor = await Editor.make()
   })
   .use([...commonmark, ...gfm].filter((plugin) => !unused.has(plugin)))
   .use(emptyParagraph)
-  .use([...typedMarks, typedLetter, typedLink, typedAddresses])
   .use([taskCheckboxPlugin, clipboard, history, trailing].flat())
   .create();
 
 const view = editor.ctx.get(editorViewCtx);
 
-/** The markdown of the text. An address still being typed is a link already. */
-function readText() {
-  const doc = linkAddresses(view.state, { all: true })?.doc ?? view.state.doc;
-  return dropEscapes(editor.ctx.get(documentSerializerCtx)(doc, markdownSourceKey.getState(view.state)));
-}
+/** The markdown of the text. */
+const readText = () => dropEscapes(editor.ctx.get(documentSerializerCtx)(view.state.doc, markdownSourceKey.getState(view.state)));
 
 const parse = (markdown: string) => editor.ctx.get(remarkCtx).parse(markdown);
 
@@ -253,7 +146,6 @@ function dropFromBlock(block: string): string {
 export function openText(parent: HTMLElement, content: string, change: (content: string) => void) {
   editor.action(replaceAll(content, true));
   opened = new Set(blocksOf(parse(content)).map(([start, end]) => content.slice(start, end)));
-  openedNodes = new Set(view.state.doc.children);
   parent.append(view.dom);
   locked = false;
   onChange = change;
