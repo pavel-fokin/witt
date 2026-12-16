@@ -119,13 +119,8 @@ input,
   .note-text {
     @apply min-w-0 leading-7 wrap-break-word;
 
-    /* A heading that opens the note is its title, so it is the largest; each level below steps down. */
     h1 {
-      @apply mt-10 mb-3 font-serif text-[1.75rem] leading-tight font-semibold;
-    }
-
-    h1:first-child {
-      @apply mb-4 text-[2.125rem];
+      @apply mt-10 mb-4 font-serif text-[2.125rem] leading-tight font-semibold;
     }
 
     h2 {
