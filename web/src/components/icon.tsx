@@ -13,3 +13,5 @@ export const cross = "M4 4l8 8M12 4l-8 8";
 export const check = "M3 8.5l3 3 7-7";
 export const chevron = "M6 3.5 10.5 8 6 12.5";
 export const user = "M10.5 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM3 13.5v-1a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v1";
+export const list = "M6 4h7.5M6 8h7.5M6 12h7.5M2.5 4h.01M2.5 8h.01M2.5 12h.01";
+export const code = "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5";

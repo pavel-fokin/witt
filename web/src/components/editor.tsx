@@ -4,6 +4,7 @@ import type { Caret } from "../caret";
 import { useSaving } from "../hooks/use-saving";
 import { useShortcut } from "../hooks/use-shortcut";
 import { caretInText, lockText, openText, placeCaret } from "../rich-text";
+import { FormatBar } from "./format-bar";
 import { column, PageHeader } from "./page-header";
 import { Button, buttonClass } from "./ui/button";
 
@@ -38,7 +39,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
   // A press outside the text finishes. Both the press and the release count, or selecting past the edge would finish too.
   useEffect(() => {
     let pressed = false;
-    const isOutside = (event: Event) => !form.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover]");
+    const isOutside = (event: Event) => !form.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover], [role=toolbar]");
     const onDown = (event: Event) => void (pressed = isOutside(event));
     const onClick = (event: Event) => {
       if (pressed && isOutside(event)) onOutside();
@@ -62,6 +63,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
         title={note?.title ?? "New note"}
         actions={
           <>
+            <FormatBar />
             <span role="status" className="px-2 text-xs text-faint">
               {problem ? "Not saved" : saved && !changed ? "Saved" : "Saved when you finish"}
             </span>

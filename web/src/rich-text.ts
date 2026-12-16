@@ -22,7 +22,9 @@ import {
   syncHeadingIdPlugin,
 } from "@milkdown/kit/preset/commonmark";
 import { gfm, remarkGFMPlugin, strikethroughInputRule, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
-import { Selection } from "@milkdown/kit/prose/state";
+import { setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
+import { liftListItem, wrapInList } from "@milkdown/kit/prose/schema-list";
+import { Selection, type Command } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
@@ -77,6 +79,9 @@ const editor = await Editor.make()
     ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, bullet: "-" as const, rule: "-" as const }));
     ctx.set(editorViewOptionsCtx, {
       attributes: { class: "note-text", "aria-label": "Note", "aria-multiline": "true", spellcheck: "false" },
+      // The buttons stand over the bottom of the page on a phone.
+      scrollThreshold: { top: 0, right: 0, bottom: 60, left: 0 },
+      scrollMargin: { top: 5, right: 5, bottom: 70, left: 5 },
       dispatchTransaction(this: EditorView, tr) {
         // What is typed while the editor closes would be lost.
         if (locked && tr.docChanged) return;
@@ -176,4 +181,27 @@ export function caretInText() {
 /** Stops the typing while the text is saved, or lets it go on. The text keeps the focus, so a phone keeps its keyboard. */
 export function lockText(lock: boolean) {
   locked = lock;
+}
+
+/** What the buttons do to the text at the caret. A second press takes it back. */
+export const format = {
+  bold: () => run(toggleMark(view.state.schema.marks.strong)),
+  code: () => run(toggleMark(view.state.schema.marks.inlineCode)),
+  heading: (level: number) => {
+    const { heading, list_item, paragraph } = view.state.schema.nodes;
+    const { parent } = view.state.selection.$from;
+    const same = parent.type === heading && parent.attrs.level === level;
+    // A list item cannot be a heading, so it leaves the list first.
+    run(liftListItem(list_item), setBlockType(same ? paragraph : heading, { level }));
+  },
+  list: () => {
+    const { bullet_list, list_item, paragraph } = view.state.schema.nodes;
+    if (!run(liftListItem(list_item))) run(setBlockType(paragraph), wrapInList(bullet_list));
+  },
+};
+
+/** Runs the commands in turn. Returns whether the last one had something to do. */
+function run(...commands: Command[]): boolean {
+  view.focus();
+  return commands.map((command) => !view.state.selection.$from.parent.type.spec.code && command(view.state, view.dispatch)).at(-1)!;
 }
