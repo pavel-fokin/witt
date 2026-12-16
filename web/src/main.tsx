@@ -2,8 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import App, { RootError } from "./app";
-import { alwaysRevalidate, loadHistory, loadNote, loadRevision, loadRoot, rootId } from "./loaders";
-import { History } from "./pages/history";
+import { LayoutError, NotesLayout } from "./components/layout";
+import { alwaysRevalidate, historyId, loadHistory, loadNote, loadRevision, loadRoot, rootId } from "./loaders";
+import { History, HistoryLayout } from "./pages/history";
 import { Home } from "./pages/home";
 import { NewNote } from "./pages/new-note";
 import { Note } from "./pages/note";
@@ -20,17 +21,36 @@ const router = createBrowserRouter([
     loader: loadRoot,
     shouldRevalidate: alwaysRevalidate,
     HydrateFallback: () => null,
+    // A page that fails shows its error inside its layout.
     children: [
       {
-        // A page that fails shows its error inside the layout.
-        ErrorBoundary: PageError,
+        Component: NotesLayout,
         children: [
-          { index: true, Component: Home },
-          { path: "new", Component: NewNote },
-          { path: "notes/:id", Component: Note, loader: loadNote },
-          { path: "notes/:id/history", Component: History, loader: loadHistory },
-          { path: "notes/:id/history/:revision", Component: Revision, loader: loadRevision },
-          { path: "*", Component: NotFound },
+          {
+            ErrorBoundary: PageError,
+            children: [
+              { index: true, Component: Home },
+              { path: "new", Component: NewNote },
+              { path: "notes/:id", Component: Note, loader: loadNote },
+              { path: "*", Component: NotFound },
+            ],
+          },
+        ],
+      },
+      {
+        id: historyId,
+        path: "notes/:id/history",
+        Component: HistoryLayout,
+        ErrorBoundary: LayoutError,
+        loader: loadHistory,
+        children: [
+          {
+            ErrorBoundary: PageError,
+            children: [
+              { index: true, Component: History },
+              { path: ":revision", Component: Revision, loader: loadRevision },
+            ],
+          },
         ],
       },
     ],

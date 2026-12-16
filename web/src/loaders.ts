@@ -2,6 +2,7 @@ import { useRouteLoaderData, type LoaderFunctionArgs, type ShouldRevalidateFunct
 import { getNote, getNotes, getRevision, getRevisions, getUser, HttpError, isUnavailable } from "./api";
 
 export const rootId = "root";
+export const historyId = "history";
 
 const lastGood = new Map<string, { path: string; value: unknown }>();
 

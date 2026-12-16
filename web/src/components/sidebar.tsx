@@ -1,22 +1,13 @@
 import { useEffect, useRef } from "react";
 import { Link, NavLink, useLocation } from "react-router";
-import { useDesktop } from "../hooks/use-desktop";
 import { useRoot } from "../loaders";
 import { groupByTime } from "../time";
 import { cross, Icon, panel, plus } from "./icon";
 import { buttonClass, IconButton } from "./ui/button";
 import { UserMenu } from "./user-menu";
 
-/** A column on the left from md up. Below md the page's header holds the button that slides the same panel in. */
-export function Sidebar() {
-  if (!useDesktop()) return null;
-
-  return (
-    <aside className="sticky top-0 h-dvh w-72 flex-none border-r border-border">
-      <Panel />
-    </aside>
-  );
-}
+/** The column of notes from md up. Below md the page's header holds the button that slides the same panel in. */
+export const Sidebar = () => <Panel />;
 
 /** The button that slides the sidebar's panel in over the page, below md. */
 export function NavigationDrawer() {

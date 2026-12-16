@@ -24,6 +24,9 @@ export function formatDateTime(iso: string): string {
   return `${day}, ${clock.format(date)}`;
 }
 
+/** The same at any time it is read: "December 12, 2026, 11:32". */
+export const formatFullDateTime = (iso: string) => `${monthDayYear.format(new Date(iso))}, ${clock.format(new Date(iso))}`;
+
 /** The time of a note changed today, the weekday within a week, the date of an older one. */
 export function formatDay(iso: string): string {
   const date = new Date(iso);
