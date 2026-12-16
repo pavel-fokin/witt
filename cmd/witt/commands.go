@@ -105,7 +105,7 @@ func update(ctx context.Context, a *app.App, args []string) error {
 	}
 
 	id := args[0]
-	if err := a.Update(ctx, id, content, newTags, *reason); err != nil {
+	if _, err := a.Update(ctx, id, 0, content, newTags, *reason); err != nil {
 		return err
 	}
 	fmt.Println(id)

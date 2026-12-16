@@ -50,6 +50,9 @@ func createUser(ctx context.Context, store core.Store) (core.User, error) {
 	return user, err
 }
 
+// User returns the local user.
+func (a *App) User() core.User { return a.user }
+
 // Create makes a note. The slug may be any text, or "" for none. The tags are
 // as core.ParseTags returns them.
 func (a *App) Create(ctx context.Context, content, slug string, tags []string, reason string) (core.Note, error) {
@@ -82,15 +85,29 @@ func (a *App) Read(ctx context.Context, id string) (core.Note, error) {
 
 // ReadRevision returns a note as it was in a revision.
 func (a *App) ReadRevision(ctx context.Context, id string, number int) (core.Note, error) {
-	note, err := a.note(ctx, a.store, id)
+	note, revision, err := a.revision(ctx, id, number)
 	if err != nil {
 		return core.Note{}, err
 	}
+	return note.At(revision), nil
+}
+
+// Revision returns a revision of a note, with its reason and source.
+func (a *App) Revision(ctx context.Context, id string, number int) (core.Revision, error) {
+	_, revision, err := a.revision(ctx, id, number)
+	return revision, err
+}
+
+func (a *App) revision(ctx context.Context, id string, number int) (core.Note, core.Revision, error) {
+	note, err := a.note(ctx, a.store, id)
+	if err != nil {
+		return core.Note{}, core.Revision{}, err
+	}
 	revision, err := a.store.Revision(ctx, note.ID, number)
 	if errors.Is(err, core.ErrNotFound) {
-		return core.Note{}, fmt.Errorf("the note %q has no revision %d, the last is %d", id, number, note.Revision)
+		return core.Note{}, core.Revision{}, core.Errorf(core.NotFound, "the note %q has no revision %d, the last is %d", id, number, note.Revision)
 	}
-	return note.At(revision), err
+	return note, revision, err
 }
 
 // History returns the revisions of a note, the newest first.
@@ -102,28 +119,37 @@ func (a *App) History(ctx context.Context, id string) ([]core.Revision, error) {
 	return a.store.Revisions(ctx, note.ID)
 }
 
-// Update replaces the content of a note, and its tags unless they are nil.
-func (a *App) Update(ctx context.Context, id, content string, tags *[]string, reason string) error {
+// Update replaces the content of a note, and its tags unless they are nil. The
+// revision is the one the edit started from, or 0 to not check: if the note has
+// another revision by now, nothing is changed. It returns the note as it is
+// after the update.
+func (a *App) Update(ctx context.Context, id string, revision int, content string, tags *[]string, reason string) (core.Note, error) {
 	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
+		if revision != 0 && revision != note.Revision {
+			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: it is at revision %d, the edit started from %d", note.Revision, revision)
+		}
 		return note.Edit(content, tags, now)
 	})
 }
 
 // Rename changes the slug of a note.
 func (a *App) Rename(ctx context.Context, id, slug, reason string) error {
-	return a.change(ctx, id, reason, func(note *core.Note, _ time.Time) (bool, error) {
+	_, err := a.change(ctx, id, reason, func(note *core.Note, _ time.Time) (bool, error) {
 		return note.Rename(slug)
 	})
+	return err
 }
 
 // change saves what edit does to a note, together with a revision, if edit
-// reports that the note has changed.
-func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Note, time.Time) (bool, error)) error {
-	return a.store.InTx(ctx, func(s core.Store) error {
+// reports that the note has changed. It returns the note as it is after that.
+func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Note, time.Time) (bool, error)) (core.Note, error) {
+	var result core.Note
+	err := a.store.InTx(ctx, func(s core.Store) error {
 		note, err := a.note(ctx, s, id)
 		if err != nil {
 			return err
 		}
+		result = note
 		now := now()
 		changed, err := edit(&note, now)
 		if err != nil || !changed {
@@ -135,8 +161,13 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 		if err := s.UpdateNote(ctx, note); err != nil {
 			return err
 		}
+		result = note
 		return s.CreateRevision(ctx, note.Snapshot(reason, a.source, now))
 	})
+	if err != nil {
+		return core.Note{}, err
+	}
+	return result, nil
 }
 
 // Search returns the notes that have the query somewhere in their text, in any
@@ -161,7 +192,7 @@ func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.N
 func (a *App) note(ctx context.Context, s core.Store, id string) (core.Note, error) {
 	note, err := s.Note(ctx, a.user.ID, id)
 	if errors.Is(err, core.ErrNotFound) {
-		return core.Note{}, fmt.Errorf("no note %q", id)
+		return core.Note{}, core.Errorf(core.NotFound, "no note %q", id)
 	}
 	return note, err
 }
@@ -180,7 +211,7 @@ func checkSlugIsFree(ctx context.Context, s core.Store, note core.Note) error {
 		return err
 	}
 	if owner.ID != note.ID {
-		return fmt.Errorf("the slug %q is taken by the note %q", note.Slug, owner.ShortID)
+		return core.Errorf(core.Conflict, "the slug %q is taken by the note %q", note.Slug, owner.ShortID)
 	}
 	return nil
 }

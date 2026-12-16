@@ -1,0 +1,395 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/core"
+	"github.com/pavel-fokin/witt/internal/db"
+)
+
+// These tests send requests to the handler, which works on a real app and
+// database, and check the answers against the API as the web page uses it.
+
+var built = fstest.MapFS{
+	"index.html":    {Data: []byte("<html>page</html>")},
+	"assets/app.js": {Data: []byte("console.log(1)")},
+}
+
+type response struct {
+	status int
+	header http.Header
+	body   string
+}
+
+type client struct {
+	t       *testing.T
+	app     *app.App
+	handler http.Handler
+}
+
+func newClient(t *testing.T, frontend fstest.MapFS) *client {
+	t.Helper()
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	a, err := app.New(t.Context(), d, core.SourceWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &client{t, a, New(a, frontend)}
+}
+
+// send makes a request to localhost. A body is sent as JSON. headers are pairs
+// of a name and a value.
+func (c *client) send(method, target, body string, headers ...string) response {
+	c.t.Helper()
+	r := httptest.NewRequest(method, target, strings.NewReader(body))
+	r.Host = "localhost:8080"
+	if body != "" {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	for i := 0; i < len(headers); i += 2 {
+		if headers[i] == "Host" {
+			r.Host = headers[i+1]
+		} else {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+	}
+	w := httptest.NewRecorder()
+	c.handler.ServeHTTP(w, r)
+	result := w.Result()
+	text, _ := io.ReadAll(result.Body)
+	return response{result.StatusCode, result.Header, string(text)}
+}
+
+// is checks the status and returns the body decoded.
+func (c *client) is(res response, status int) map[string]any {
+	c.t.Helper()
+	if res.status != status {
+		c.t.Fatalf("status = %d, want %d: %s", res.status, status, res.body)
+	}
+	var decoded map[string]any
+	if strings.HasPrefix(res.body, "{") {
+		if err := json.Unmarshal([]byte(res.body), &decoded); err != nil {
+			c.t.Fatal(err, res.body)
+		}
+	}
+	return decoded
+}
+
+// list checks the status and returns the body, which is an array, decoded.
+func (c *client) list(res response, status int) []map[string]any {
+	c.t.Helper()
+	if res.status != status {
+		c.t.Fatalf("status = %d, want %d: %s", res.status, status, res.body)
+	}
+	var decoded []map[string]any
+	if err := json.Unmarshal([]byte(res.body), &decoded); err != nil || decoded == nil {
+		c.t.Fatalf("not an array: %v: %s", err, res.body)
+	}
+	return decoded
+}
+
+// refused checks that a request is answered with an error of the status and
+// that the message is in the body.
+func (c *client) refused(res response, status int) string {
+	c.t.Helper()
+	body := c.is(res, status)
+	message, _ := body["error"].(string)
+	if message == "" || len(body) != 1 {
+		c.t.Fatalf("body = %s, want only an error", res.body)
+	}
+	return message
+}
+
+// create makes a note and returns its id.
+func (c *client) create(content string, tags ...string) string {
+	c.t.Helper()
+	body, _ := json.Marshal(map[string]any{"content": content, "tags": tags, "reason": "r"})
+	return c.is(c.send("POST", "/api/notes", string(body)), 201)["id"].(string)
+}
+
+func equal[T comparable](t *testing.T, what string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s = %v, want %v", what, got, want)
+	}
+}
+
+func TestUser(t *testing.T) {
+	c := newClient(t, built)
+	res := c.send("GET", "/api/user", "")
+	equal(t, "username", c.is(res, 200)["username"], any("local"))
+	equal(t, "content type", res.header.Get("Content-Type"), "application/json")
+}
+
+func TestCreateAndRead(t *testing.T) {
+	c := newClient(t, built)
+	created := c.is(c.send("POST", "/api/notes", `{"content":"# Title\n\nText.\n","tags":["B","a"],"reason":" why "}`), 201)
+	id := created["id"].(string)
+	equal(t, "title", created["title"], any("Title"))
+	equal(t, "content", created["content"], any("# Title\n\nText."))
+	equal(t, "revision", created["revision"], any(1.0))
+	equal(t, "slug", created["slug"], any(""))
+	equal(t, "tags", strings.Join(toStrings(created["tags"]), ","), "b,a")
+	if updated, _ := created["updatedAt"].(string); !strings.HasSuffix(updated, "Z") || len(updated) != len("2026-12-16T10:15:30.000Z") {
+		t.Errorf("updatedAt = %q", updated)
+	}
+
+	read := c.is(c.send("GET", "/api/notes/"+id, ""), 200)
+	equal(t, "read content", read["content"], created["content"])
+	equal(t, "read id", read["id"], any(id))
+
+	revisions := c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)
+	equal(t, "revisions", len(revisions), 1)
+	equal(t, "reason", revisions[0]["reason"], any("why"))
+	equal(t, "source", revisions[0]["source"], any("web"))
+}
+
+func TestNoteWithoutTagsHasEmptyList(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	for _, res := range []response{c.send("GET", "/api/notes/"+id, ""), c.send("GET", "/api/notes/"+id+"/revisions/1", ""), c.send("GET", "/api/notes", "")} {
+		if !strings.Contains(res.body, `"tags":[]`) {
+			t.Errorf("no empty tags in %s", res.body)
+		}
+	}
+}
+
+func TestCreateRefuses(t *testing.T) {
+	c := newClient(t, built)
+	for _, body := range []string{
+		`{"content":"  \n","tags":[]}`,
+		`{"content":"x","tags":["-bad"]}`,
+		`{"content":"x","tags":["a,b"]}`,
+		`{"content":"x","tags":["has space"]}`,
+		`{not json`,
+		``,
+	} {
+		c.refused(c.send("POST", "/api/notes", body, "Content-Type", "application/json"), 400)
+	}
+	equal(t, "message", c.refused(c.send("POST", "/api/notes", `{"content":""}`), 400), "no content")
+	equal(t, "notes", len(c.list(c.send("GET", "/api/notes", ""), 200)), 0)
+}
+
+func TestBodyMustBeJSON(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	for _, contentType := range []string{"text/plain", "application/x-www-form-urlencoded", "", "nonsense;;"} {
+		c.refused(c.send("POST", "/api/notes", `{"content":"x"}`, "Content-Type", contentType), 415)
+		c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"x","revision":1}`, "Content-Type", contentType), 415)
+	}
+	c.is(c.send("POST", "/api/notes", `{"content":"x"}`, "Content-Type", "application/json; charset=utf-8"), 201)
+}
+
+func TestSearch(t *testing.T) {
+	c := newClient(t, built)
+	first := c.create("# Apple pie", "food", "sweet")
+	second := c.create("# Apple tree", "garden")
+	c.create("# Soup", "food")
+
+	ids := func(target string) string {
+		var ids []string
+		for _, note := range c.list(c.send("GET", target, ""), 200) {
+			ids = append(ids, note["id"].(string))
+		}
+		return strings.Join(ids, ",")
+	}
+	equal(t, "apple", ids("/api/notes?q=APPLE"), second+","+first)
+	equal(t, "food", len(strings.Split(ids("/api/notes?tags=food"), ",")), 2)
+	equal(t, "both", ids("/api/notes?tags=food,sweet"), first)
+	equal(t, "query and tags", ids("/api/notes?q=apple&tags=garden"), second)
+	equal(t, "nothing", ids("/api/notes?q=zzz"), "")
+	equal(t, "all", len(strings.Split(ids("/api/notes"), ",")), 3)
+
+	summary := c.list(c.send("GET", "/api/notes?q=pie", ""), 200)[0]
+	if _, has := summary["content"]; has {
+		t.Error("a summary has content")
+	}
+	equal(t, "title", summary["title"], any("Apple pie"))
+	c.refused(c.send("GET", "/api/notes?tags=-bad", ""), 400)
+}
+
+func TestUpdate(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one", "a")
+
+	updated := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":["b"],"reason":"why","revision":1}`), 200)
+	equal(t, "content", updated["content"], any("two"))
+	equal(t, "revision", updated["revision"], any(2.0))
+	equal(t, "tags", strings.Join(toStrings(updated["tags"]), ","), "b")
+
+	// No tags keeps them, an empty list removes them.
+	kept := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"three","revision":2}`), 200)
+	equal(t, "kept tags", strings.Join(toStrings(kept["tags"]), ","), "b")
+	removed := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"three","tags":[],"revision":3}`), 200)
+	equal(t, "removed tags", len(toStrings(removed["tags"])), 0)
+	equal(t, "revision", removed["revision"], any(4.0))
+}
+
+func TestUpdateWithoutChangeMakesNoRevision(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one", "a")
+	same := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"one","tags":["a"],"revision":1}`), 200)
+	equal(t, "revision", same["revision"], any(1.0))
+	equal(t, "revisions", len(c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)), 1)
+}
+
+func TestUpdateRefuses(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two"}`), 400)
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":0}`), 400)
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"  ","revision":1}`), 400)
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":["a,b"],"revision":1}`), 400)
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":`), 400)
+	c.refused(c.send("PUT", "/api/notes/nope", `{"content":"two","revision":1}`), 404)
+	equal(t, "content", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["content"], any("one"))
+}
+
+func TestStaleUpdateIsAConflict(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":1}`), 200)
+
+	message := c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"mine","revision":1}`), 409)
+	if !strings.Contains(message, "revision 2") || !strings.Contains(message, "from 1") {
+		t.Errorf("message = %q", message)
+	}
+	note := c.is(c.send("GET", "/api/notes/"+id, ""), 200)
+	equal(t, "content", note["content"], any("two"))
+	equal(t, "revision", note["revision"], any(2.0))
+	equal(t, "revisions", len(c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)), 2)
+}
+
+func TestHistoryAndRevisions(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("# One", "a")
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"# Two","tags":["b"],"reason":"second","revision":1}`), 200)
+
+	history := c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)
+	equal(t, "count", len(history), 2)
+	equal(t, "newest", history[0]["number"], any(2.0))
+	equal(t, "reason", history[0]["reason"], any("second"))
+	equal(t, "oldest", history[1]["number"], any(1.0))
+	if _, has := history[0]["content"]; has {
+		t.Error("a revision summary has content")
+	}
+
+	first := c.is(c.send("GET", "/api/notes/"+id+"/revisions/1", ""), 200)
+	equal(t, "content", first["content"], any("# One"))
+	equal(t, "title", first["title"], any("One"))
+	equal(t, "tags", strings.Join(toStrings(first["tags"]), ","), "a")
+	equal(t, "reason", first["reason"], any("r"))
+	equal(t, "source", first["source"], any("web"))
+	equal(t, "slug", first["slug"], any(""))
+	equal(t, "createdAt", first["createdAt"] != nil, true)
+}
+
+func TestNotFound(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	c.refused(c.send("GET", "/api/notes/nope", ""), 404)
+	c.refused(c.send("GET", "/api/notes/nope/revisions", ""), 404)
+	c.refused(c.send("GET", "/api/notes/nope/revisions/1", ""), 404)
+	c.refused(c.send("GET", "/api/notes/"+id+"/revisions/2", ""), 404)
+	c.refused(c.send("GET", "/api/notes/"+id+"/revisions/0", ""), 404)
+	c.refused(c.send("GET", "/api/notes/"+id+"/revisions/x", ""), 404)
+	c.refused(c.send("GET", "/api/nothing", ""), 404)
+	c.refused(c.send("GET", "/api", ""), 404)
+	c.refused(c.send("GET", "/api/notes/"+id+"/nothing", ""), 404)
+	c.refused(c.send("DELETE", "/api/notes/"+id, ""), 405)
+}
+
+func TestUnexpectedErrorIsHidden(t *testing.T) {
+	// A closed database fails in a way that is not the person's fault.
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "closed.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.New(t.Context(), d, core.SourceWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	broken := &client{t, a, New(a, built)}
+	equal(t, "message", broken.refused(broken.send("GET", "/api/notes", ""), 500), "Something went wrong.")
+}
+
+func TestHostCheck(t *testing.T) {
+	c := newClient(t, built)
+	for _, host := range []string{"localhost", "localhost:8080", "LOCALHOST:1", "127.0.0.1:8080", "127.0.0.1", "[::1]:8080", "[::1]", "192.168.1.5:80", "[2001:db8::1]:80"} {
+		c.is(c.send("GET", "/api/user", "", "Host", host), 200)
+		equal(t, "page at "+host, c.send("GET", "/", "", "Host", host).status, 200)
+	}
+	for _, host := range []string{"evil.example", "evil.example:8080", "localhost.evil.example", "127.0.0.1.evil.example", "::1", "[fe80::1%eth0]:80", "", "evil.example:80@localhost"} {
+		c.refused(c.send("GET", "/api/user", "", "Host", host), 403)
+		equal(t, "page at "+host, c.send("GET", "/", "", "Host", host).status, 403)
+	}
+	// A refused write changes nothing.
+	c.refused(c.send("POST", "/api/notes", `{"content":"x"}`, "Host", "evil.example"), 403)
+	equal(t, "notes", len(c.list(c.send("GET", "/api/notes", ""), 200)), 0)
+}
+
+func TestForeignOriginCanNotWrite(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	body := `{"content":"x","revision":1}`
+	c.refused(c.send("POST", "/api/notes", body, "Origin", "http://evil.example"), 403)
+	c.refused(c.send("PUT", "/api/notes/"+id, body, "Origin", "http://evil.example"), 403)
+	c.refused(c.send("PUT", "/api/notes/"+id, body, "Sec-Fetch-Site", "cross-site"), 403)
+	equal(t, "content", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["content"], any("one"))
+
+	// The page itself, and tools without an origin, may write.
+	c.is(c.send("PUT", "/api/notes/"+id, body, "Origin", "http://localhost:8080"), 200)
+	c.is(c.send("POST", "/api/notes", `{"content":"y"}`, "Sec-Fetch-Site", "same-origin"), 201)
+	c.is(c.send("POST", "/api/notes", `{"content":"z"}`), 201)
+}
+
+func TestPage(t *testing.T) {
+	c := newClient(t, built)
+	index := c.send("GET", "/", "")
+	equal(t, "status", index.status, 200)
+	equal(t, "index", index.body, "<html>page</html>")
+	equal(t, "asset", c.send("GET", "/assets/app.js", "").body, "console.log(1)")
+	for _, route := range []string{"/notes/abc", "/notes/abc/revisions/2", "/nothing.txt", "/assets/"} {
+		res := c.send("GET", route, "")
+		if route == "/assets/" {
+			equal(t, route, res.status, 404)
+			continue
+		}
+		equal(t, route, res.status, 200)
+		equal(t, route, res.body, "<html>page</html>")
+	}
+	equal(t, "missing asset", c.send("GET", "/assets/gone.js", "").status, 404)
+	equal(t, "api is not the page", c.send("GET", "/api/gone", "").header.Get("Content-Type"), "application/json")
+}
+
+func TestPageNotBuilt(t *testing.T) {
+	c := newClient(t, fstest.MapFS{".gitkeep": {}})
+	for _, route := range []string{"/", "/notes/abc"} {
+		res := c.send("GET", route, "")
+		equal(t, route+" status", res.status, 503)
+		equal(t, route+" body", strings.TrimSpace(res.body), "The web page is not built. Run: just install")
+	}
+	equal(t, "missing asset", c.send("GET", "/assets/gone.js", "").status, 404)
+	equal(t, "api", c.send("GET", "/api/user", "").status, 200)
+}
+
+func toStrings(value any) []string {
+	var out []string
+	for _, v := range value.([]any) {
+		out = append(out, v.(string))
+	}
+	return out
+}

@@ -1,0 +1,4 @@
+node_modules
+# public/.gitkeep puts .gitkeep back after a build.
+dist/*
+!dist/.gitkeep

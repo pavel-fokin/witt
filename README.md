@@ -66,6 +66,7 @@ witt history <id>                                      # revisions, when and why
 echo "a revised thought" | witt update <id> -m "why it changed" --tags idea,witt
 witt rename <id> new-slug                              # the id stays
 witt search [--tags idea,witt] [query]
+witt serve                                             # the notes in a browser, at http://127.0.0.1:8080
 ```
 
 Tags organize notes: `search --tags` lists the notes that have all the

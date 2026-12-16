@@ -13,6 +13,7 @@ witt history <id>                                       # revision, time, reason
 witt update <id> [-m reason] [--tags a,b] < content     # prints the id
 witt rename <id> <slug> [-m reason]                     # prints the id
 witt search [--tags a,b] [query]                        # id, title, tags
+witt serve [--addr host:port]                           # notes in a browser
 witt help | -h | --help
 ```
 
@@ -105,3 +106,21 @@ empty or another note has it.
   it had. A number that the note does not have is an error.
 - To bring an old revision back, pass it to `update`. That makes a new
   revision. The tags stay as they are unless `--tags` is given.
+
+## Serve
+
+`witt serve [--addr host:port]` shows the notes in a web page and gives
+the page a JSON API under `/api`. It prints `witt is at http://...` with
+the address to open, and runs until interrupted with Ctrl-C or SIGTERM.
+
+- The default address is `127.0.0.1:8080`, which only this computer can
+  reach. A port of 0 picks a free one, and the printed address has it.
+  For an address such as `0.0.0.0` that means any, the printed address
+  uses `localhost`.
+- There is no password. For an address that is not loopback, `serve`
+  warns on stderr that anyone on the network can read and change the
+  notes.
+- A request is refused unless its `Host` is `localhost` or an IP address.
+  This keeps a page of another site from using the server through a name
+  that it controls. Writes from another origin are refused too.
+- Revisions made through the page have the source `web`.

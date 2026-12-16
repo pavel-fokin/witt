@@ -4,7 +4,6 @@ package core
 
 import (
 	"crypto/rand"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -97,7 +96,7 @@ func (n *Note) Edit(content string, tags *[]string, now time.Time) (changed bool
 func (n *Note) Rename(newSlug string) (changed bool, err error) {
 	slug := slugify(newSlug)
 	if slug == "" {
-		return false, fmt.Errorf("slug %q has no letters a-z or digits", newSlug)
+		return false, Errorf(Invalid, "slug %q has no letters a-z or digits", newSlug)
 	}
 	if slug == n.Slug {
 		return false, nil

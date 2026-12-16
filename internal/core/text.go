@@ -1,7 +1,6 @@
 package core
 
 import (
-	"errors"
 	"regexp"
 	"strings"
 
@@ -25,7 +24,7 @@ func (n Note) Text() string {
 func cleanContent(input string) (string, error) {
 	content := trimBlankLines(dropFrontmatter(trimBlankLines(input)))
 	if content == "" {
-		return "", errors.New("no content")
+		return "", Errorf(Invalid, "no content")
 	}
 	return content, nil
 }
