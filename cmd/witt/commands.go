@@ -1,19 +1,22 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"os"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/pflag"
 
-	"github.com/pavel-fokin/witt/internal/notes"
+	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/core"
 )
 
-func create(store notes.Store, args []string) error {
+func create(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("create")
 	reason := addReasonFlag(flags)
 	tagList := addTagsFlag(flags)
@@ -21,7 +24,7 @@ func create(store notes.Store, args []string) error {
 	if err != nil {
 		return err
 	}
-	tags, err := notes.ParseTags(*tagList)
+	tags, err := core.ParseTags(*tagList)
 	if err != nil {
 		return err
 	}
@@ -34,28 +37,28 @@ func create(store notes.Store, args []string) error {
 		return err
 	}
 
-	id, err := store.Create(content, slug, tags, *reason)
+	note, err := a.Create(ctx, content, slug, tags, *reason)
 	if err != nil {
 		return err
 	}
-	fmt.Println(id)
+	fmt.Println(note.ShortID)
 	return nil
 }
 
-func read(store notes.Store, args []string) error {
+func read(ctx context.Context, a *app.App, args []string) error {
 	args, err := parseArgs(newFlags("read"), args, 1, 1)
 	if err != nil {
 		return err
 	}
-	text, err := store.Read(args[0])
+	note, err := a.Read(ctx, args[0])
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(os.Stdout, text)
+	_, err = io.WriteString(os.Stdout, note.Text())
 	return err
 }
 
-func update(store notes.Store, args []string) error {
+func update(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("update")
 	reason := addReasonFlag(flags)
 	tagList := addTagsFlag(flags)
@@ -65,7 +68,7 @@ func update(store notes.Store, args []string) error {
 	}
 	var newTags *[]string // nil keeps the tags
 	if flags.Changed("tags") {
-		tags, err := notes.ParseTags(*tagList)
+		tags, err := core.ParseTags(*tagList)
 		if err != nil {
 			return err
 		}
@@ -77,14 +80,14 @@ func update(store notes.Store, args []string) error {
 	}
 
 	id := args[0]
-	if err := store.Update(id, content, newTags, *reason); err != nil {
+	if err := a.Update(ctx, id, content, newTags, *reason); err != nil {
 		return err
 	}
 	fmt.Println(id)
 	return nil
 }
 
-func rename(store notes.Store, args []string) error {
+func rename(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("rename")
 	reason := addReasonFlag(flags)
 	args, err := parseArgs(flags, args, 2, 2)
@@ -92,30 +95,30 @@ func rename(store notes.Store, args []string) error {
 		return err
 	}
 	id, slug := args[0], args[1]
-	if err := store.Rename(id, slug, *reason); err != nil {
+	if err := a.Rename(ctx, id, slug, *reason); err != nil {
 		return err
 	}
 	fmt.Println(id)
 	return nil
 }
 
-func search(store notes.Store, args []string) error {
+func search(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("search")
 	tagList := addTagsFlag(flags)
 	args, err := parseArgs(flags, args, 0, math.MaxInt)
 	if err != nil {
 		return err
 	}
-	tags, err := notes.ParseTags(*tagList)
+	tags, err := core.ParseTags(*tagList)
 	if err != nil {
 		return err
 	}
-	found, err := store.Search(strings.Join(args, " "), tags)
+	found, err := a.Search(ctx, strings.Join(args, " "), tags)
 	if err != nil {
 		return err
 	}
-	for _, n := range found {
-		if _, err := fmt.Printf("%s\t%s\t%s\n", n.ID, n.Title, strings.Join(n.Tags, ",")); err != nil {
+	for _, note := range found {
+		if _, err := fmt.Printf("%s\t%s\t%s\n", note.ShortID, printable(note.Title()), strings.Join(note.Tags, ",")); err != nil {
 			return err
 		}
 	}
@@ -137,7 +140,7 @@ func newFlags(command string) *pflag.FlagSet {
 }
 
 func addReasonFlag(flags *pflag.FlagSet) *string {
-	return flags.StringP("m", "m", "", "reason for the commit message")
+	return flags.StringP("m", "m", "", "reason for the change")
 }
 
 func addTagsFlag(flags *pflag.FlagSet) *string {
@@ -171,4 +174,15 @@ func readContent(stdin *os.File) (string, error) {
 	}
 	input, err := io.ReadAll(stdin)
 	return string(input), err
+}
+
+// printable replaces tabs, line breaks and other control characters by spaces,
+// so that a text fits into one column of the output.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
 }

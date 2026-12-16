@@ -1,0 +1,172 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/pavel-fokin/witt/internal/core"
+)
+
+// store runs the queries of core.Store on a database or in a transaction.
+type store struct {
+	q querier
+}
+
+// querier is a *sql.DB or a *sql.Tx.
+type querier interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (s store) User(ctx context.Context, username string) (core.User, error) {
+	var user core.User
+	err := s.q.QueryRowContext(ctx, `SELECT id, username, created_at FROM users WHERE username = ?`, username).
+		Scan(&user.ID, &user.Username, timeColumn{&user.CreatedAt})
+	return user, notFound(err)
+}
+
+func (s store) CreateUser(ctx context.Context, user core.User) error {
+	_, err := s.q.ExecContext(ctx, `INSERT INTO users (id, username, created_at) VALUES (?, ?, ?)`,
+		user.ID, user.Username, formatTime(user.CreatedAt))
+	return err
+}
+
+const selectNotes = `SELECT id, short_id, user_id, revision, slug, tags, content, updated_at FROM notes `
+
+func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
+	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? ORDER BY updated_at DESC, id DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var notes []core.Note
+	for rows.Next() {
+		note, err := scanNote(rows)
+		if err != nil {
+			return nil, err
+		}
+		notes = append(notes, note)
+	}
+	return notes, rows.Err()
+}
+
+func (s store) Note(ctx context.Context, userID uuid.UUID, shortID string) (core.Note, error) {
+	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ?`, userID, shortID))
+}
+
+func (s store) NoteBySlug(ctx context.Context, userID uuid.UUID, slug string) (core.Note, error) {
+	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND slug = ?`, userID, slug))
+}
+
+func (s store) CreateNote(ctx context.Context, note core.Note) error {
+	result, err := s.q.ExecContext(ctx, `
+		INSERT INTO notes (id, short_id, user_id, revision, slug, tags, content, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (short_id) DO NOTHING`,
+		note.ID, note.ShortID, note.UserID, note.Revision, nullable(note.Slug), encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt))
+	return changedRow(result, err, core.ErrShortIDTaken)
+}
+
+func (s store) UpdateNote(ctx context.Context, note core.Note) error {
+	result, err := s.q.ExecContext(ctx, `
+		UPDATE notes SET revision = ?, slug = ?, tags = ?, content = ?, updated_at = ?
+		WHERE id = ? AND revision = ?`,
+		note.Revision, nullable(note.Slug), encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt), note.ID, note.Revision-1)
+	return changedRow(result, err, core.ErrRevisionConflict)
+}
+
+func (s store) CreateRevision(ctx context.Context, revision core.Revision) error {
+	_, err := s.q.ExecContext(ctx, `
+		INSERT INTO revisions (note_id, revision, slug, tags, content, reason, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		revision.NoteID, revision.Number, nullable(revision.Slug), encodeTags(revision.Tags), revision.Content, nullable(revision.Reason), formatTime(revision.CreatedAt))
+	return err
+}
+
+// row is a *sql.Row or a *sql.Rows.
+type row interface{ Scan(dest ...any) error }
+
+func scanNote(r row) (core.Note, error) {
+	var note core.Note
+	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, textColumn{&note.Slug}, tagsColumn{&note.Tags}, &note.Content, timeColumn{&note.UpdatedAt})
+	return note, notFound(err)
+}
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.ErrNotFound
+	}
+	return err
+}
+
+// changedRow returns otherwise if a statement has run but changed nothing.
+func changedRow(result sql.Result, err, otherwise error) error {
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 0 {
+		return otherwise
+	}
+	return err
+}
+
+// textColumn reads text, with "" for NULL.
+type textColumn struct{ text *string }
+
+func (c textColumn) Scan(value any) error {
+	var text sql.NullString
+	err := text.Scan(value)
+	*c.text = text.String
+	return err
+}
+
+func nullable(text string) sql.NullString {
+	return sql.NullString{String: text, Valid: text != ""}
+}
+
+// tagsColumn reads a JSON list.
+type tagsColumn struct{ tags *[]string }
+
+func (c tagsColumn) Scan(value any) error {
+	text, ok := value.(string)
+	if !ok {
+		return fmt.Errorf("tags are %T, not text", value)
+	}
+	return json.Unmarshal([]byte(text), c.tags)
+}
+
+func encodeTags(tags []string) string {
+	if len(tags) == 0 {
+		return "[]"
+	}
+	text, err := json.Marshal(tags)
+	if err != nil {
+		panic(err) // strings can always be encoded
+	}
+	return string(text)
+}
+
+// timeFormat has a fixed width, so that times sort as text. The times are UTC.
+const timeFormat = "2006-01-02T15:04:05.000Z"
+
+type timeColumn struct{ time *time.Time }
+
+func (c timeColumn) Scan(value any) error {
+	text, ok := value.(string)
+	if !ok {
+		return fmt.Errorf("time is %T, not text", value)
+	}
+	t, err := time.Parse(timeFormat, text)
+	*c.time = t
+	return err
+}
+
+func formatTime(t time.Time) string { return t.UTC().Format(timeFormat) }

@@ -1,0 +1,30 @@
+CREATE TABLE users (
+    id          TEXT    PRIMARY KEY,           -- UUIDv7
+    username    TEXT    NOT NULL UNIQUE,
+    created_at  TEXT    NOT NULL
+) STRICT;
+
+-- The notes as they are now. The same state is also the last revision.
+CREATE TABLE notes (
+    id          TEXT    PRIMARY KEY,           -- UUIDv7, never shown
+    short_id    TEXT    NOT NULL UNIQUE,       -- the id people and agents use
+    user_id     TEXT    NOT NULL REFERENCES users (id),
+    revision    INTEGER NOT NULL,
+    slug        TEXT,
+    tags        TEXT    NOT NULL DEFAULT '[]', -- JSON
+    content     TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL,              -- a new slug does not count
+    UNIQUE (user_id, slug)
+) STRICT;
+
+-- Every state a note has had. Rows are only added.
+CREATE TABLE revisions (
+    note_id     TEXT    NOT NULL REFERENCES notes (id),
+    revision    INTEGER NOT NULL,
+    slug        TEXT,
+    tags        TEXT    NOT NULL,
+    content     TEXT    NOT NULL,
+    reason      TEXT,
+    created_at  TEXT    NOT NULL,
+    PRIMARY KEY (note_id, revision)
+) STRICT;

@@ -1,4 +1,4 @@
-package notes
+package core
 
 import (
 	"regexp"

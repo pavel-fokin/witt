@@ -1,8 +1,9 @@
-// Command witt keeps markdown notes for a person and their AI agents: one file
-// per note, with every change committed to git.
+// Command witt keeps markdown notes for a person and their AI agents, with every
+// change recorded as a revision.
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -10,20 +11,21 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/pavel-fokin/witt/internal/notes"
+	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/db"
 )
 
-const usage = `witt keeps markdown notes, one file per note, in git.
+const usage = `witt keeps markdown notes and every revision of them.
 
 Usage:
   witt create [slug] [-m reason] [--tags a,b] < content   make a note, print its id
-  witt read <id>                                          print the note's file
+  witt read <id>                                          print the note
   witt update <id> [-m reason] [--tags a,b] < content     replace the content
-  witt rename <id> <slug> [-m reason]                     change the slug, the file name
+  witt rename <id> <slug> [-m reason]                     change the slug
   witt search [--tags a,b] [query]                        list id, title and tags
   witt help                                               print this text
 
-The notes are in $WITT_HOME/notes. WITT_HOME is ~/.witt by default.
+The notes are in $WITT_HOME/witt.db. WITT_HOME is ~/.witt by default.
 `
 
 func main() {
@@ -42,29 +44,41 @@ func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New("no command\n\n" + usage)
 	}
-	home, err := wittHome()
-	if err != nil {
-		return err
-	}
-	store := notes.NewStore(home)
-
 	command, args := args[0], args[1:]
 	switch command {
 	case "create":
-		return create(store, args)
+		return withApp(create, args)
 	case "read":
-		return read(store, args)
+		return withApp(read, args)
 	case "update":
-		return update(store, args)
+		return withApp(update, args)
 	case "rename":
-		return rename(store, args)
+		return withApp(rename, args)
 	case "search":
-		return search(store, args)
+		return withApp(search, args)
 	case "help", "-h", "--help":
 		return help(args)
 	default:
 		return fmt.Errorf("unknown command %q, see witt help", command)
 	}
+}
+
+// withApp runs a command that needs the notes.
+func withApp(command func(context.Context, *app.App, []string) error, args []string) error {
+	home, err := wittHome()
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	store, err := db.Open(ctx, filepath.Join(home, "witt.db"))
+	if err != nil {
+		return err
+	}
+	a, err := app.New(ctx, store)
+	if err == nil {
+		err = command(ctx, a, args)
+	}
+	return errors.Join(err, store.Close())
 }
 
 func wittHome() (string, error) {
