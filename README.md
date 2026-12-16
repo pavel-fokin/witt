@@ -19,7 +19,7 @@ Install the CLI:
 curl -fsSL https://raw.githubusercontent.com/pavel-fokin/witt/main/install.sh | sh
 ```
 
-It puts `witt` in `~/.local/bin` and needs git.
+It puts `witt` in `~/.local/bin`.
 
 Install the plugin into the agent you use.
 
@@ -61,9 +61,10 @@ Restart the agent to load the new version.
 
 ```sh
 echo "a thought" | witt create some-slug --tags idea   # prints the id
-witt read <id>
+witt read <id>                                         # --rev 1 for an old revision
+witt history <id>                                      # revisions, when and why
 echo "a revised thought" | witt update <id> -m "why it changed" --tags idea,witt
-witt rename <id> new-slug                              # changes the file name, not the id
+witt rename <id> new-slug                              # the id stays
 witt search [--tags idea,witt] [query]
 ```
 
@@ -71,5 +72,6 @@ Tags organize notes: `search --tags` lists the notes that have all the
 given tags. A note tagged `skill` holds a procedure, such as how to
 build a decision tree, that an agent follows when asked.
 
-Notes live in `~/.witt/notes`, one markdown file each. Every change is
-a git commit in `~/.witt`. Set `WITT_HOME` to use another place.
+Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
+of them. To back them up, copy that file. Set `WITT_HOME` to use another
+folder.

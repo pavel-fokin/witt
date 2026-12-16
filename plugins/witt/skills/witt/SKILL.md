@@ -10,10 +10,9 @@ description: >-
 # witt
 
 witt is a space of notes that the person and agents share over months,
-across projects. Each note is a markdown file in `~/.witt/notes`, and
-every change is a git commit. Read and write notes only through the
-`witt` CLI. If `witt` is not found, stop and give the person this
-command to install it:
+across projects. Each note is markdown, and witt keeps every revision of
+it. Read and write notes only through the `witt` CLI. If `witt` is not
+found, stop and give the person this command to install it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/pavel-fokin/witt/main/install.sh | sh
@@ -35,27 +34,30 @@ Read only when the person asks, or refers to something in witt.
 witt create [slug] [-m reason] [--tags a,b] <<'EOF'   # prints the new id
 ...content...
 EOF
-witt read <id>
+witt read <id> [--rev n]                  # the note, or an old revision of it
+witt history <id>                         # revision, time (UTC) and reason, newest first
 witt update <id> [-m reason] [--tags a,b] <<'EOF'     # replaces the whole content
 ...content...
 EOF
-witt rename <id> <slug> [-m reason]       # changes the file name, not the id
+witt rename <id> <slug> [-m reason]       # changes the slug, the id stays
 witt search [--tags a,b] [query]          # id, first line and tags, newest first
 ```
 
 - Content is markdown. The CLI adds the frontmatter with the id.
 - Write in the language of the conversation.
-- The slug is a few lowercase English words, the note's file name, for
-  the person who reads the files. Name what the note is about, not its
-  current conclusion. `rename` a note only when the person asks.
+- The slug is a few lowercase English words that name what the note is
+  about, not its current conclusion. No two notes have the same slug.
+  `rename` a note only when the person asks, with `-m` to say why.
 - If the slug is taken, the error gives the id of the note that has it.
   `read` that note. If it is about the same thing, `update` it;
   otherwise choose another slug.
 - To revise a note, `read` it, then `update` it with the full new
   content. Revise the existing note rather than create a near-copy.
 - When the understanding changes, not only the wording, pass `-m` with
-  the reason. It becomes the commit message, the record of why the
-  thought moved.
+  the reason. `history` shows it, the record of why the thought moved.
+- To see how a thought moved, take the numbers from `history` and `read`
+  the note with `--rev`. To bring an old revision back, when the person
+  asks, pass its text to `update`.
 
 ## Tags
 

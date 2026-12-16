@@ -33,7 +33,6 @@ sha256() {
   fi | cut -d ' ' -f 1
 }
 
-command -v git >/dev/null 2>&1 || die "git is required"
 command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 ||
   die "sha256sum or shasum is required"
 case "$WITT_SOURCE" in
