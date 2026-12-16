@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/pflag"
+
+	"github.com/pavel-fokin/witt/internal/notes"
 )
 
 const usage = `witt keeps markdown notes, one file per note, in git.
@@ -44,20 +46,20 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	s := store{home: home}
+	store := notes.NewStore(home)
 
 	command, args := args[0], args[1:]
 	switch command {
 	case "create":
-		return create(s, args)
+		return create(store, args)
 	case "read":
-		return read(s, args)
+		return read(store, args)
 	case "update":
-		return update(s, args)
+		return update(store, args)
 	case "rename":
-		return rename(s, args)
+		return rename(store, args)
 	case "search":
-		return search(s, args)
+		return search(store, args)
 	case "help", "-h", "--help":
 		return help(args)
 	default:

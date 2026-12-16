@@ -6,14 +6,14 @@ import (
 	"io"
 	"math"
 	"os"
-	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/spf13/pflag"
+
+	"github.com/pavel-fokin/witt/internal/notes"
 )
 
-func create(s store, args []string) error {
+func create(store notes.Store, args []string) error {
 	flags := newFlags("create")
 	reason := addReasonFlag(flags)
 	tagList := addTagsFlag(flags)
@@ -21,53 +21,41 @@ func create(s store, args []string) error {
 	if err != nil {
 		return err
 	}
-	tags, err := parseTags(*tagList)
+	tags, err := notes.ParseTags(*tagList)
 	if err != nil {
 		return err
 	}
 	slug := ""
 	if len(args) == 1 {
-		slug = slugify(args[0])
+		slug = args[0]
 	}
 	content, err := readContent(os.Stdin)
 	if err != nil {
 		return err
 	}
 
-	id, err := s.newID()
+	id, err := store.Create(content, slug, tags, *reason)
 	if err != nil {
-		return err
-	}
-	var n note
-	n.setID(id)
-	n.setTags(tags)
-	n.setContent(content)
-	text, err := n.text()
-	if err != nil {
-		return err
-	}
-	created := file{name: fileName(id, slug), text: text}
-	if err := s.save(file{}, created, commitMessage("create", id, slug, *reason)); err != nil {
 		return err
 	}
 	fmt.Println(id)
 	return nil
 }
 
-func read(s store, args []string) error {
+func read(store notes.Store, args []string) error {
 	args, err := parseArgs(newFlags("read"), args, 1, 1)
 	if err != nil {
 		return err
 	}
-	stored, err := s.find(args[0])
+	text, err := store.Read(args[0])
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(os.Stdout, stored.file.text)
+	_, err = io.WriteString(os.Stdout, text)
 	return err
 }
 
-func update(s store, args []string) error {
+func update(store notes.Store, args []string) error {
 	flags := newFlags("update")
 	reason := addReasonFlag(flags)
 	tagList := addTagsFlag(flags)
@@ -75,98 +63,59 @@ func update(s store, args []string) error {
 	if err != nil {
 		return err
 	}
-	tags, err := parseTags(*tagList)
-	if err != nil {
-		return err
-	}
-	stored, err := s.find(args[0])
-	if err != nil {
-		return err
+	var newTags *[]string // nil keeps the tags
+	if flags.Changed("tags") {
+		tags, err := notes.ParseTags(*tagList)
+		if err != nil {
+			return err
+		}
+		newTags = &tags
 	}
 	content, err := readContent(os.Stdin)
 	if err != nil {
 		return err
 	}
 
-	stored.note.setID(stored.id)
-	if flags.Changed("tags") {
-		stored.note.setTags(tags)
-	}
-	stored.note.setContent(content)
-	text, err := stored.note.text()
-	if err != nil {
+	id := args[0]
+	if err := store.Update(id, content, newTags, *reason); err != nil {
 		return err
 	}
-	updated := file{name: stored.file.name, text: text}
-	if err := s.save(stored.file, updated, commitMessage("update", stored.id, stored.slug(), *reason)); err != nil {
-		return err
-	}
-	fmt.Println(stored.id)
+	fmt.Println(id)
 	return nil
 }
 
-func rename(s store, args []string) error {
+func rename(store notes.Store, args []string) error {
 	flags := newFlags("rename")
 	reason := addReasonFlag(flags)
 	args, err := parseArgs(flags, args, 2, 2)
 	if err != nil {
 		return err
 	}
-	slug := slugify(args[1])
-	if slug == "" {
-		return fmt.Errorf("slug %q has no letters a-z or digits", args[1])
-	}
-	stored, err := s.find(args[0])
-	if err != nil {
+	id, slug := args[0], args[1]
+	if err := store.Rename(id, slug, *reason); err != nil {
 		return err
 	}
-
-	// The new file name no longer gives the id, so the frontmatter has to.
-	stored.note.setID(stored.id)
-	text, err := stored.note.text()
-	if err != nil {
-		return err
-	}
-	renamed := file{name: fileName(stored.id, slug), text: text, modTime: stored.file.modTime}
-	if err := s.save(stored.file, renamed, commitMessage("rename", stored.id, slug, *reason)); err != nil {
-		return err
-	}
-	fmt.Println(stored.id)
+	fmt.Println(id)
 	return nil
 }
 
-func search(s store, args []string) error {
+func search(store notes.Store, args []string) error {
 	flags := newFlags("search")
 	tagList := addTagsFlag(flags)
 	args, err := parseArgs(flags, args, 0, math.MaxInt)
 	if err != nil {
 		return err
 	}
-	tags, err := parseTags(*tagList)
+	tags, err := notes.ParseTags(*tagList)
 	if err != nil {
 		return err
 	}
-	// Unlike comparing lowercased text, (?i) also matches letters with several
-	// lowercase forms, such as the Greek sigma.
-	query, err := regexp.Compile("(?i)" + regexp.QuoteMeta(strings.Join(args, " ")))
-	if err != nil {
-		return fmt.Errorf("bad query: %w", err)
-	}
-
-	notes, err := s.notes()
+	found, err := store.Search(strings.Join(args, " "), tags)
 	if err != nil {
 		return err
 	}
-	slices.SortStableFunc(notes, func(a, b storedNote) int {
-		return b.file.modTime.Compare(a.file.modTime)
-	})
-	for _, stored := range notes {
-		if !stored.hasTags(tags) || !query.MatchString(stored.file.text) {
-			continue
-		}
-		title := printable(stored.note.title())
-		tags := printable(strings.Join(stored.note.tags(), ","))
-		if _, err := fmt.Printf("%s\t%s\t%s\n", stored.id, title, tags); err != nil {
+	for _, n := range found {
+		if _, err := fmt.Printf("%s\t%s\t%s\n", n.ID, n.Title, strings.Join(n.Tags, ",")); err != nil {
 			return err
 		}
 	}
@@ -210,8 +159,8 @@ func parseArgs(flags *pflag.FlagSet, args []string, minArgs, maxArgs int) ([]str
 	return flags.Args(), nil
 }
 
-// readContent reads the content of a note from stdin. Frontmatter with an id
-// is dropped, so that the output of witt read can be passed to witt update.
+// readContent reads the content of a note from stdin, unless that is a
+// terminal.
 func readContent(stdin *os.File) (string, error) {
 	info, err := stdin.Stat()
 	if err != nil {
@@ -221,26 +170,5 @@ func readContent(stdin *os.File) (string, error) {
 		return "", errors.New("no content: pass it on stdin")
 	}
 	input, err := io.ReadAll(stdin)
-	if err != nil {
-		return "", err
-	}
-	content := trimBlankLines(string(input))
-	if n := parseNote(content); n.id() != "" {
-		content = trimBlankLines(n.content)
-	}
-	if content == "" {
-		return "", errors.New("no content on stdin")
-	}
-	return content, nil
-}
-
-func commitMessage(command, id, slug, reason string) string {
-	message := command + " " + id
-	if reason = strings.TrimSpace(reason); reason != "" {
-		return message + ": " + reason
-	}
-	if slug != "" {
-		return message + " " + slug
-	}
-	return message
+	return string(input), err
 }

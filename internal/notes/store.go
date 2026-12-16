@@ -1,4 +1,4 @@
-package main
+package notes
 
 import (
 	"crypto/rand"
@@ -13,9 +13,15 @@ import (
 	"unicode"
 )
 
-// store is the folder with the notes and their git repository.
-type store struct {
+// Store is the folder with the notes and their git repository.
+type Store struct {
 	home string
+}
+
+// NewStore returns the store in the folder home. The folder and its repository
+// are made when first needed.
+func NewStore(home string) Store {
+	return Store{home: home}
 }
 
 // file is a file in the notes folder. A file without a name does not exist.
@@ -62,7 +68,7 @@ func (n storedNote) hasTags(tags []string) bool {
 }
 
 // notes reads all notes.
-func (s store) notes() ([]storedNote, error) {
+func (s Store) notes() ([]storedNote, error) {
 	entries, err := os.ReadDir(s.path(""))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -90,7 +96,7 @@ func (s store) notes() ([]storedNote, error) {
 }
 
 // find returns the note with the id.
-func (s store) find(id string) (storedNote, error) {
+func (s Store) find(id string) (storedNote, error) {
 	notes, err := s.notes()
 	if err != nil {
 		return storedNote{}, err
@@ -107,7 +113,7 @@ func (s store) find(id string) (storedNote, error) {
 }
 
 // newID returns a random id that no note has.
-func (s store) newID() (string, error) {
+func (s Store) newID() (string, error) {
 	notes, err := s.notes()
 	if err != nil {
 		return "", err
@@ -122,7 +128,7 @@ func (s store) newID() (string, error) {
 
 // save changes a note's file and commits that. To create a note, from is
 // file{}. If anything fails, the file is put back as it was.
-func (s store) save(from, to file, message string) error {
+func (s Store) save(from, to file, message string) error {
 	if to.name == from.name && to.text == from.text {
 		return nil
 	}
@@ -154,7 +160,7 @@ func (s store) save(from, to file, message string) error {
 
 // replace turns one file into the other on disk. Either may be file{}, to
 // create or remove a file.
-func (s store) replace(from, to file) error {
+func (s Store) replace(from, to file) error {
 	if to.name == "" {
 		return os.Remove(s.path(from.name))
 	}
@@ -173,7 +179,7 @@ func (s store) replace(from, to file) error {
 }
 
 // path returns the path of a file in the notes folder.
-func (s store) path(name string) string {
+func (s Store) path(name string) string {
 	return filepath.Join(s.home, "notes", name)
 }
 

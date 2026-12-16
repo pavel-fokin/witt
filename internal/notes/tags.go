@@ -1,4 +1,4 @@
-package main
+package notes
 
 import (
 	"fmt"
@@ -9,8 +9,8 @@ import (
 
 var validTag = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// parseTags reads the value of --tags: lowercase, valid and without repeats.
-func parseTags(list string) ([]string, error) {
+// ParseTags reads a comma-separated list of tags: lowercase, valid and without repeats.
+func ParseTags(list string) ([]string, error) {
 	var tags []string
 	for tag := range strings.SplitSeq(list, ",") {
 		tag = strings.ToLower(strings.TrimSpace(tag))

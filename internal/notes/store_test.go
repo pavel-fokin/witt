@@ -1,4 +1,4 @@
-package main
+package notes
 
 import (
 	"os"
@@ -39,7 +39,7 @@ func TestStoredNoteSlug(t *testing.T) {
 // notes must then be as they were.
 func TestSaveUndoesWhatItCannotCommit(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	s := store{home: t.TempDir()}
+	s := Store{home: t.TempDir()}
 	if err := s.save(file{}, file{name: "a.md", text: "old"}, "create a"); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestSaveUndoesWhatItCannotCommit(t *testing.T) {
 }
 
 // onlyFile returns the file of the only note in the store.
-func onlyFile(t *testing.T, s store) file {
+func onlyFile(t *testing.T, s Store) file {
 	t.Helper()
 	notes, err := s.notes()
 	if err != nil {
