@@ -10,6 +10,7 @@ import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
 import { readDraft } from "../drafts";
 import type { loadNote } from "../loaders";
+import { markSeen } from "../seen";
 
 export function Note() {
   const note = useLoaderData<Awaited<ReturnType<typeof loadNote>>>();
@@ -54,6 +55,8 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
   // Before the paint: the source and the text differ in height, and the person would lose the place.
   const returnToPlace = useEffectEvent(() => place && showPlace(article.current!, place));
   useLayoutEffect(() => void returnToPlace(), []);
+
+  useEffect(() => markSeen(note), [note]);
 
   /** From the keyboard: at the first line on screen. */
   const editHere = () => {

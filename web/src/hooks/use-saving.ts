@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { createNote, getNote, HttpError, updateNote, type Note } from "../api";
 import { isChanged, parseTags, readDraft, removeDraft, writeDraft, type Draft, type Text } from "../drafts";
+import { markSeen } from "../seen";
 
 /** Why the last save failed. After a conflict the person has to choose. */
 export type Problem = { conflict: true } | { conflict: false; message: string };
@@ -60,6 +61,7 @@ export function useSaving(note?: Note) {
       const reason = now.reason === text.reason ? "" : now.reason;
       keep({ text: { ...now, reason }, base: { id: result.id, revision: result.revision, content: text.content, tags } });
       setSaved(result);
+      markSeen(result);
       setProblem(null);
       return { ok: true, note: result };
     } catch (error) {
