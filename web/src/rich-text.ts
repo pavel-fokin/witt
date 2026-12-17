@@ -29,7 +29,7 @@ import { Selection, TextSelection, type Command } from "@milkdown/kit/prose/stat
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
-import { colorTags } from "./tags";
+import { colorTags, unfinishedTag } from "./tags";
 
 /** A paragraph that wrote nothing gets an empty list of children, not none. Without one, an empty task cannot be saved. */
 const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
@@ -68,6 +68,11 @@ let opened = new Set<string>();
 let onChange: ((content: string) => void) | undefined;
 const watchers = new Set<() => void>();
 
+/** A tag being typed, without its #, and the place of the # in the document. */
+export type TypedTag = { from: number; text: string };
+let typed: TypedTag | undefined;
+let onKey: ((event: KeyboardEvent) => boolean) | undefined;
+
 /**
  * One editor for the whole page, made before the first render. Making one takes a moment, and iOS shows the keyboard
  * only if the text gets the focus at once, while the press is being handled.
@@ -87,12 +92,22 @@ const editor = await Editor.make()
       // The header stands over the top of the page.
       scrollThreshold: { top: 60, right: 0, bottom: 0, left: 0 },
       scrollMargin: { top: 70, right: 5, bottom: 5, left: 5 },
+      handleKeyDown: (_, event) => {
+        const taken = onKey?.(event) ?? false;
+        // Or Escape would also finish the edit.
+        if (taken) event.stopPropagation();
+        return taken;
+      },
       dispatchTransaction(this: EditorView, tr) {
         // What is typed while the editor closes would be lost.
         if (locked && tr.docChanged) return;
 
+        const moved = !tr.selection.eq(this.state.selection);
         this.updateState(this.state.apply(tr));
+        // Moving the caret to a tag is not typing it.
+        if (moved) typed = undefined;
         if (tr.docChanged) {
+          typed = findTypedTag();
           colorTags(view.dom);
           onChange?.(readText());
         }
@@ -162,11 +177,13 @@ export function openText(parent: HTMLElement, content: string, change: (content:
   opened = new Set(blocksOf(parse(content)).map(([start, end]) => content.slice(start, end)));
   parent.append(view.dom);
   const dropColor = colorTags(view.dom);
+  typed = undefined;
   locked = false;
   onChange = change;
 
   return () => {
     onChange = undefined;
+    typed = undefined;
     dropColor();
     view.dom.remove();
   };
@@ -219,6 +236,48 @@ export const format = {
 export function watchText(watcher: () => void) {
   watchers.add(watcher);
   return () => void watchers.delete(watcher);
+}
+
+/** The element that has the focus while the text is edited. */
+export const textBox: HTMLElement = view.dom;
+
+/** The tag at the caret, if it is being typed. */
+export const typedTag = () => typed;
+
+function findTypedTag(): TypedTag | undefined {
+  const { doc, schema, selection } = view.state;
+  const { $from, empty } = selection;
+  const { parent, parentOffset } = $from;
+  if (!empty || parent.type.spec.code) return;
+
+  const found = parent.textBetween(0, parentOffset, undefined, " ").match(unfinishedTag);
+  // In the middle of a word nothing is being finished.
+  if (!found || /^[\p{L}\p{M}\p{N}_-]/u.test(parent.textBetween(parentOffset, parent.content.size, undefined, " "))) return;
+
+  const from = $from.pos - found[0].length;
+  return doc.rangeHasMark(from, $from.pos, schema.marks.inlineCode) ? undefined : { from, text: found[1] };
+}
+
+/** Puts the tag in the place of the one being typed, and a space after it. */
+export function completeTag(tag: string) {
+  if (!typed) return;
+
+  const { tr, selection } = view.state;
+  const { parent, parentOffset, pos } = selection.$from;
+  const spaced = parent.textBetween(parentOffset, parent.content.size, undefined, "-").startsWith(" ");
+  view.dispatch(tr.insertText(`${tag} `, typed.from + 1, spaced ? pos + 1 : pos).scrollIntoView());
+  view.focus();
+}
+
+/** Where a place in the document is in the window. */
+export const whereIs = (place: number) => view.coordsAtPos(place);
+
+/** Gives the keys pressed in the text to `handler` first. It returns whether it took the key. Returns what stops it. */
+export function takeKeys(handler: (event: KeyboardEvent) => boolean) {
+  onKey = handler;
+  return () => {
+    onKey = undefined;
+  };
 }
 
 /** The formats of the text at the caret, or of the selected text, in one line. */

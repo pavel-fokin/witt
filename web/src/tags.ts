@@ -1,6 +1,9 @@
 /** A tag, by the rules of the server: it has a letter, and comes after a space, a bracket or nothing. */
 const tag = /(?<![^\s([])#(?=[\p{N}-]*\p{L})[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*(?![\p{L}\p{M}\p{N}_-])/gu;
 
+/** A tag that is not finished, at the end of the text before the caret. Its group is the tag without the #. */
+export const unfinishedTag = /(?<![^\s([])#([\p{L}\p{N}][\p{L}\p{M}\p{N}-]*)$/u;
+
 /** The tags on screen. Browsers from before 2026 may not have highlights: there a tag looks like the text around it. */
 const shown = "highlights" in CSS ? new Highlight() : undefined;
 if (shown) CSS.highlights.set("tag", shown);

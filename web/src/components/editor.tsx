@@ -8,6 +8,7 @@ import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
 import { NoteMeta } from "./note-meta";
 import { Back, column, PageHeader } from "./page-header";
+import { TagMenu } from "./tag-menu";
 import { Button, buttonClass } from "./ui/button";
 
 /** Edits a note in the place where it is read, or a new one. `onDone` gets the caret, and the note if it was saved. */
@@ -127,7 +128,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
       />
       <div
         ref={root}
-        className={`${column} flex flex-1 flex-col`}
+        className={`${column} relative flex flex-1 flex-col`}
         onKeyDown={(event) => {
           if (event.key === "Escape" && !event.nativeEvent.isComposing) finish();
         }}
@@ -157,6 +158,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
           </div>
         )}
         <div ref={area} className="flex flex-1 flex-col" data-placeholder={text.content.trim() ? undefined : "Write here. The first line is the title."} />
+        <TagMenu noteId={id} />
       </div>
     </>
   );
