@@ -11,7 +11,7 @@ type Props = {
 };
 
 type NotificationRegion = HTMLDivElement & { ariaNotify?: (message: string) => void };
-const hasAriaNotify = typeof Element !== "undefined" && "ariaNotify" in Element.prototype;
+const hasAriaNotify = "ariaNotify" in Element.prototype;
 
 export function CopyToast({ result, onClose, returnFocus }: Props) {
   const region = useRef<NotificationRegion>(null);

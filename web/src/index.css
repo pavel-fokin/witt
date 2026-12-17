@@ -93,8 +93,7 @@ dialog::backdrop {
 
 .copy-toast {
   position: fixed;
-  inset: auto 1rem 1rem;
-  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  inset: auto 1rem max(1rem, env(safe-area-inset-bottom, 0px));
   width: max-content;
   max-width: calc(100% - 2rem);
   margin: 0 auto;
@@ -103,7 +102,6 @@ dialog::backdrop {
 @media (width >= 48rem) {
   .copy-toast {
     left: auto;
-    margin: 0;
   }
 }
 
