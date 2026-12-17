@@ -46,9 +46,10 @@ the last cleanup. When simplifying:
 ## Git
 
 Use conventional commit messages under 72 chars. Skip the body -- subject
-line only. One commit per issue. Commit only the agreed issues: a doc
-edit, a review fix, or anything else outside the set stays in the
-working tree until the user asks.
+line only. One commit per agreed plan, made after cleanup and review,
+not one per item or fix. Split only parts that are unrelated. Commit
+only what was agreed: a doc edit, a review fix, or anything else outside
+the plan stays in the working tree until the user asks.
 
 Work happens on a branch. One branch per topic, not per step: the
 commits of one agreed plan share a branch. Check which one is checked
