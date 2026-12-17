@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useDesktop } from "../hooks/use-desktop";
 import { chevron, Icon } from "./icon";
-import { buttonClass } from "./ui/button";
+import { buttonClass, mobileIconButtonClass } from "./ui/button";
 
 type Props = {
   /** Only names the tab. */
@@ -30,7 +30,7 @@ export function PageHeader({ title, back = <Back to="/" label="Notes" />, action
 /** `short` leaves only the arrow to see. */
 export function Back({ to, label, short }: { to: string; label: string; short?: boolean }) {
   return (
-    <Link to={to} className={buttonClass("ghost")}>
+    <Link to={to} className={short ? mobileIconButtonClass : buttonClass("ghost")}>
       <Icon d={chevron} className="size-4 rotate-180" />
       <span className={short ? "sr-only" : undefined}>{label}</span>
     </Link>

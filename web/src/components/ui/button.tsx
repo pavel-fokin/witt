@@ -14,6 +14,8 @@ const variants: Record<Variant, string> = {
 /** The class of a button, for a link that looks like one. Height follows the pointer: 44px on touch, 32px with a mouse. */
 export const buttonClass = (variant: Variant) => `${base} h-11 px-3 pointer-fine:h-8 ${variants[variant]}`;
 
+export const mobileIconButtonClass = `${buttonClass("ghost")} max-md:pointer-coarse:min-w-11 max-md:pointer-coarse:[&>svg]:size-5`;
+
 export function Button({ variant, ...props }: Omit<React.ComponentProps<"button">, "className"> & { variant: Variant }) {
   return <button type="button" className={buttonClass(variant)} {...props} />;
 }

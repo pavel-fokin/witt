@@ -3,7 +3,7 @@ import { Icon, plus } from "../components/icon";
 import { NoteList } from "../components/note-list";
 import { column, PageHeader, PageTitle } from "../components/page-header";
 import { SearchButton } from "../components/search";
-import { buttonClass } from "../components/ui/button";
+import { buttonClass, mobileIconButtonClass } from "../components/ui/button";
 import { UserMenu } from "../components/user-menu";
 import { useDesktop } from "../hooks/use-desktop";
 import { useRoot } from "../loaders";
@@ -34,7 +34,7 @@ export function Home() {
         actions={
           <>
             <SearchButton />
-            <Link to="/new" aria-label="New note" className={buttonClass("ghost")}>
+            <Link to="/new" aria-label="New note" className={mobileIconButtonClass}>
               <Icon d={plus} />
             </Link>
           </>
