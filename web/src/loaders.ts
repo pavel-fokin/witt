@@ -49,6 +49,8 @@ export const loadHistory = ({ request, params }: LoaderFunctionArgs) =>
     return { note, revisions };
   });
 
+export const useHistory = () => useRouteLoaderData<Awaited<ReturnType<typeof loadHistory>>>(historyId)!;
+
 export const loadRevision = ({ request, params }: LoaderFunctionArgs) =>
   loadPage("revision", request, () => getRevision(params.id!, params.revision!, request.signal));
 

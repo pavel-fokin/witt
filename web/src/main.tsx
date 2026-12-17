@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import App, { RootError } from "./app";
-import { LayoutError, NotesLayout } from "./components/layout";
+import { NotesLayout } from "./components/layout";
 import { alwaysRevalidate, historyId, loadHistory, loadNote, loadRevision, loadRoot, rootId } from "./loaders";
 import { History, HistoryLayout } from "./pages/history";
 import { Home } from "./pages/home";
@@ -32,23 +32,22 @@ const router = createBrowserRouter([
               { index: true, Component: Home },
               { path: "new", Component: NewNote },
               { path: "notes/:id", Component: Note, loader: loadNote },
+              {
+                id: historyId,
+                path: "notes/:id/revisions",
+                Component: HistoryLayout,
+                loader: loadHistory,
+                children: [
+                  {
+                    ErrorBoundary: PageError,
+                    children: [
+                      { index: true, Component: History },
+                      { path: ":revision", Component: Revision, loader: loadRevision },
+                    ],
+                  },
+                ],
+              },
               { path: "*", Component: NotFound },
-            ],
-          },
-        ],
-      },
-      {
-        id: historyId,
-        path: "notes/:id/history",
-        Component: HistoryLayout,
-        ErrorBoundary: LayoutError,
-        loader: loadHistory,
-        children: [
-          {
-            ErrorBoundary: PageError,
-            children: [
-              { index: true, Component: History },
-              { path: ":revision", Component: Revision, loader: loadRevision },
             ],
           },
         ],

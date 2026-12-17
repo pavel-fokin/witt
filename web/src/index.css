@@ -126,6 +126,17 @@ dialog::backdrop {
   }
 }
 
+/* The history slides in beside the text, which takes its new width at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .history-panel {
+    transition: translate 0.2s var(--ease-out);
+
+    @starting-style {
+      translate: 100% 0;
+    }
+  }
+}
+
 :focus-visible {
   @apply outline-2 outline-offset-2 outline-accent;
 }

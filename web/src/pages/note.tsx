@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
-import { caretAt, scrollToPlace, selectedIn, type Caret } from "../caret";
+import { caretAt, firstSeen, scrollToPlace, selectedIn, type Caret } from "../caret";
 import { CopyToast, type CopyResult } from "../components/copy-toast";
 import { Editor } from "../components/editor";
 import { ellipsis, Icon } from "../components/icon";
@@ -12,6 +12,8 @@ import { buttonClass } from "../components/ui/button";
 import { ToolbarButton } from "../components/ui/toolbar-button";
 import { copyText } from "../copy";
 import { readDraft } from "../drafts";
+import { useWide } from "../hooks/use-desktop";
+import { useArrival, useHandOver } from "../hooks/use-handover";
 import type { loadNote } from "../loaders";
 import { markSeen } from "../seen";
 
@@ -29,15 +31,21 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   const note = saved.revision > loaded.revision ? saved : loaded;
   // An edit that could not be saved goes on.
   const [editing, setEditing] = useState(() => readDraft(loaded) !== null);
+  const { place: left, fromHistory } = useArrival();
   // Where the person is in the text, kept from reading to editing and back. An edit without one starts at the end.
-  const [place, setPlace] = useState<Caret>();
+  const [place, setPlace] = useState(left);
+  const actionsButton = useRef<HTMLButtonElement>(null);
+
+  // The history was opened from this button.
+  const returnFocus = useEffectEvent(() => fromHistory && actionsButton.current?.focus({ preventScroll: true }));
+  useEffect(() => void returnFocus(), []);
 
   const edit = (from?: Caret) => {
     setPlace(from);
     setEditing(true);
   };
 
-  if (!editing) return <Reading note={note} place={place} onEdit={edit} />;
+  if (!editing) return <Reading note={note} place={place} onEdit={edit} actionsButton={actionsButton} />;
 
   return (
     <Editor
@@ -53,11 +61,19 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   );
 }
 
-/** A press on the text starts editing at that place, and so does selecting a part of it with a mouse. `place` is where the last edit ended. */
-function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdit: (caret?: Caret) => void }) {
+type ReadingProps = {
+  note: NoteData;
+  place?: Caret;
+  onEdit: (caret?: Caret) => void;
+  actionsButton: React.RefObject<HTMLButtonElement | null>;
+};
+
+/** A press on the text starts editing at that place, and so does selecting a part of it with a mouse. `place` is where the last edit ended, or where the history was left. */
+function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
+  const wide = useWide();
+  const handOver = useHandOver();
   const article = useRef<HTMLElement>(null);
   const actionsId = useId();
-  const actionsButton = useRef<HTMLButtonElement>(null);
   const copyAttempt = useRef(0);
   const [copyResult, setCopyResult] = useState<CopyResult>();
 
@@ -74,9 +90,16 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
   useEffect(() => markSeen(note), [note]);
 
   /** From the keyboard: at the first line on screen. */
-  const editHere = () => {
-    const { left, top } = article.current!.getBoundingClientRect();
-    onEdit(caretAt(article.current!, left + 1, Math.max(top + 14, 80)));
+  const editHere = () => onEdit(firstSeen(article.current));
+
+  const history = `/notes/${note.id}/revisions`;
+
+  /** From lg up the history opens beside the text. A click for a new tab or window is left to the browser. */
+  const openHistory = (event: React.MouseEvent) => {
+    if (!wide || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+    event.preventDefault();
+    handOver(history, { place: firstSeen(article.current) });
   };
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -150,7 +173,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
               >
                 Copy note ID
               </button>
-              <Link to={`/notes/${note.id}/history`} className={`${buttonClass("ghost")} w-full justify-start`}>
+              <Link to={history} onClick={openHistory} className={`${buttonClass("ghost")} w-full justify-start`}>
                 History
               </Link>
             </div>

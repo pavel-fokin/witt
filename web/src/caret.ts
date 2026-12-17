@@ -18,6 +18,14 @@ export function caretAt(root: HTMLElement, x: number, y: number): Caret | undefi
   if (point && root.contains(point.node)) return caretOf(root, point.node, point.offset);
 }
 
+/** The place of the first line on screen, under the page header. */
+export function firstSeen(root: HTMLElement | null): Caret | undefined {
+  if (!root) return;
+
+  const { left, top } = root.getBoundingClientRect();
+  return caretAt(root, left + 1, Math.max(top + 14, 80));
+}
+
 /** The place at a point of the document. */
 export function caretOf(root: HTMLElement, node: Node, offset: number): Caret {
   const range = document.createRange();

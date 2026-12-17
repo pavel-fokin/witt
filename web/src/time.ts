@@ -13,16 +13,22 @@ function daysSince(date: Date, now: Date): number {
   return Math.round((midnight(now) - midnight(date)) / 86_400_000);
 }
 
-/** "Today, 14:20", "Yesterday, 19:05", "December 12, 11:32", with the year if it is not this one. */
-export function formatDateTime(iso: string): string {
+/** "Today", "Yesterday", "December 12", with the year if it is not this one. */
+function nameDay(iso: string): string {
   const date = new Date(iso);
   const now = new Date();
   const days = daysSince(date, now);
-  const sameYear = date.getFullYear() === now.getFullYear();
-  const day = days <= 0 ? "Today" : days === 1 ? "Yesterday" : (sameYear ? monthDay : monthDayYear).format(date);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
 
-  return `${day}, ${clock.format(date)}`;
+  return (date.getFullYear() === now.getFullYear() ? monthDay : monthDayYear).format(date);
 }
+
+/** "14:20" */
+export const formatTime = (iso: string) => clock.format(new Date(iso));
+
+/** "Today, 14:20", "Yesterday, 19:05", "December 12, 11:32", with the year if it is not this one. */
+export const formatDateTime = (iso: string) => `${nameDay(iso)}, ${formatTime(iso)}`;
 
 /** The same at any time it is read: "December 12, 2026, 11:32". */
 export const formatFullDateTime = (iso: string) => `${monthDayYear.format(new Date(iso))}, ${clock.format(new Date(iso))}`;
@@ -38,17 +44,14 @@ export function formatDay(iso: string): string {
   return (date.getFullYear() === now.getFullYear() ? monthDay : monthDayYear).format(date);
 }
 
-/** Cuts a list, newest first, into "Today", "Previous 7 days" and then months. */
-export function groupByTime<T extends { updatedAt: string }>(items: T[]): { label: string; items: T[] }[] {
-  const now = new Date();
-  const groups: { label: string; items: T[] }[] = [];
+type Group<T> = { label: string; items: T[] };
+
+/** Cuts a list where the label changes. */
+function groupBy<T>(items: T[], labelOf: (item: T) => string): Group<T>[] {
+  const groups: Group<T>[] = [];
 
   for (const item of items) {
-    const date = new Date(item.updatedAt);
-    const days = daysSince(date, now);
-    const sameYear = date.getFullYear() === now.getFullYear();
-    const label = days <= 0 ? "Today" : days <= 7 ? "Previous 7 days" : (sameYear ? month : monthYear).format(date);
-
+    const label = labelOf(item);
     const last = groups.at(-1);
     if (last?.label === label) last.items.push(item);
     else groups.push({ label, items: [item] });
@@ -56,3 +59,20 @@ export function groupByTime<T extends { updatedAt: string }>(items: T[]): { labe
 
   return groups;
 }
+
+/** Cuts a list, newest first, into "Today", "Previous 7 days" and then months. */
+export function groupByTime<T extends { updatedAt: string }>(items: T[]): Group<T>[] {
+  const now = new Date();
+
+  return groupBy(items, (item) => {
+    const date = new Date(item.updatedAt);
+    const days = daysSince(date, now);
+    if (days <= 0) return "Today";
+    if (days <= 7) return "Previous 7 days";
+
+    return (date.getFullYear() === now.getFullYear() ? month : monthYear).format(date);
+  });
+}
+
+/** Cuts a list, newest first, into days. */
+export const groupByDay = <T extends { createdAt: string }>(items: T[]): Group<T>[] => groupBy(items, (item) => nameDay(item.createdAt));

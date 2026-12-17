@@ -1,29 +1,38 @@
-import { useState } from "react";
-import { useLoaderData, useNavigate } from "react-router";
+import { useEffectEvent, useLayoutEffect, useState } from "react";
+import { useLoaderData, useOutletContext } from "react-router";
 import { HttpError, updateNote } from "../api";
+import { firstSeen, scrollToPlace } from "../caret";
 import { Markdown } from "../components/markdown";
 import { Back, column, PageHeader } from "../components/page-header";
 import { Button } from "../components/ui/button";
-import type { loadRevision } from "../loaders";
+import { useWide } from "../hooks/use-desktop";
+import { useArrival, useHandOver } from "../hooks/use-handover";
+import { useHistory, type loadRevision } from "../loaders";
 import { formatDateTime, formatFullDateTime } from "../time";
-import { useHistory } from "./history";
 
-/** A note as it was. It cannot be changed here, only made current again. */
 export function Revision() {
   const revision = useLoaderData<Awaited<ReturnType<typeof loadRevision>>>();
-  const { note } = useHistory();
 
   // The key drops the error of another version.
-  return <Version key={revision.number} revision={revision} note={note} />;
+  return <Version key={revision.number} version={revision} />;
 }
 
-type Props = { revision: Awaited<ReturnType<typeof loadRevision>>; note: ReturnType<typeof useHistory>["note"] };
+type Props = { version: { number: number; title: string; content: string; createdAt: string } };
 
-function Version({ revision, note }: Props) {
-  const navigate = useNavigate();
+/** A note as it was. It cannot be changed here, only made current again. */
+export function Version({ version }: Props) {
+  const { note } = useHistory();
+  const wide = useWide();
+  const article = useOutletContext<React.RefObject<HTMLElement | null>>();
+  const { place } = useArrival();
+  const handOver = useHandOver();
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState("");
-  const current = revision.number === note.revision;
+  const current = version.number === note.revision;
+
+  // Before the paint, so the text stays where it was.
+  const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
+  useLayoutEffect(() => void returnToPlace(), []);
 
   // Nothing is lost, so nothing to confirm: the version replaced stays in the history.
   const restore = async () => {
@@ -32,11 +41,11 @@ function Version({ revision, note }: Props) {
 
     try {
       await updateNote(note.id, {
-        content: revision.content,
-        reason: `Restored revision ${revision.number} (${formatFullDateTime(revision.createdAt)})`,
+        content: version.content,
+        reason: `Restored revision ${version.number} (${formatFullDateTime(version.createdAt)})`,
         revision: note.revision,
       });
-      navigate(`/notes/${note.id}`);
+      handOver(`/notes/${note.id}`, { fromHistory: true, place: firstSeen(article.current) });
     } catch (error) {
       setRestoring(false);
       if (!(error instanceof HttpError)) setError("Cannot reach the server. Nothing was restored.");
@@ -47,8 +56,8 @@ function Version({ revision, note }: Props) {
   return (
     <>
       <PageHeader
-        title={revision.title}
-        back={<Back to={`/notes/${note.id}/history`} label="History" />}
+        title={version.title}
+        back={!wide && <Back to={`/notes/${note.id}/revisions`} label="History" />}
         actions={
           !current && (
             <Button variant="secondary" disabled={restoring} onClick={restore}>
@@ -57,17 +66,22 @@ function Version({ revision, note }: Props) {
           )
         }
       />
-      <article className={column}>
+      <div className={column}>
         {error && (
           <p role="alert" className="mb-3 rounded-lg bg-surface p-3 px-4 text-sm font-medium text-accent">
             {error}
           </p>
         )}
-        <p className={`mb-4 text-sm ${current ? "text-muted" : "font-medium text-accent"}`}>
-          {current ? "Current version" : "Old version"}, {formatDateTime(revision.createdAt)}
-        </p>
-        <Markdown text={revision.content} />
-      </article>
+        {/* Beside the list of versions the current one is marked there, and the text stays where the note had it. */}
+        {!(current && wide) && (
+          <p className={`mb-4 text-sm ${current ? "text-muted" : "font-medium text-accent"}`}>
+            {current ? "Current version" : "Old version"}, {formatDateTime(version.createdAt)}
+          </p>
+        )}
+        <article ref={article}>
+          <Markdown text={version.content} />
+        </article>
+      </div>
     </>
   );
 }

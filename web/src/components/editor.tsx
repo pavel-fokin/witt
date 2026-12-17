@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { Note } from "../api";
 import type { Caret } from "../caret";
+import { useDesktop } from "../hooks/use-desktop";
 import { useSaving } from "../hooks/use-saving";
 import { useShortcut } from "../hooks/use-shortcut";
 import { caretInText, lockText, openText, placeCaret } from "../rich-text";
@@ -13,6 +14,7 @@ import { Button, buttonClass } from "./ui/button";
 /** Edits a note in the place where it is read, or a new one. `onDone` gets the caret, and the note if it was saved. */
 export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; onDone: (caret: Caret, saved?: Note) => void }) {
   const { text, id, saved, problem, change, save } = useSaving(note);
+  const desktop = useDesktop();
   const [finishing, setFinishing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -108,7 +110,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
     <>
       <PageHeader
         title={note?.title ?? "New note"}
-        back={<Back to="/" label="Notes" short />}
+        back={!desktop && <Back to="/" label="Notes" short />}
         tools={
           <>
             <FormatBar />
@@ -141,7 +143,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
                   <span className="font-medium text-accent">This note was changed while you were editing.</span> Your text is still here.
                 </p>
                 <div className="flex flex-wrap gap-1">
-                  <a href={`/notes/${id}/history`} target="_blank" rel="noreferrer" className={buttonClass("ghost")}>
+                  <a href={`/notes/${id}/revisions`} target="_blank" rel="noreferrer" className={buttonClass("ghost")}>
                     See their version
                   </a>
                   <Button variant="secondary" disabled={finishing} onClick={() => finish(true)}>

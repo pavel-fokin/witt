@@ -6,7 +6,7 @@ import { buttonClass } from "./ui/button";
 type Props = {
   /** Only names the tab. */
   title: string;
-  /** On the left below md, where there is no column: the way back, or what the home page shows in its place. */
+  /** On the left: the way back, or what the home page shows in its place. Unless told otherwise, the way to the notes below md, where there is no column of them. */
   back?: React.ReactNode;
   actions?: React.ReactNode;
   /** What can be done to the text. Over the text from md up, and as wide as the header lets it below. */
@@ -14,7 +14,7 @@ type Props = {
 };
 
 /** The bar at the top of every page, with what can be done to the page. */
-export function PageHeader({ title, back = <Back to="/" label="Notes" />, actions, tools }: Props) {
+export function PageHeader({ title, back, actions, tools }: Props) {
   const desktop = useDesktop();
   // Seven 44px controls leave 12px for padding and gaps at 320px.
   const narrowToolSpacing = tools ? "max-[21rem]:pointer-coarse:gap-0.5 max-[21rem]:pointer-coarse:px-1" : "";
@@ -22,7 +22,7 @@ export function PageHeader({ title, back = <Back to="/" label="Notes" />, action
   return (
     <header className={`sticky top-(--seen-top) z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6 ${narrowToolSpacing}`}>
       <title>{`${title} · witt`}</title>
-      {!desktop && back}
+      {back ?? (!desktop && <Back to="/" label="Notes" />)}
       {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1 max-[21rem]:pointer-coarse:gap-0.5">{tools}</div>}
       {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
     </header>
