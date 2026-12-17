@@ -10,6 +10,12 @@ import { useArrival, useHandOver } from "../hooks/use-handover";
 import { useHistory, type loadRevision } from "../loaders";
 import { formatDateTime, formatFullDateTime } from "../time";
 
+export type HistoryContext = {
+  article: React.RefObject<HTMLElement | null>;
+  /** The number of the version seen last. */
+  opened?: string;
+};
+
 export function Revision() {
   const revision = useLoaderData<Awaited<ReturnType<typeof loadRevision>>>();
 
@@ -23,7 +29,7 @@ type Props = { version: { number: number; title: string; content: string; create
 export function Version({ version }: Props) {
   const { note } = useHistory();
   const wide = useWide();
-  const article = useOutletContext<React.RefObject<HTMLElement | null>>();
+  const { article } = useOutletContext<HistoryContext>();
   const { place } = useArrival();
   const handOver = useHandOver();
   const [restoring, setRestoring] = useState(false);
