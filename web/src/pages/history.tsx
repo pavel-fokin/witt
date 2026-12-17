@@ -161,13 +161,12 @@ function Sitting({ versions, shown, opened }: { versions: RevisionSummary[]; sho
 
 function VersionLink({ version, shown, children }: { version: RevisionSummary; shown?: number; children: React.ReactNode }) {
   const { note } = useHistory();
-  const wide = useWide();
 
   return (
     <Link
       to={`/notes/${note.id}/revisions/${version.number}`}
-      // Beside the text, the next version opens where this one was read, unless its change is elsewhere.
-      preventScrollReset={wide}
+      // The version scrolls itself, at once to where it is read: iOS can miss the second of two scrolls in a row.
+      preventScrollReset
       aria-current={version.number === shown ? "page" : undefined}
       className={row}
     >

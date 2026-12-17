@@ -246,8 +246,8 @@ input,
       @apply mb-0;
     }
 
-    /* What changed in a version. */
-    :is(ins, del)[data-change] {
+    /* What changed in a version. Of no weight, so the marks below win. */
+    :where(ins, del)[data-change] {
       @apply block no-underline;
     }
 

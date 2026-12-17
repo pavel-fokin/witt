@@ -45,10 +45,11 @@ export function Version({ version, previous }: Props) {
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
   useLayoutEffect(() => void returnToPlace(), []);
 
-  // A change that is off the screen would be missed. After a reload or a step back the person is where they were.
-  const showChange = useEffectEvent(() => chosen && article.current && scrollToChange(article.current));
-  // Before the paint too, but after the router has scrolled the page in an effect of its own.
-  useLayoutEffect(() => queueMicrotask(() => showChange()), []);
+  // Beside the list the next version is read where the last one was, and on a screen of its own from the top. A change
+  // that would be off the screen there is missed, so the page goes to it. After a reload or a step back the person is
+  // where they were.
+  const showChange = useEffectEvent(() => chosen && article.current && scrollToChange(article.current, wide ? window.scrollY : 0));
+  useLayoutEffect(() => void showChange(), []);
 
   // Nothing is lost, so nothing to confirm: the version replaced stays in the history.
   const restore = async () => {
@@ -102,14 +103,16 @@ export function Version({ version, previous }: Props) {
   );
 }
 
-/** Scrolls to the first change, unless one is on screen already. */
-function scrollToChange(root: HTMLElement) {
+/** Scrolls to `y`, or to the first change if none would be on screen there. */
+function scrollToChange(root: HTMLElement, y: number) {
   const changes = [...root.querySelectorAll("[data-change]")];
   const isSeen = (change: Element) => {
     const { top, bottom } = change.getBoundingClientRect();
+    const shift = window.scrollY - y;
     // Under the page header, and not just an edge of it.
-    return bottom > 80 && top < window.innerHeight - 20;
+    return bottom + shift > 80 && top + shift < window.innerHeight - 20;
   };
 
-  if (!changes.some(isSeen)) changes[0]?.scrollIntoView();
+  if (changes.length > 0 && !changes.some(isSeen)) changes[0].scrollIntoView();
+  else if (y !== window.scrollY) window.scrollTo(0, y);
 }
