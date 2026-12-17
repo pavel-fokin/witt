@@ -24,6 +24,25 @@ If the work needs a choice the plan did not cover (a behaviour, a flag,
 an interface), stop and name it before making it, not in the final
 report.
 
+## Cleanup and review
+
+When a meaningful piece of work is done, first simplify it, then review
+it. Cleanup rewrites code, so a review before it checks code that will
+be gone and misses what the cleanup broke. If the user asks for the
+other order, say so before starting.
+
+Writing and simplifying are separate steps: first make it work, then
+make it simple, before the next piece of work builds on it. Do not
+simplify in the middle of fixing a bug, or if nothing has changed since
+the last cleanup. When simplifying:
+
+- Touch only what this piece of work changed.
+- Remove needless complexity, duplicates and temporary leftovers.
+- Do not change behaviour or add anything new.
+- Keep useful abstractions, decisions already made and anything whose
+  purpose is unclear.
+- If nothing gets clearly better, change nothing.
+
 ## Git
 
 Use conventional commit messages under 72 chars. Skip the body -- subject
