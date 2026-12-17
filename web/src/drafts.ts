@@ -1,29 +1,21 @@
 import type { Note } from "./api";
 
-/** What is in the editor's fields. */
-export type Text = { content: string; tags: string; reason: string };
+/** What is in the editor. */
+export type Text = { content: string };
 
 /** The state of the note an edit started from or last saved. The server refuses a save if the note has moved on since. */
-export type Base = Pick<Note, "id" | "revision" | "content" | "tags">;
+export type Base = Pick<Note, "id" | "revision" | "content">;
 
 /** An edit that is not saved yet. A new note has no base. */
 export type Draft = { text: Text; base?: Base };
 
-export const parseTags = (text: string) =>
-  text
-    .split(",")
-    .map((tag) => tag.trim())
-    .filter(Boolean);
-
 // The server drops the blank lines around a note.
 const trimBlankLines = (text: string) => text.replace(/^\s*$|^\s*\n|\n\s*$/g, "");
 
-/** Whether saving would change the note. A reason alone changes nothing. */
+/** Whether saving would change the note. */
 export function isChanged(text: Text, base?: Base): boolean {
   const content = trimBlankLines(text.content);
-  if (!base) return content !== "";
-
-  return content !== trimBlankLines(base.content) || parseTags(text.tags).join() !== base.tags.join();
+  return content !== trimBlankLines(base?.content ?? "");
 }
 
 const key = (base?: { id: string }) => `draft:${base?.id ?? "new"}`;

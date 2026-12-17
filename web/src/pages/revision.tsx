@@ -34,7 +34,6 @@ function Version({ revision, note }: Props) {
     try {
       await updateNote(note.id, {
         content: revision.content,
-        tags: revision.tags,
         reason: `Restored revision ${revision.number} (${formatFullDateTime(revision.createdAt)})`,
         revision: note.revision,
       });
@@ -68,7 +67,7 @@ function Version({ revision, note }: Props) {
         <p className={`text-sm ${current ? "text-muted" : "font-medium text-accent"}`}>
           {current ? "Current version" : "Old version"}, {formatDateTime(revision.createdAt)}
         </p>
-        <NoteMeta id={note.id} tags={revision.tags} />
+        <NoteMeta id={note.id} />
         <Markdown text={revision.content} />
       </article>
     </>

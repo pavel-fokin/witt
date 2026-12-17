@@ -54,11 +54,7 @@ func (n notes) create(r *http.Request) (int, any, error) {
 	if err := read(r, &body); err != nil {
 		return 0, nil, err
 	}
-	tags, err := core.TagList(body.Tags)
-	if err != nil {
-		return 0, nil, err
-	}
-	note, err := n.app.Create(r.Context(), body.Content, "", tags, body.Reason)
+	note, err := n.app.Create(r.Context(), body.Content, "", body.Reason)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -81,15 +77,7 @@ func (n notes) update(r *http.Request) (int, any, error) {
 	if body.Revision < 1 {
 		return 0, nil, core.Errorf(core.Invalid, "The revision that the edit started from is missing.")
 	}
-	var tags *[]string // nil keeps the tags
-	if body.Tags != nil {
-		list, err := core.TagList(*body.Tags)
-		if err != nil {
-			return 0, nil, err
-		}
-		tags = &list
-	}
-	note, err := n.app.Update(r.Context(), chi.URLParam(r, "id"), body.Revision, body.Content, tags, body.Reason)
+	note, err := n.app.Update(r.Context(), chi.URLParam(r, "id"), body.Revision, body.Content, body.Reason)
 	if err != nil {
 		return 0, nil, err
 	}

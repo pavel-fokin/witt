@@ -11,7 +11,7 @@ CREATE TABLE notes (
     user_id     TEXT    NOT NULL REFERENCES users (id),
     revision    INTEGER NOT NULL,
     slug        TEXT,
-    tags        TEXT    NOT NULL DEFAULT '[]', -- JSON
+    tags        TEXT    NOT NULL DEFAULT '[]', -- JSON, the tags found in the content
     content     TEXT    NOT NULL,
     updated_at  TEXT    NOT NULL,              -- a new slug does not count
     UNIQUE (user_id, slug)
@@ -22,7 +22,7 @@ CREATE TABLE revisions (
     note_id     TEXT    NOT NULL REFERENCES notes (id),
     revision    INTEGER NOT NULL,
     slug        TEXT,
-    tags        TEXT    NOT NULL,
+    tags        TEXT    NOT NULL,      -- as in notes
     content     TEXT    NOT NULL,
     reason      TEXT,
     source      TEXT,                  -- where the change came from, NULL if unknown

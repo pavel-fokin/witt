@@ -41,17 +41,15 @@ type revisionJSON struct {
 
 // newNoteJSON is what a client sends to make a note.
 type newNoteJSON struct {
-	Content string   `json:"content"`
-	Tags    []string `json:"tags"`
-	Reason  string   `json:"reason"`
+	Content string `json:"content"`
+	Reason  string `json:"reason"`
 }
 
-// editJSON is what a client sends to change a note. Without tags, they stay.
+// editJSON is what a client sends to change a note.
 type editJSON struct {
-	Content  string    `json:"content"`
-	Tags     *[]string `json:"tags"`
-	Reason   string    `json:"reason"`
-	Revision int       `json:"revision"`
+	Content  string `json:"content"`
+	Reason   string `json:"reason"`
+	Revision int    `json:"revision"`
 }
 
 type errorJSON struct {

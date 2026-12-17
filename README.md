@@ -60,18 +60,19 @@ Restart the agent to load the new version.
 ## Use
 
 ```sh
-echo "a thought" | witt create some-slug --tags idea   # prints the id
+echo "a thought #idea" | witt create some-slug         # prints the id
 witt read <id>                                         # --rev 1 for an old revision
 witt history <id>                                      # revisions, when and why
-echo "a revised thought" | witt update <id> -m "why it changed" --tags idea,witt
+echo "a revised thought #idea #witt" | witt update <id> -m "why it changed"
 witt rename <id> new-slug                              # the id stays
 witt search [--tags idea,witt] [query]
 witt serve                                             # the notes in a browser, at http://127.0.0.1:8080
 ```
 
-Tags organize notes: `search --tags` lists the notes that have all the
-given tags. A note tagged `skill` holds a procedure, such as how to
-build a decision tree, that an agent follows when asked.
+Tags organize notes. Write one anywhere in a note as `#idea`, and `search
+--tags` lists the notes that have all the given tags. A note tagged
+`skill` holds a procedure, such as how to build a decision tree, that an
+agent follows when asked.
 
 Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
 of them. To back them up, copy that file. Set `WITT_HOME` to use another

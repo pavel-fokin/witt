@@ -31,12 +31,12 @@ Read only when the person asks, or refers to something in witt.
 ## Commands
 
 ```sh
-witt create [slug] [-m reason] [--tags a,b] <<'EOF'   # prints the new id
+witt create [slug] [-m reason] <<'EOF'    # prints the new id
 ...content...
 EOF
 witt read <id> [--rev n]                  # the note, or an old revision of it
 witt history <id>                         # revision, time (UTC) and reason, newest first
-witt update <id> [-m reason] [--tags a,b] <<'EOF'     # replaces the whole content
+witt update <id> [-m reason] <<'EOF'      # replaces the whole content
 ...content...
 EOF
 witt rename <id> <slug> [-m reason]       # changes the slug, the id stays
@@ -62,23 +62,26 @@ witt search [--tags a,b] [query]          # id, first line and tags, newest firs
 ## Tags
 
 Tags organize notes so the person and agents can find them by what they
-are about. A tag is a lowercase English word or words joined by `-`.
+are about. A tag is written in the content as `#tag`: a lowercase English
+word or words joined by `-`. Put tags on the last line, as `#go #witt`.
 
 - Tag a note when the person asks to tag or organize it, with the tags
   they ask for.
 - Before choosing tags, run `witt search` and reuse the tags already
   there. Make a new tag only when none fits.
-- `--tags` on `update` replaces all the note's tags; `--tags ""` drops
-  them. To change only the tags, `read` the note and `update` it with the
-  same content.
-- `witt search --tags a,b` lists the notes that have all of those tags.
+- To change the tags, `read` the note and `update` it with the tags
+  changed in the content. Keep the tags it has when you revise the rest.
+- Any `#word` in the text becomes a tag. Put one that is not meant as a
+  tag, such as `#include`, in backticks.
+- `witt search --tags a,b`, without `#`, lists the notes that have
+  all of those tags.
 
 ## Skills
 
 A note tagged `skill` is a witt skill: a procedure for how to do
 something, such as how to build a decision tree for a choice. It lives
 in witt, not among the agent's own skills. Save one like any note, with
-the tag `skill`, written as steps another agent can follow.
+the tag `#skill`, written as steps another agent can follow.
 
 To apply a witt skill, the person names it or asks for one. Find it
 with `witt search --tags skill [query]`, read it with `witt read`, and

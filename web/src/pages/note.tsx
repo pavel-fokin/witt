@@ -115,7 +115,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
         }
       />
       <div className={`${column} flex flex-1 flex-col`}>
-        <NoteMeta id={note.id} tags={note.tags} time={note.updatedAt} />
+        <NoteMeta id={note.id} time={note.updatedAt} />
         <article ref={article} onMouseDown={onMouseDown} onClick={onClick} className="flex-1 cursor-text">
           <Markdown text={note.content} />
         </article>

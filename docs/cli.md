@@ -7,10 +7,10 @@ implementation.
 ## Commands
 
 ```
-witt create [slug] [-m reason] [--tags a,b] < content   # prints the new id
+witt create [slug] [-m reason] < content                # prints the new id
 witt read <id> [--rev n]                                # prints the note
 witt history <id>                                       # revision, time, reason
-witt update <id> [-m reason] [--tags a,b] < content     # prints the id
+witt update <id> [-m reason] < content                  # prints the id
 witt rename <id> <slug> [-m reason]                     # prints the id
 witt search [--tags a,b] [query]                        # id, title, tags
 witt serve [--addr host:port]                           # notes in a browser
@@ -38,6 +38,11 @@ arguments are errors. So is `witt` alone, which shows the usage.
 - No two notes have the same slug. `create` and `rename` refuse a taken
   one and give the id of the note that has it.
 - Commands that run at the same time wait for each other.
+- The first command of a new witt brings an old database up to date. From
+  version 2, which kept tags apart from the content, it writes them as the
+  last line of every note and every revision, and leaves the database as
+  it was in `witt.db.v2`. If it cannot make that copy, nothing changes.
+  An older witt refuses the new database.
 
 ## Notes
 
@@ -47,13 +52,13 @@ the content:
 ```
 ---
 id: 7k3mx9
-tags: [idea, witt]
 ---
 
 # Title
+
+#idea #witt
 ```
 
-- Without tags there is no `tags` line.
 - The title is the first non-blank line of the content, without its
   leading `#`s.
 
@@ -69,11 +74,15 @@ tags: [idea, witt]
 
 ## Tags
 
-- `--tags` takes a comma-separated list. Tags are trimmed, lowercased
-  and kept once each, in the order given. A tag is made of a-z, 0-9 and
-  `-` and does not start with `-`; anything else is an error.
-- On `update`, `--tags` replaces the tags, `--tags ""` removes them, and
-  without `--tags` they stay.
+- A tag is written in the content as `#tag`, anywhere in it. It is made of
+  letters of any alphabet, digits and `-`, has at least one letter and
+  does not start with `-`. So `#123` is not a tag, and `#a_b` is not one
+  either.
+- The `#` comes after a space, `(` or `[`, or at the start of a line or of
+  bold text. Code, headings' own `#`s, links' addresses and `\#tag` are
+  not tags.
+- Tags are lowercased and kept once each, in the order of the content. To
+  change them, change the content.
 
 ## Rename
 
@@ -88,7 +97,9 @@ empty or another note has it.
 - The query is a piece of text to find anywhere in the note, not a
   pattern. Several words are joined by spaces. Case does not matter in
   any alphabet or locale.
-- `--tags` keeps the notes that have all of the tags.
+- `--tags` takes a comma-separated list, without `#`, and keeps the notes
+  that have all of the tags. Case does not matter. Something that cannot
+  be a tag is an error.
 - Finding nothing is not an error.
 
 ## Revisions
@@ -96,16 +107,17 @@ empty or another note has it.
 - Every create, update and rename records a revision of the note: its
   whole content, slug and tags, the time, and the reason given by `-m`.
   A command that changes nothing records none.
-- Revisions of a note are numbered from 1. They never change. A revision
+- Revisions of a note are numbered from 1. They never change, except that
+  the tags of old ones were moved into their content. A revision
   also records its `source`: `cli`, `web`, or unknown for revisions made
   before it was recorded. `history` does not print it.
 - `history` prints one line per revision: its number, the time in UTC
   such as `2026-12-16T10:15:30Z`, and the reason, separated by tabs. The
   newest comes first. The reason is empty if there was none.
-- `read --rev n` prints the note as it was in revision `n`, with the tags
-  it had. A number that the note does not have is an error.
+- `read --rev n` prints the note as it was in revision `n`. A number that
+  the note does not have is an error.
 - To bring an old revision back, pass it to `update`. That makes a new
-  revision. The tags stay as they are unless `--tags` is given.
+  revision.
 
 ## Serve
 

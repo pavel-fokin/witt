@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -37,7 +38,7 @@ func addUser(t *testing.T, d *DB, username string) core.User {
 
 func addNote(t *testing.T, d *DB, user core.User, slug string) core.Note {
 	t.Helper()
-	note, err := core.NewNote(user.ID, "text", slug, []string{"a", "b"}, now)
+	note, err := core.NewNote(user.ID, "text #a #b", slug, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +147,8 @@ CREATE TABLE revisions (
 PRAGMA user_version = 1;
 `
 
-// makeV1 makes a database of version 1 with a user, a note and its revision.
+// makeV1 makes a database of version 1 with a user, a note and its two
+// revisions. The note is returned as it has to be after the migration.
 func makeV1(t *testing.T) (path string, user core.User, note core.Note) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "old.db")
@@ -156,18 +158,20 @@ func makeV1(t *testing.T) (path string, user core.User, note core.Note) {
 	}
 	defer conn.Close()
 	user = core.NewUser("one", now)
-	note, err = core.NewNote(user.ID, "text", "slug", []string{"a"}, now)
+	note, err = core.NewNote(user.ID, "text\n\n#go #a", "slug", now)
 	if err != nil {
 		t.Fatal(err)
 	}
+	note.Revision = 2
 	for _, query := range []struct {
 		sql  string
 		args []any
 	}{
 		{schemaV1, nil},
 		{`INSERT INTO users VALUES (?, ?, ?)`, []any{user.ID, user.Username, formatTime(now)}},
-		{`INSERT INTO notes VALUES (?, ?, ?, 1, 'slug', '["a"]', 'text', ?)`, []any{note.ID, note.ShortID, user.ID, formatTime(now)}},
-		{`INSERT INTO revisions VALUES (?, 1, 'slug', '["a"]', 'text', 'first', ?)`, []any{note.ID, formatTime(now)}},
+		{`INSERT INTO notes VALUES (?, ?, ?, 2, 'slug', '["go","a"]', 'text', ?)`, []any{note.ID, note.ShortID, user.ID, formatTime(now)}},
+		{`INSERT INTO revisions VALUES (?, 1, 'slug', '[]', 'text', 'first', ?)`, []any{note.ID, formatTime(now)}},
+		{`INSERT INTO revisions VALUES (?, 2, 'slug', '["go","a"]', 'text', 'tagged', ?)`, []any{note.ID, formatTime(now)}},
 	} {
 		if _, err := conn.Exec(query.sql, query.args...); err != nil {
 			t.Fatal(err)
@@ -184,10 +188,14 @@ func TestOldDatabaseIsMigrated(t *testing.T) {
 		t.Errorf("note = %v, %v, want %v", got, err, note)
 	}
 	old, err := d.Revision(t.Context(), note.ID, 1)
-	if err != nil || old.Content != "text" || old.Reason != "first" || old.Source != "" {
+	if err != nil || old.Content != "text" || len(old.Tags) != 0 || old.Reason != "first" || old.Source != "" {
 		t.Errorf("old revision = %+v, %v, want the first one without a source", old, err)
 	}
-	note.Revision = 2
+	tagged, err := d.Revision(t.Context(), note.ID, 2)
+	if err != nil || tagged.Content != note.Content || !reflect.DeepEqual(tagged.Tags, note.Tags) {
+		t.Errorf("tagged revision = %+v, %v, want the tags in its content", tagged, err)
+	}
+	note.Revision = 3
 	if err := d.UpdateNote(t.Context(), note); err != nil {
 		t.Fatal(err)
 	}
@@ -195,11 +203,60 @@ func TestOldDatabaseIsMigrated(t *testing.T) {
 		t.Fatal(err)
 	}
 	revisions, err := d.Revisions(t.Context(), note.ID)
-	if err != nil || len(revisions) != 2 || revisions[0].Source != core.SourceWeb || revisions[1].Source != "" {
-		t.Errorf("revisions = %+v, %v, want the new one from the web and the old one from nowhere", revisions, err)
+	if err != nil || len(revisions) != 3 || revisions[0].Source != core.SourceWeb || revisions[1].Source != "" {
+		t.Errorf("revisions = %+v, %v, want the new one from the web and the old ones from nowhere", revisions, err)
 	}
 	if version, err := d.version(t.Context()); err != nil || version != schemaVersion {
 		t.Errorf("version = %d, %v, want %d", version, err, schemaVersion)
+	}
+}
+
+// contentOf reads the version of a database file and the content of its only
+// note, without opening it as a DB, which would migrate it.
+func contentOf(t *testing.T, path string) (version int, content string) {
+	t.Helper()
+	conn, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := errors.Join(conn.QueryRow("PRAGMA user_version").Scan(&version), conn.QueryRow("SELECT content FROM notes").Scan(&content)); err != nil {
+		t.Fatal(err)
+	}
+	return version, content
+}
+
+func TestMigrationLeavesACopy(t *testing.T) {
+	path, _, note := makeV1(t)
+	open(t, path).Close()
+	if version, content := contentOf(t, path+".v2"); version != 2 || content != "text" {
+		t.Errorf("the copy has version %d and %q, want 2 and the old text", version, content)
+	}
+
+	if err := os.Remove(path + ".v2"); err != nil {
+		t.Fatal(err)
+	}
+	open(t, path).Close()
+	if _, content := contentOf(t, path); content != note.Content {
+		t.Errorf("content = %q after another start, want %q", content, note.Content)
+	}
+	if files, _ := filepath.Glob(path + ".v2*"); len(files) != 0 {
+		t.Errorf("another start made %q", files)
+	}
+}
+
+func TestNothingIsMigratedWithoutACopy(t *testing.T) {
+	path, _, _ := makeV1(t)
+	// A folder in the place of the copy cannot be replaced by it.
+	if err := os.MkdirAll(filepath.Join(path+".v2", "folder"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Open(t.Context(), path); err == nil {
+		d.Close()
+		t.Fatal("the database is opened")
+	}
+	if version, content := contentOf(t, path); version != 2 || content != "text" {
+		t.Errorf("the database has version %d and %q, want 2 and the old text", version, content)
 	}
 }
 
@@ -221,5 +278,9 @@ func TestOldDatabaseIsMigratedByProcessesAtOnce(t *testing.T) {
 		if err := <-errs; err != nil {
 			t.Error(err)
 		}
+	}
+	// Whoever came late must not have copied the database after its change.
+	if version, content := contentOf(t, path+".v2"); version != 2 || content != "text" {
+		t.Errorf("the copy has version %d and %q, want 2 and the old text", version, content)
 	}
 }

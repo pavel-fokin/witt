@@ -19,7 +19,8 @@ export type RevisionSummary = {
 
 export type Revision = RevisionSummary & { slug: string; title: string; tags: string[]; content: string };
 
-export type NoteInput = { content: string; tags: string[]; reason: string };
+/** The server finds the tags in the content. */
+export type NoteInput = { content: string; reason?: string };
 
 /** A rejected request, with the status the server answered. */
 export class HttpError extends Error {

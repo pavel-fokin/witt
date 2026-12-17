@@ -23,9 +23,9 @@ type Note struct {
 	ID        uuid.UUID // for the store, never shown
 	ShortID   string    // what people and agents call the id
 	UserID    uuid.UUID
-	Revision  int    // the number of the current revision, from 1
-	Slug      string // "" for none
-	Tags      []string
+	Revision  int       // the number of the current revision, from 1
+	Slug      string    // "" for none
+	Tags      []string  // as findTags finds them in the content
 	Content   string    // without blank lines around it
 	UpdatedAt time.Time // a new slug does not count
 }
@@ -54,8 +54,8 @@ func NewUser(username string, now time.Time) User {
 }
 
 // NewNote returns the first revision of a note. The slug may be any text, or ""
-// for none. The tags are as ParseTags returns them.
-func NewNote(userID uuid.UUID, content, slug string, tags []string, now time.Time) (Note, error) {
+// for none.
+func NewNote(userID uuid.UUID, content, slug string, now time.Time) (Note, error) {
 	content, err := cleanContent(content)
 	if err != nil {
 		return Note{}, err
@@ -66,27 +66,23 @@ func NewNote(userID uuid.UUID, content, slug string, tags []string, now time.Tim
 		UserID:    userID,
 		Revision:  1,
 		Slug:      slugify(slug),
-		Tags:      tags,
+		Tags:      findTags(content),
 		Content:   content,
 		UpdatedAt: now,
 	}, nil
 }
 
-// Edit replaces the content, and the tags unless they are nil. It reports
-// whether that makes a new revision: the same content and tags do not.
-func (n *Note) Edit(content string, tags *[]string, now time.Time) (changed bool, err error) {
+// Edit replaces the content. It reports whether that makes a new revision: the
+// same content does not.
+func (n *Note) Edit(content string, now time.Time) (changed bool, err error) {
 	content, err = cleanContent(content)
 	if err != nil {
 		return false, err
 	}
-	newTags := n.Tags
-	if tags != nil {
-		newTags = *tags
-	}
-	if content == n.Content && slices.Equal(newTags, n.Tags) {
+	if content == n.Content {
 		return false, nil
 	}
-	n.Content, n.Tags, n.UpdatedAt = content, newTags, now
+	n.Content, n.Tags, n.UpdatedAt = content, findTags(content), now
 	n.Revision++
 	return true, nil
 }

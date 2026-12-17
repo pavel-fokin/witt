@@ -34,7 +34,7 @@ func TestCleanContent(t *testing.T) {
 
 func TestTextIsItsOwnContent(t *testing.T) {
 	for _, content := range []string{"text", "  indented\n\nend", "---\nnot: an id\n---\ntext"} {
-		note := Note{ShortID: "7k3mx9", Tags: []string{"a", "2026"}, Content: content}
+		note := Note{ShortID: "7k3mx9", Content: content}
 		if got, err := cleanContent(note.Text()); err != nil || got != content {
 			t.Errorf("content of %q = %q, %v, want %q", note.Text(), got, err, content)
 		}

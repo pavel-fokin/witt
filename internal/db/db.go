@@ -20,13 +20,14 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 2
+const schemaVersion = 3
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
 type DB struct {
 	store
 	conn *sql.DB
+	path string
 }
 
 var _ core.Store = (*DB)(nil)
@@ -43,17 +44,21 @@ func Open(ctx context.Context, path string) (*DB, error) {
 		"_pragma": {"busy_timeout(10000)", "foreign_keys(1)"},
 		"_txlock": {"immediate"},
 	}
-	conn, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?"+options.Encode())
+	conn, err := sql.Open("sqlite", address(path, options))
 	if err != nil {
 		return nil, err
 	}
 	conn.SetMaxOpenConns(1)
 
-	d := &DB{store: store{conn}, conn: conn}
+	d := &DB{store: store{conn}, conn: conn, path: path}
 	if err := d.prepare(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), conn.Close())
 	}
 	return d, nil
+}
+
+func address(path string, options url.Values) string {
+	return "file:" + (&url.URL{Path: path}).EscapedPath() + "?" + options.Encode()
 }
 
 // Close closes the database.
@@ -75,6 +80,14 @@ func (d *DB) prepare(ctx context.Context) error {
 	}
 	if version == 1 {
 		if err := d.inTx(ctx, func(s store) error { return s.addSource(ctx) }); err != nil {
+			return err
+		}
+		if version, err = d.version(ctx); err != nil {
+			return err
+		}
+	}
+	if version == 2 {
+		if err := d.inTx(ctx, func(s store) error { return s.moveTags(ctx, d.path) }); err != nil {
 			return err
 		}
 		if version, err = d.version(ctx); err != nil {
@@ -110,6 +123,50 @@ func (s store) addSource(ctx context.Context) error {
 	}
 	_, err := s.q.ExecContext(ctx, "PRAGMA user_version = 2")
 	return err
+}
+
+// moveTags migrates a database from version 2, where tags were kept apart from
+// the content: they become its last line. It is the one change that old
+// revisions get, or bringing one back would lose its tags. So a copy of the
+// database as it was is left next to it.
+func (s store) moveTags(ctx context.Context, path string) error {
+	// Another process may have done it while this one waited for the lock.
+	if version, err := s.version(ctx); err != nil || version != 2 {
+		return err
+	}
+	// The transaction keeps the others from writing until the copy is made.
+	if err := copyTo(ctx, path, path+".v2"); err != nil {
+		return fmt.Errorf("copy the database before changing it: %w", err)
+	}
+	for _, table := range []string{"notes", "revisions"} {
+		if _, err := s.q.ExecContext(ctx, `
+			UPDATE `+table+` SET content = content || char(10, 10) ||
+				(SELECT group_concat('#' || value, ' ' ORDER BY key) FROM json_each(tags))
+			WHERE tags <> '[]'`); err != nil {
+			return err
+		}
+	}
+	_, err := s.q.ExecContext(ctx, "PRAGMA user_version = 3")
+	return err
+}
+
+// copyTo copies the database in a file to another file, replacing it. The copy
+// gets its name only when it is whole.
+func copyTo(ctx context.Context, from, to string) (err error) {
+	conn, err := sql.Open("sqlite", address(from, url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(10000)"}}))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+
+	unfinished := to + ".new"
+	if err := os.RemoveAll(unfinished); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", unfinished); err != nil {
+		return err
+	}
+	return os.Rename(unfinished, to)
 }
 
 func (s store) version(ctx context.Context) (int, error) {

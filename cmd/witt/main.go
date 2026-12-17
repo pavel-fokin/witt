@@ -19,15 +19,16 @@ import (
 const usage = `witt keeps markdown notes and every revision of them.
 
 Usage:
-  witt create [slug] [-m reason] [--tags a,b] < content   make a note, print its id
+  witt create [slug] [-m reason] < content                make a note, print its id
   witt read <id> [--rev n]                                print the note, or an old revision
   witt history <id>                                       list revision, time and reason
-  witt update <id> [-m reason] [--tags a,b] < content     replace the content
+  witt update <id> [-m reason] < content                  replace the content
   witt rename <id> <slug> [-m reason]                     change the slug
   witt search [--tags a,b] [query]                        list id, title and tags
   witt serve [--addr host:port]                           open the notes in a browser, at 127.0.0.1:8080 by default
   witt help                                               print this text
 
+A #word in a note is a tag, and search --tags finds the notes that have it.
 The notes are in $WITT_HOME/witt.db. WITT_HOME is ~/.witt by default.
 `
 

@@ -2,21 +2,14 @@ package core
 
 import (
 	"regexp"
-	"strings"
 
 	"go.yaml.in/yaml/v4"
 )
 
-// Text returns the note as markdown: YAML frontmatter, then the content. Short
-// ids and tags have no characters that YAML would need quotes for.
+// Text returns the note as markdown: YAML frontmatter, then the content. A
+// short id has no characters that YAML would need quotes for.
 func (n Note) Text() string {
-	var text strings.Builder
-	text.WriteString("---\nid: " + n.ShortID + "\n")
-	if len(n.Tags) > 0 {
-		text.WriteString("tags: [" + strings.Join(n.Tags, ", ") + "]\n")
-	}
-	text.WriteString("---\n\n" + n.Content + "\n")
-	return text.String()
+	return "---\nid: " + n.ShortID + "\n---\n\n" + n.Content + "\n"
 }
 
 // cleanContent drops the blank lines around the content of a note. Frontmatter

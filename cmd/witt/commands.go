@@ -20,12 +20,7 @@ import (
 func create(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("create")
 	reason := addReasonFlag(flags)
-	tagList := addTagsFlag(flags)
 	args, err := parseArgs(flags, args, 0, 1)
-	if err != nil {
-		return err
-	}
-	tags, err := core.ParseTags(*tagList)
 	if err != nil {
 		return err
 	}
@@ -38,7 +33,7 @@ func create(ctx context.Context, a *app.App, args []string) error {
 		return err
 	}
 
-	note, err := a.Create(ctx, content, slug, tags, *reason)
+	note, err := a.Create(ctx, content, slug, *reason)
 	if err != nil {
 		return err
 	}
@@ -86,18 +81,9 @@ func history(ctx context.Context, a *app.App, args []string) error {
 func update(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("update")
 	reason := addReasonFlag(flags)
-	tagList := addTagsFlag(flags)
 	args, err := parseArgs(flags, args, 1, 1)
 	if err != nil {
 		return err
-	}
-	var newTags *[]string // nil keeps the tags
-	if flags.Changed("tags") {
-		tags, err := core.ParseTags(*tagList)
-		if err != nil {
-			return err
-		}
-		newTags = &tags
 	}
 	content, err := readContent(os.Stdin)
 	if err != nil {
@@ -105,7 +91,7 @@ func update(ctx context.Context, a *app.App, args []string) error {
 	}
 
 	id := args[0]
-	if _, err := a.Update(ctx, id, 0, content, newTags, *reason); err != nil {
+	if _, err := a.Update(ctx, id, 0, content, *reason); err != nil {
 		return err
 	}
 	fmt.Println(id)
@@ -129,7 +115,7 @@ func rename(ctx context.Context, a *app.App, args []string) error {
 
 func search(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("search")
-	tagList := addTagsFlag(flags)
+	tagList := flags.String("tags", "", "comma-separated tags")
 	args, err := parseArgs(flags, args, 0, math.MaxInt)
 	if err != nil {
 		return err
@@ -166,10 +152,6 @@ func newFlags(command string) *pflag.FlagSet {
 
 func addReasonFlag(flags *pflag.FlagSet) *string {
 	return flags.StringP("m", "m", "", "reason for the change")
-}
-
-func addTagsFlag(flags *pflag.FlagSet) *string {
-	return flags.String("tags", "", "comma-separated tags")
 }
 
 // parseArgs parses the flags and returns the other arguments, of which there

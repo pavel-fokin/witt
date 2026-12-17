@@ -70,7 +70,7 @@ func TestCreateTriesAnotherIDWhenTaken(t *testing.T) {
 		}
 		return nil
 	}
-	note, err := a.Create(t.Context(), "text", "", nil, "")
+	note, err := a.Create(t.Context(), "text", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,17 +85,17 @@ func TestCreateTriesAnotherIDWhenTaken(t *testing.T) {
 // A note must not change without a revision that tells so.
 func TestNothingChangesWithoutRevision(t *testing.T) {
 	a, store := newApp(t)
-	note, err := a.Create(t.Context(), "text", "slug", nil, "")
+	note, err := a.Create(t.Context(), "text", "slug", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	failure := errors.New("failure")
 	store.createRevision = func() error { return failure }
 
-	if _, err := a.Create(t.Context(), "new", "", nil, ""); !errors.Is(err, failure) {
+	if _, err := a.Create(t.Context(), "new", "", ""); !errors.Is(err, failure) {
 		t.Errorf("create: %v, want %v", err, failure)
 	}
-	if _, err := a.Update(t.Context(), note.ShortID, 0, "new", nil, ""); !errors.Is(err, failure) {
+	if _, err := a.Update(t.Context(), note.ShortID, 0, "new", ""); !errors.Is(err, failure) {
 		t.Errorf("update: %v, want %v", err, failure)
 	}
 	if err := a.Rename(t.Context(), note.ShortID, "new", ""); !errors.Is(err, failure) {
@@ -112,18 +112,18 @@ func TestNothingChangesWithoutRevision(t *testing.T) {
 
 func TestUpdateChecksTheRevisionItStartedFrom(t *testing.T) {
 	a, _ := newApp(t)
-	note, err := a.Create(t.Context(), "one", "", nil, "")
+	note, err := a.Create(t.Context(), "one", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Update(t.Context(), note.ShortID, 1, "two", nil, ""); err != nil {
+	if _, err := a.Update(t.Context(), note.ShortID, 1, "two", ""); err != nil {
 		t.Fatal(err)
 	}
-	_, err = a.Update(t.Context(), note.ShortID, 1, "three", nil, "")
+	_, err = a.Update(t.Context(), note.ShortID, 1, "three", "")
 	if e, ok := errors.AsType[core.Error](err); !ok || e.Kind != core.Conflict || e.Message != "the note was changed meanwhile: it is at revision 2, the edit started from 1" {
 		t.Errorf("stale update: %v, want a conflict", err)
 	}
-	got, err := a.Update(t.Context(), note.ShortID, 0, "three", nil, "") // 0 does not check
+	got, err := a.Update(t.Context(), note.ShortID, 0, "three", "") // 0 does not check
 	if err != nil || got.Revision != 3 || got.Content != "three" {
 		t.Errorf("update = %+v, %v, want revision 3", got, err)
 	}
@@ -135,11 +135,11 @@ func TestRevisionsHaveTheSourceOfTheApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	note, err := a.Create(t.Context(), "one", "", nil, "")
+	note, err := a.Create(t.Context(), "one", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := web.Update(t.Context(), note.ShortID, 0, "two", nil, ""); err != nil {
+	if _, err := web.Update(t.Context(), note.ShortID, 0, "two", ""); err != nil {
 		t.Fatal(err)
 	}
 	revisions, err := a.History(t.Context(), note.ShortID)

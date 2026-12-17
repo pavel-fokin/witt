@@ -50,15 +50,16 @@ func TestUsageErrors(t *testing.T) {
 	c.refuses("x\n", "create", "a", "b")
 	c.refuses("x\n", "create", "--bogus")
 	c.refuses("x\n", "create", "-m")
-	c.refuses("x\n", "create", "--tags")
+	c.refuses("x\n", "create", "--tags", "a")
+	c.refuses("", "search", "--tags")
 	c.refuses("x\n", "update")
 	c.refuses("", "search", "--bogus")
 }
 
 func TestOptionsGoAnywhere(t *testing.T) {
 	c := newCLI(t)
-	a := c.create("one\n", "-m", "why", "--tags", "x", "first")
-	b := c.create("two\n", "second", "-m", "why", "--tags", "x")
+	a := c.create("one #x\n", "-m", "why", "first")
+	b := c.create("two #x\n", "second", "-m", "why")
 	equal(t, "slug", c.slug(a), "first")
 	equal(t, "slug", c.slug(b), "second")
 	equal(t, "ids", c.ids("one", "--tags", "x"), a)
@@ -131,8 +132,8 @@ func TestCreateKeepsBlockWithoutID(t *testing.T) {
 
 func TestReadPrintsNote(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("# Title\n", "--tags", "b,a")
-	equal(t, "note", c.read(id), "---\nid: "+id+"\ntags: [b, a]\n---\n\n# Title\n")
+	id := c.create("# Title\n\n#b #a\n")
+	equal(t, "note", c.read(id), "---\nid: "+id+"\n---\n\n# Title\n\n#b #a\n")
 }
 
 func TestReadUnknown(t *testing.T) {
@@ -148,30 +149,20 @@ func TestReadUnknown(t *testing.T) {
 
 func TestUpdate(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("old text\n", "slug", "--tags", "a,b")
+	id := c.create("old text\n", "slug")
 	equal(t, "output", c.witt("new text\n", "update", id), id+"\n")
 	text := c.read(id)
 	contains(t, text, "new text")
 	lacks(t, text, "old text")
 	equal(t, "slug", c.slug(id), "slug")
-	equal(t, "tags", c.tags(), "a,b")
 }
 
 func TestUpdateTakesReadOutput(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("text\n", "slug", "--tags", "a")
+	id := c.create("text\n\n#a\n", "slug")
 	changed := strings.Replace(c.read(id), "text", "changed", 1)
 	c.witt(changed, "update", id)
 	equal(t, "note", c.read(id), changed)
-}
-
-func TestUpdateTags(t *testing.T) {
-	c := newCLI(t)
-	id := c.create("text\n", "--tags", "a,b")
-	c.witt("text\n", "update", id, "--tags", "c")
-	equal(t, "tags", c.tags(), "c")
-	c.witt("text\n", "update", id, "--tags", "")
-	equal(t, "tags", c.tags(), "")
 }
 
 func TestUpdateRefuses(t *testing.T) {
@@ -179,14 +170,14 @@ func TestUpdateRefuses(t *testing.T) {
 	id := c.create("text\n")
 	c.refuses("x\n", "update", "nope0")
 	c.refuses("", "update", id)
-	c.refuses("x\n", "update", id, "--tags", "bad tag")
+	c.refuses("x\n", "update", id, "--tags", "a")
 }
 
 // rename
 
 func TestRename(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("text\n", "old", "--tags", "a")
+	id := c.create("text #a\n", "old")
 	before := c.read(id)
 	equal(t, "output", c.witt("", "rename", id, "New Slug"), id+"\n")
 	equal(t, "slug", c.slug(id), "new-slug")
@@ -218,19 +209,22 @@ func TestRenameRefuses(t *testing.T) {
 
 // tags
 
-func TestTagsAreNormalized(t *testing.T) {
+func TestTagsAreFoundInTheContent(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("text\n", "--tags", " Idea, b-2,,idea ")
-	contains(t, c.read(id), "tags: [idea, b-2]")
-	equal(t, "tags", c.tags(), "idea,b-2")
+	id := c.create("# About #Go\n\nNot `#code`, #123 or a#b.\n\n#идея #go\n")
+	equal(t, "tags", c.tags(), "go,идея")
+	equal(t, "ids", c.ids("--tags", "Идея"), id)
+	c.witt("text #b-2\n", "update", id)
+	equal(t, "tags", c.tags(), "b-2")
+	c.witt("text\n", "update", id)
+	equal(t, "tags", c.tags(), "")
 }
 
 func TestTagsRefused(t *testing.T) {
 	c := newCLI(t)
-	for _, tags := range []string{"two words", "a_b", "-a", "идея", "a,[b]"} {
-		c.refuses("text\n", "create", "--tags", tags)
+	for _, tags := range []string{"two words", "a_b", "-a", "#a", "a,[b]"} {
+		c.refuses("", "search", "--tags", tags)
 	}
-	c.refuses("", "search", "--tags", "a_b")
 }
 
 func TestCRLF(t *testing.T) {
@@ -245,7 +239,7 @@ func TestSearchListsNewestFirst(t *testing.T) {
 	c := newCLI(t)
 	one := c.create("# One\n")
 	two := c.create("Two\twith a tab\n")
-	three := c.create("\n\n## Three\nmore\n", "--tags", "a,b")
+	three := c.create("\n\n## Three\nmore #a #b\n")
 	equal(t, "output", c.witt("", "search"), three+"\tThree\ta,b\n"+two+"\tTwo with a tab\t\n"+one+"\tOne\t\n")
 	c.witt("# One again\n", "update", one)
 	equal(t, "ids", c.ids(), one+" "+three+" "+two)
@@ -273,9 +267,9 @@ func TestSearchIgnoresCaseInAnyLocale(t *testing.T) {
 
 func TestSearchTags(t *testing.T) {
 	c := newCLI(t)
-	one := c.create("one\n", "--tags", "a,b")
-	two := c.create("two\n", "--tags", "a")
-	c.create("three\n", "--tags", "ab")
+	one := c.create("one #a #b\n")
+	two := c.create("two #a\n")
+	c.create("three #ab\n")
 	equal(t, "ids", c.ids("--tags", "a"), two+" "+one)
 	equal(t, "ids", c.ids("--tags", "B,a"), one)
 	equal(t, "ids", c.ids("--tags", "a", "two"), two)
@@ -293,22 +287,22 @@ func TestEveryChangeIsARevision(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("a\n", "slug", "-m", "first")
 	c.witt("b\n", "update", id)
-	c.witt("b\n", "update", id, "--tags", "x,y", "-m", " tagged ")
+	c.witt("b #x #y\n", "update", id, "-m", " tagged ")
 	c.witt("", "rename", id, "other", "-m", "clearer")
 	equal(t, "revisions", c.revisions(), strings.Join([]string{
 		`1 slug [] a (first)`,
 		`2 slug [] b ()`,
-		`3 slug ["x","y"] b (tagged)`,
-		`4 other ["x","y"] b (clearer)`,
+		`3 slug ["x","y"] b #x #y (tagged)`,
+		`4 other ["x","y"] b #x #y (clearer)`,
 	}, "\n"))
 }
 
 func TestNoChangeNoRevision(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("text\n", "slug", "--tags", "a")
+	id := c.create("text #a\n", "slug")
 	before := c.state()
-	c.witt("text\n", "update", id, "-m", "why")
-	c.witt(c.read(id), "update", id, "--tags", "a")
+	c.witt("text #a\n", "update", id, "-m", "why")
+	c.witt(c.read(id), "update", id)
 	c.witt("", "rename", id, "Slug")
 	equal(t, "state", c.state(), before)
 }
@@ -328,9 +322,9 @@ func TestHistory(t *testing.T) {
 
 func TestReadRevision(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("old\n", "--tags", "a")
+	id := c.create("old #a\n")
 	old := c.read(id)
-	c.witt("new\n", "update", id, "--tags", "b")
+	c.witt("new #b\n", "update", id)
 	equal(t, "revision 1", c.witt("", "read", id, "--rev", "1"), old)
 	equal(t, "revision 2", c.witt("", "read", "--rev=2", id), c.read(id))
 	for _, number := range []string{"0", "3", "-1", "x", ""} {
@@ -341,11 +335,11 @@ func TestReadRevision(t *testing.T) {
 
 func TestRestoreRevision(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("old\n")
+	id := c.create("old #a\n")
 	c.witt("new\n", "update", id)
 	c.witt(c.witt("", "read", id, "--rev", "1"), "update", id, "-m", "back")
 	contains(t, c.read(id), "old")
-	equal(t, "revisions", c.revisions(), "1  [] old ()\n2  [] new ()\n3  [] old (back)")
+	equal(t, "revisions", c.revisions(), "1  [\"a\"] old #a ()\n2  [] new ()\n3  [\"a\"] old #a (back)")
 }
 
 // storage

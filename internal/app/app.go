@@ -53,11 +53,10 @@ func createUser(ctx context.Context, store core.Store) (core.User, error) {
 // User returns the local user.
 func (a *App) User() core.User { return a.user }
 
-// Create makes a note. The slug may be any text, or "" for none. The tags are
-// as core.ParseTags returns them.
-func (a *App) Create(ctx context.Context, content, slug string, tags []string, reason string) (core.Note, error) {
+// Create makes a note. The slug may be any text, or "" for none.
+func (a *App) Create(ctx context.Context, content, slug, reason string) (core.Note, error) {
 	now := now()
-	note, err := core.NewNote(a.user.ID, content, slug, tags, now)
+	note, err := core.NewNote(a.user.ID, content, slug, now)
 	if err != nil {
 		return core.Note{}, err
 	}
@@ -105,16 +104,15 @@ func (a *App) History(ctx context.Context, id string) ([]core.Revision, error) {
 	return a.store.Revisions(ctx, note.ID)
 }
 
-// Update replaces the content of a note, and its tags unless they are nil. The
-// revision is the one the edit started from, or 0 to not check: if the note has
-// another revision by now, nothing is changed. It returns the note as it is
-// after the update.
-func (a *App) Update(ctx context.Context, id string, revision int, content string, tags *[]string, reason string) (core.Note, error) {
+// Update replaces the content of a note. The revision is the one the edit
+// started from, or 0 to not check: if the note has another revision by now,
+// nothing is changed. It returns the note as it is after the update.
+func (a *App) Update(ctx context.Context, id string, revision int, content, reason string) (core.Note, error) {
 	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
 		if revision != 0 && revision != note.Revision {
 			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: it is at revision %d, the edit started from %d", note.Revision, revision)
 		}
-		return note.Edit(content, tags, now)
+		return note.Edit(content, now)
 	})
 }
 

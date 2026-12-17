@@ -113,9 +113,9 @@ func (c *client) refused(res response, status int) string {
 }
 
 // create makes a note and returns its id.
-func (c *client) create(content string, tags ...string) string {
+func (c *client) create(content string) string {
 	c.t.Helper()
-	body, _ := json.Marshal(map[string]any{"content": content, "tags": tags, "reason": "r"})
+	body, _ := json.Marshal(map[string]any{"content": content, "reason": "r"})
 	return c.is(c.send("POST", "/api/notes", string(body)), 201)["id"].(string)
 }
 
@@ -135,10 +135,10 @@ func TestUser(t *testing.T) {
 
 func TestCreateAndRead(t *testing.T) {
 	c := newClient(t, built)
-	created := c.is(c.send("POST", "/api/notes", `{"content":"# Title\n\nText.\n","tags":["B","a"],"reason":" why "}`), 201)
+	created := c.is(c.send("POST", "/api/notes", `{"content":"# Title\n\nText.\n\n#B #a\n","reason":" why "}`), 201)
 	id := created["id"].(string)
 	equal(t, "title", created["title"], any("Title"))
-	equal(t, "content", created["content"], any("# Title\n\nText."))
+	equal(t, "content", created["content"], any("# Title\n\nText.\n\n#B #a"))
 	equal(t, "revision", created["revision"], any(1.0))
 	equal(t, "slug", created["slug"], any(""))
 	equal(t, "tags", strings.Join(toStrings(created["tags"]), ","), "b,a")
@@ -169,10 +169,7 @@ func TestNoteWithoutTagsHasEmptyList(t *testing.T) {
 func TestCreateRefuses(t *testing.T) {
 	c := newClient(t, built)
 	for _, body := range []string{
-		`{"content":"  \n","tags":[]}`,
-		`{"content":"x","tags":["-bad"]}`,
-		`{"content":"x","tags":["a,b"]}`,
-		`{"content":"x","tags":["has space"]}`,
+		`{"content":"  \n"}`,
 		`{not json`,
 		``,
 	} {
@@ -194,9 +191,9 @@ func TestBodyMustBeJSON(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	c := newClient(t, built)
-	first := c.create("# Apple pie", "food", "sweet")
-	second := c.create("# Apple tree", "garden")
-	c.create("# Soup", "food")
+	first := c.create("# Apple pie\n\n#food #sweet")
+	second := c.create("# Apple tree\n\n#garden")
+	c.create("# Soup\n\n#food")
 
 	ids := func(target string) string {
 		var ids []string
@@ -222,25 +219,22 @@ func TestSearch(t *testing.T) {
 
 func TestUpdate(t *testing.T) {
 	c := newClient(t, built)
-	id := c.create("one", "a")
+	id := c.create("one #a")
 
-	updated := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":["b"],"reason":"why","revision":1}`), 200)
-	equal(t, "content", updated["content"], any("two"))
+	updated := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two #b","reason":"why","revision":1}`), 200)
+	equal(t, "content", updated["content"], any("two #b"))
 	equal(t, "revision", updated["revision"], any(2.0))
 	equal(t, "tags", strings.Join(toStrings(updated["tags"]), ","), "b")
 
-	// No tags keeps them, an empty list removes them.
-	kept := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"three","revision":2}`), 200)
-	equal(t, "kept tags", strings.Join(toStrings(kept["tags"]), ","), "b")
-	removed := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"three","tags":[],"revision":3}`), 200)
+	removed := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":2}`), 200)
 	equal(t, "removed tags", len(toStrings(removed["tags"])), 0)
-	equal(t, "revision", removed["revision"], any(4.0))
+	equal(t, "revision", removed["revision"], any(3.0))
 }
 
 func TestUpdateWithoutChangeMakesNoRevision(t *testing.T) {
 	c := newClient(t, built)
-	id := c.create("one", "a")
-	same := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"one","tags":["a"],"revision":1}`), 200)
+	id := c.create("one #a")
+	same := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"one #a","revision":1}`), 200)
 	equal(t, "revision", same["revision"], any(1.0))
 	equal(t, "revisions", len(c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)), 1)
 }
@@ -251,7 +245,6 @@ func TestUpdateRefuses(t *testing.T) {
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two"}`), 400)
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":0}`), 400)
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"  ","revision":1}`), 400)
-	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":["a,b"],"revision":1}`), 400)
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":`), 400)
 	c.refused(c.send("PUT", "/api/notes/nope", `{"content":"two","revision":1}`), 404)
 	equal(t, "content", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["content"], any("one"))
@@ -274,8 +267,8 @@ func TestStaleUpdateIsAConflict(t *testing.T) {
 
 func TestHistoryAndRevisions(t *testing.T) {
 	c := newClient(t, built)
-	id := c.create("# One", "a")
-	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"# Two","tags":["b"],"reason":"second","revision":1}`), 200)
+	id := c.create("# One\n\n#a")
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"# Two\n\n#b","reason":"second","revision":1}`), 200)
 
 	history := c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)
 	equal(t, "count", len(history), 2)
@@ -287,7 +280,7 @@ func TestHistoryAndRevisions(t *testing.T) {
 	}
 
 	first := c.is(c.send("GET", "/api/notes/"+id+"/revisions/1", ""), 200)
-	equal(t, "content", first["content"], any("# One"))
+	equal(t, "content", first["content"], any("# One\n\n#a"))
 	equal(t, "title", first["title"], any("One"))
 	equal(t, "tags", strings.Join(toStrings(first["tags"]), ","), "a")
 	equal(t, "reason", first["reason"], any("r"))

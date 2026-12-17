@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { createNote, getNote, HttpError, updateNote, type Note } from "../api";
-import { isChanged, parseTags, readDraft, removeDraft, writeDraft, type Draft, type Text } from "../drafts";
+import { isChanged, readDraft, removeDraft, writeDraft, type Draft, type Text } from "../drafts";
 import { markSeen } from "../seen";
 
 /** Why the last save failed. After a conflict the person has to choose. */
@@ -13,9 +13,7 @@ export type Problem = { conflict: true } | { conflict: false; message: string };
  * about to read the note. So the history has one entry for an edit, not one for every pause in the typing.
  */
 export function useSaving(note?: Note) {
-  const [draft, setDraft] = useState<Draft>(
-    () => readDraft(note) ?? { text: { content: note?.content ?? "", tags: note?.tags.join(", ") ?? "", reason: "" }, base: note },
-  );
+  const [draft, setDraft] = useState<Draft>(() => readDraft(note) ?? { text: { content: note?.content ?? "" }, base: note });
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saved, setSaved] = useState<Note>();
   // A save takes time, and the text can change meanwhile: what runs after it reads the latest from here.
@@ -44,8 +42,7 @@ export function useSaving(note?: Note) {
     }
 
     try {
-      const tags = parseTags(text.tags);
-      const input = { content: text.content, tags, reason: text.reason.trim() };
+      const input = { content: text.content };
       let result: Note;
 
       if (!base) {
@@ -56,10 +53,7 @@ export function useSaving(note?: Note) {
         result = await updateNote(base.id, { ...input, revision });
       }
 
-      // The reason belongs to the revision just made, not to the next one.
-      const now = live.current.text;
-      const reason = now.reason === text.reason ? "" : now.reason;
-      keep({ text: { ...now, reason }, base: { id: result.id, revision: result.revision, content: text.content, tags } });
+      keep({ text: live.current.text, base: { id: result.id, revision: result.revision, content: text.content } });
       setSaved(result);
       markSeen(result);
       setProblem(null);
