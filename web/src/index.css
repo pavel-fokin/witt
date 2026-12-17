@@ -251,6 +251,11 @@ input,
       @apply block no-underline;
     }
 
+    /* With some of the text before it in sight. */
+    [data-change] {
+      @apply scroll-mt-20;
+    }
+
     [data-change="added"] {
       @apply rounded-xs bg-selected ring-4 ring-selected forced-colors:outline;
     }

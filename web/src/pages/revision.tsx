@@ -1,5 +1,5 @@
 import { useEffectEvent, useLayoutEffect, useState } from "react";
-import { useLoaderData, useOutletContext } from "react-router";
+import { useLoaderData, useNavigationType, useOutletContext } from "react-router";
 import { HttpError, updateNote } from "../api";
 import { firstSeen, scrollToPlace } from "../caret";
 import { Markdown } from "../components/markdown";
@@ -35,6 +35,7 @@ export function Version({ version, previous }: Props) {
   const wide = useWide();
   const { article } = useOutletContext<HistoryContext>();
   const { place } = useArrival();
+  const chosen = useNavigationType() !== "POP";
   const handOver = useHandOver();
   const [restoring, setRestoring] = useState(false);
   const [error, setError] = useState("");
@@ -43,6 +44,11 @@ export function Version({ version, previous }: Props) {
   // Before the paint, so the text stays where it was.
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
   useLayoutEffect(() => void returnToPlace(), []);
+
+  // A change that is off the screen would be missed. After a reload or a step back the person is where they were.
+  const showChange = useEffectEvent(() => chosen && article.current && scrollToChange(article.current));
+  // Before the paint too, but after the router has scrolled the page in an effect of its own.
+  useLayoutEffect(() => queueMicrotask(() => showChange()), []);
 
   // Nothing is lost, so nothing to confirm: the version replaced stays in the history.
   const restore = async () => {
@@ -94,4 +100,16 @@ export function Version({ version, previous }: Props) {
       </div>
     </>
   );
+}
+
+/** Scrolls to the first change, unless one is on screen already. */
+function scrollToChange(root: HTMLElement) {
+  const changes = [...root.querySelectorAll("[data-change]")];
+  const isSeen = (change: Element) => {
+    const { top, bottom } = change.getBoundingClientRect();
+    // Under the page header, and not just an edge of it.
+    return bottom > 80 && top < window.innerHeight - 20;
+  };
+
+  if (!changes.some(isSeen)) changes[0]?.scrollIntoView();
 }
