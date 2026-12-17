@@ -3,8 +3,8 @@ import { useRoot } from "../loaders";
 import { useChangedSinceRead } from "../seen";
 import { groupByTime } from "../time";
 
-/** All notes by the time they changed: rows in the column, or cards with room for a finger on a screen of their own. */
-export function NoteList({ cards = false }: { cards?: boolean }) {
+/** All notes by the time they changed: rows in the column, or larger ones on a screen of their own. */
+export function NoteList({ large = false }: { large?: boolean }) {
   const { notes } = useRoot();
   const isChanged = useChangedSinceRead();
 
@@ -12,11 +12,11 @@ export function NoteList({ cards = false }: { cards?: boolean }) {
 
   return groupByTime(notes).map(({ label, items }) => (
     <section key={label} className="mb-5">
-      <h2 className={cards ? "px-4 pb-1.5 text-sm font-medium text-faint" : "px-3 pb-1 text-xs font-medium text-faint"}>{label}</h2>
-      <ul className={cards ? "divide-y divide-border overflow-hidden rounded-xl bg-surface" : undefined}>
+      <h2 className={large ? "px-3 pb-1.5 text-sm font-medium text-faint" : "px-3 pb-1 text-xs font-medium text-faint"}>{label}</h2>
+      <ul>
         {items.map((note) => (
           <li key={note.id}>
-            <NavLink to={`/notes/${note.id}`} title={note.title} className={cards ? card : row}>
+            <NavLink to={`/notes/${note.id}`} title={note.title} className={large ? largeRow : row}>
               <span className="min-w-0 flex-1 truncate">{note.title}</span>
               {isChanged(note) && <ChangedDot />}
             </NavLink>
@@ -27,7 +27,7 @@ export function NoteList({ cards = false }: { cards?: boolean }) {
   ));
 }
 
-const card = "flex h-12 items-center px-4 text-base active:bg-selected focus-visible:-outline-offset-2";
+const largeRow = "flex h-12 items-center rounded-md px-3 text-base active:bg-selected";
 
 /** The open note is marked by background, text colour and weight. 16px on touch. */
 const row =

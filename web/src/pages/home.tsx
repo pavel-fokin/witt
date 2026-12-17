@@ -41,8 +41,8 @@ export function Home() {
         }
       />
       {notes.length > 0 ? (
-        <nav aria-label="Notes" className="flex-1 px-4 pt-3">
-          <NoteList cards />
+        <nav aria-label="Notes" className="flex-1 px-1 pt-3">
+          <NoteList large />
         </nav>
       ) : (
         <div className="flex flex-1 flex-col items-start gap-4 px-4 pt-3">
