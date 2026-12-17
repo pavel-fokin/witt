@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useLoaderData, useNavigate } from "react-router";
 import { HttpError, updateNote } from "../api";
 import { Markdown } from "../components/markdown";
-import { NoteMeta } from "../components/note-meta";
 import { Back, column, PageHeader } from "../components/page-header";
 import { Button } from "../components/ui/button";
 import type { loadRevision } from "../loaders";
@@ -64,10 +63,9 @@ function Version({ revision, note }: Props) {
             {error}
           </p>
         )}
-        <p className={`text-sm ${current ? "text-muted" : "font-medium text-accent"}`}>
+        <p className={`mb-4 text-sm ${current ? "text-muted" : "font-medium text-accent"}`}>
           {current ? "Current version" : "Old version"}, {formatDateTime(revision.createdAt)}
         </p>
-        <NoteMeta id={note.id} />
         <Markdown text={revision.content} />
       </article>
     </>

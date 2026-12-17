@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "rea
 import { check, cross, Icon } from "./icon";
 import { Button } from "./ui/button";
 
-export type CopyResult = { attempt: number; copied: boolean };
+export type CopyResult = { attempt: number; what: "Note" | "Note ID"; copied: boolean };
 
 type Props = {
   result?: CopyResult;
@@ -15,7 +15,7 @@ const hasAriaNotify = "ariaNotify" in Element.prototype;
 
 export function CopyToast({ result, onClose, returnFocus }: Props) {
   const region = useRef<NotificationRegion>(null);
-  const message = result ? (result.copied ? "Note copied" : "Copy failed") : "";
+  const message = result ? (result.copied ? `${result.what} copied` : "Copy failed") : "";
 
   useEffect(() => {
     if (result) region.current?.ariaNotify?.(message);

@@ -3,7 +3,7 @@
 @theme {
   --color-*: initial;
 
-  /* The fonts are Tailwind's system ones. Serif is for a note's title and its two top levels of headings, mono for code and ids. */
+  /* The fonts are Tailwind's system ones. Serif is for a note's title and its two top levels of headings, mono for code. */
 
   /* One background for the whole page; a line parts the list from the note. Surface is for what lies on it, selected for the open row, panel for what lies over it. */
   --color-bg: #000;

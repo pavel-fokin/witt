@@ -6,13 +6,12 @@ import { CopyToast, type CopyResult } from "../components/copy-toast";
 import { Editor } from "../components/editor";
 import { ellipsis, Icon } from "../components/icon";
 import { Markdown } from "../components/markdown";
-import { NoteMeta } from "../components/note-meta";
 import { column, PageHeader } from "../components/page-header";
 import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
 import { ToolbarButton } from "../components/ui/toolbar-button";
+import { copyText } from "../copy";
 import { readDraft } from "../drafts";
-import { copyText } from "../hooks/use-copy";
 import type { loadNote } from "../loaders";
 import { markSeen } from "../seen";
 
@@ -62,10 +61,10 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
   const copyAttempt = useRef(0);
   const [copyResult, setCopyResult] = useState<CopyResult>();
 
-  const copyNote = async () => {
+  const copy = async (what: CopyResult["what"], text: string) => {
     const attempt = ++copyAttempt.current;
-    const copied = await copyText(note.content);
-    if (attempt === copyAttempt.current) setCopyResult({ attempt, copied });
+    const copied = await copyText(text);
+    if (attempt === copyAttempt.current) setCopyResult({ attempt, what, copied });
   };
 
   // Before the paint, so the text stays where it was.
@@ -137,9 +136,19 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
                 popoverTarget={actionsId}
                 popoverTargetAction="hide"
                 className={`${buttonClass("ghost")} w-full justify-start`}
-                onClick={copyNote}
+                onClick={() => copy("Note", note.content)}
               >
                 Copy text
+              </button>
+              {/* People paste ids to agents. */}
+              <button
+                type="button"
+                popoverTarget={actionsId}
+                popoverTargetAction="hide"
+                className={`${buttonClass("ghost")} w-full justify-start`}
+                onClick={() => copy("Note ID", note.id)}
+              >
+                Copy note ID
               </button>
               <Link to={`/notes/${note.id}/history`} className={`${buttonClass("ghost")} w-full justify-start`}>
                 History
@@ -149,7 +158,6 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
         }
       />
       <div className={`${column} flex flex-1 flex-col`}>
-        <NoteMeta id={note.id} time={note.updatedAt} />
         <article ref={article} onMouseDown={onMouseDown} onClick={onClick} className="flex-1 cursor-text">
           <Markdown text={note.content} />
         </article>

@@ -6,7 +6,6 @@ import { useShortcut } from "../hooks/use-shortcut";
 import { caretInText, lockText, openText, placeCaret } from "../rich-text";
 import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
-import { NoteMeta } from "./note-meta";
 import { Back, column, PageHeader } from "./page-header";
 import { TagMenu } from "./tag-menu";
 import { Button, buttonClass } from "./ui/button";
@@ -133,8 +132,6 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
           if (event.key === "Escape" && !event.nativeEvent.isComposing) finish();
         }}
       >
-        {/* The line over the text is the one of the note that is read, so the text stays where it was. A new note has an empty one. */}
-        {note ? <NoteMeta id={note.id} time={(saved ?? note).updatedAt} /> : <div className="mb-3 h-11 flex-none pointer-fine:h-7" />}
         {/* Stuck under the header, so the message shows even when the text is long and scrolled. */}
         {problem && (
           <div role="alert" className="sticky top-[calc(var(--seen-top)+3.75rem)] z-10 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-surface p-3 pl-4 text-sm">
