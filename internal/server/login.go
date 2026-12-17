@@ -1,12 +1,14 @@
 package server
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
 	"errors"
 	"html/template"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -14,14 +16,17 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/pavel-fokin/witt/internal/db"
 )
 
 const (
-	sessionCookie = "__Host-witt_session"
-	sessionAge    = 24 * time.Hour
-	loginLimit    = 10
-	loginWindow   = time.Minute
-	loginBodySize = 4096
+	sessionCookie      = "__Host-witt_session"
+	sessionAge         = 24 * time.Hour
+	loginLimit         = 10
+	loginWindow        = time.Minute
+	loginBodySize      = 4096
+	sessionUnavailable = "Could not access your session. Try again."
 )
 
 //go:embed login.html
@@ -36,15 +41,15 @@ type Login struct {
 	host     string
 	username [sha256.Size]byte
 	password [sha256.Size]byte
+	store    *db.DB
 
 	mu           sync.Mutex
-	sessions     map[string]time.Time
 	failures     int
 	failuresTill time.Time
 }
 
 // NewLogin enables hosted sign-in only when all three settings are supplied.
-func NewLogin(host, username, password string) (*Login, error) {
+func NewLogin(host, username, password string, store *db.DB) (*Login, error) {
 	if host == "" && username == "" && password == "" {
 		return nil, nil
 	}
@@ -61,17 +66,26 @@ func NewLogin(host, username, password string) (*Login, error) {
 	if strings.ContainsAny(username, "\r\n") || strings.ContainsAny(password, "\r\n") || len(form.Encode()) > loginBodySize {
 		return nil, errors.New("the hosted username and password must fit in a single-line input and a 4 KB form")
 	}
+	if store == nil {
+		return nil, errors.New("hosted sign-in requires a database")
+	}
 	return &Login{
 		host:     host,
 		username: sha256.Sum256([]byte(username)),
 		password: sha256.Sum256([]byte(password)),
-		sessions: make(map[string]time.Time),
+		store:    store,
 	}, nil
 }
 
 func (l *Login) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if l.signedIn(r) {
+		signedIn, err := l.signedIn(r)
+		if err != nil {
+			log.Printf("check session: %v", err)
+			write(w, http.StatusServiceUnavailable, errorJSON{sessionUnavailable})
+			return
+		}
+		if signedIn {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -91,18 +105,30 @@ func hostedHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func (l *Login) signedIn(r *http.Request) bool {
+func (l *Login) signedIn(r *http.Request) (bool, error) {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
-		return false
+		return false, nil
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return time.Now().Before(l.sessions[cookie.Value])
+	return l.store.HasSession(r.Context(), l.tokenHash(cookie.Value), time.Now())
+}
+
+// tokenHash binds the stored hash to the configured credentials.
+func (l *Login) tokenHash(token string) []byte {
+	mac := hmac.New(sha256.New, l.password[:])
+	mac.Write(l.username[:])
+	mac.Write([]byte(token))
+	return mac.Sum(nil)
 }
 
 func (l *Login) show(w http.ResponseWriter, r *http.Request) {
-	if l.signedIn(r) {
+	signedIn, err := l.signedIn(r)
+	if err != nil {
+		log.Printf("check session: %v", err)
+		renderLogin(w, http.StatusServiceUnavailable, sessionUnavailable)
+		return
+	}
+	if signedIn {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
@@ -118,28 +144,35 @@ func (l *Login) signIn(w http.ResponseWriter, r *http.Request) {
 	name := sha256.Sum256([]byte(r.PostForm.Get("username")))
 	password := sha256.Sum256([]byte(r.PostForm.Get("password")))
 	matches := subtle.ConstantTimeCompare(name[:], l.username[:]) & subtle.ConstantTimeCompare(password[:], l.password[:])
-	token, status := l.startSession(matches == 1, time.Now())
-	switch status {
+	now := time.Now()
+	switch status := l.checkAttempt(matches == 1, now); status {
 	case http.StatusTooManyRequests:
 		w.Header().Set("Retry-After", "60")
 		renderLogin(w, status, "Too many attempts. Try again in a minute.")
+		return
 	case http.StatusUnauthorized:
 		renderLogin(w, status, "Username or password is incorrect.")
-	case http.StatusOK:
-		http.SetCookie(w, &http.Cookie{
-			Name:     sessionCookie,
-			Value:    token,
-			Path:     "/",
-			MaxAge:   int(sessionAge.Seconds()),
-			Secure:   true,
-			HttpOnly: true,
-			SameSite: http.SameSiteLaxMode,
-		})
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
 	}
+	token := rand.Text()
+	if err := l.store.CreateSession(r.Context(), l.tokenHash(token), now, now.Add(sessionAge)); err != nil {
+		log.Printf("create session: %v", err)
+		renderLogin(w, http.StatusServiceUnavailable, sessionUnavailable)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int(sessionAge.Seconds()),
+		Secure:   true,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (l *Login) startSession(matches bool, now time.Time) (string, int) {
+func (l *Login) checkAttempt(matches bool, now time.Time) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !now.Before(l.failuresTill) {
@@ -147,21 +180,14 @@ func (l *Login) startSession(matches bool, now time.Time) (string, int) {
 		l.failures = 0
 	}
 	if l.failures >= loginLimit {
-		return "", http.StatusTooManyRequests
+		return http.StatusTooManyRequests
 	}
 	if !matches {
 		l.failures++
-		return "", http.StatusUnauthorized
+		return http.StatusUnauthorized
 	}
 	l.failures = 0
-	for token, expiry := range l.sessions {
-		if !now.Before(expiry) {
-			delete(l.sessions, token)
-		}
-	}
-	token := rand.Text()
-	l.sessions[token] = now.Add(sessionAge)
-	return token, http.StatusOK
+	return http.StatusOK
 }
 
 func renderLogin(w http.ResponseWriter, status int, message string) {

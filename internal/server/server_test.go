@@ -32,12 +32,18 @@ type response struct {
 type client struct {
 	t       *testing.T
 	app     *app.App
+	db      *db.DB
 	handler http.Handler
 }
 
 func newClient(t *testing.T, frontend fstest.MapFS) *client {
 	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	return newClientAt(t, frontend, filepath.Join(t.TempDir(), "test.db"))
+}
+
+func newClientAt(t *testing.T, frontend fstest.MapFS, path string) *client {
+	t.Helper()
+	d, err := db.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +52,7 @@ func newClient(t *testing.T, frontend fstest.MapFS) *client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &client{t, a, New(a, frontend, nil)}
+	return &client{t, a, d, New(a, frontend, nil)}
 }
 
 // send makes a request to localhost. A body is sent as JSON. headers are pairs
@@ -317,7 +323,7 @@ func TestUnexpectedErrorIsHidden(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Close()
-	broken := &client{t, a, New(a, built, nil)}
+	broken := &client{t: t, handler: New(a, built, nil)}
 	equal(t, "message", broken.refused(broken.send("GET", "/api/notes", ""), 500), "Something went wrong.")
 }
 

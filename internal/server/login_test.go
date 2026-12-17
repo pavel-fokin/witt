@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -12,10 +13,10 @@ const (
 	loginPassword = "example password +&"
 )
 
-func hostedClient(t *testing.T) (*client, *Login) {
+func hostedClient(t *testing.T, path, password string) (*client, *Login) {
 	t.Helper()
-	c := newClient(t, built)
-	login, err := NewLogin(loginHost, "owner", loginPassword)
+	c := newClientAt(t, built, path)
+	login, err := NewLogin(loginHost, "owner", password, c.db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +25,8 @@ func hostedClient(t *testing.T) (*client, *Login) {
 }
 
 func TestHostedSignIn(t *testing.T) {
-	c, login := hostedClient(t)
+	path := filepath.Join(t.TempDir(), "test.db")
+	c, _ := hostedClient(t, path, loginPassword)
 	host := []string{"Host", loginHost}
 	c.refused(c.send("GET", "/", "", "Host", "localhost"), 403)
 	c.refused(c.send("GET", "/login", "", "Host", "other.up.railway.app"), 403)
@@ -64,12 +66,30 @@ func TestHostedSignIn(t *testing.T) {
 	c.is(c.send("POST", "/api/notes", `{"content":"allowed"}`, append(signedIn, "Origin", "https://"+loginHost)...), 201)
 	equal(t, "authenticated API cache control", c.send("GET", "/api/notes", "", signedIn...).header.Get("Cache-Control"), "no-store")
 
-	login.sessions[cookie.Value] = time.Now().Add(-time.Second)
+	if err := c.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c.refused(c.send("GET", "/api/notes", "", signedIn...), 503)
+	res = c.send("POST", "/login", body, post...)
+	c.is(res, 503)
+	equal(t, "cookie on failed session write", res.header.Get("Set-Cookie"), "")
+
+	c, _ = hostedClient(t, path, loginPassword)
+	c.is(c.send("GET", "/", "", signedIn...), 200)
+	c.is(c.send("GET", "/api/notes", "", signedIn...), 200)
+
+	c, login := hostedClient(t, path, "a different password")
 	c.refused(c.send("GET", "/api/notes", "", signedIn...), 401)
+
+	now := time.Now()
+	if err := c.db.CreateSession(t.Context(), login.tokenHash("expired"), now.Add(-sessionAge), now.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	c.refused(c.send("GET", "/api/notes", "", "Host", loginHost, "Cookie", sessionCookie+"=expired"), 401)
 }
 
 func TestHostedSignInLimitsAttempts(t *testing.T) {
-	c, login := hostedClient(t)
+	c, login := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword)
 	post := []string{"Host", loginHost, "Content-Type", "application/x-www-form-urlencoded"}
 	for i := 0; i < loginLimit; i++ {
 		res := c.send("POST", "/login", "username=owner&password=incorrect", post...)
@@ -83,12 +103,13 @@ func TestHostedSignInLimitsAttempts(t *testing.T) {
 }
 
 func TestHostedSignInRequiresCompleteConfig(t *testing.T) {
+	c := newClient(t, built)
 	for _, host := range []string{"", "https://" + loginHost, "127.0.0.1", loginHost + ":443"} {
-		if _, err := NewLogin(host, "owner", loginPassword); err == nil {
+		if _, err := NewLogin(host, "owner", loginPassword, c.db); err == nil {
 			t.Errorf("host %q unexpectedly accepted", host)
 		}
 	}
-	if _, err := NewLogin(loginHost, "", ""); err == nil {
+	if _, err := NewLogin(loginHost, "", "", c.db); err == nil {
 		t.Fatal("public host accepted without credentials")
 	}
 }

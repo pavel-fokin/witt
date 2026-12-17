@@ -73,12 +73,14 @@ func run(args []string) error {
 
 // withApp runs a command of the CLI that needs the notes.
 func withApp(command func(context.Context, *app.App, []string) error, args []string) error {
-	return withSource(core.SourceCLI, command, args)
+	return withSource(core.SourceCLI, func(ctx context.Context, a *app.App, _ *db.DB, args []string) error {
+		return command(ctx, a, args)
+	}, args)
 }
 
 // withSource runs a command that needs the notes. The revisions it makes have
 // the source.
-func withSource(source string, command func(context.Context, *app.App, []string) error, args []string) error {
+func withSource(source string, command func(context.Context, *app.App, *db.DB, []string) error, args []string) error {
 	home, err := wittHome()
 	if err != nil {
 		return err
@@ -90,7 +92,7 @@ func withSource(source string, command func(context.Context, *app.App, []string)
 	}
 	a, err := app.New(ctx, store, source)
 	if err == nil {
-		err = command(ctx, a, args)
+		err = command(ctx, a, store, args)
 	}
 	return errors.Join(err, store.Close())
 }

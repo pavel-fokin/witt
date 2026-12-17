@@ -12,19 +12,20 @@ import (
 	"time"
 
 	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/db"
 	"github.com/pavel-fokin/witt/internal/server"
 	"github.com/pavel-fokin/witt/web"
 )
 
 // serve shows the notes in a browser until it is interrupted.
-func serve(ctx context.Context, a *app.App, args []string) error {
+func serve(ctx context.Context, a *app.App, store *db.DB, args []string) error {
 	flags := newFlags("serve")
 	addr := flags.String("addr", "127.0.0.1:8080", "address to listen on")
 	if _, err := parseArgs(flags, args, 0, 0); err != nil {
 		return err
 	}
 	publicHost := os.Getenv("WITT_PUBLIC_HOST")
-	login, err := server.NewLogin(publicHost, os.Getenv("WITT_LOGIN_USER"), os.Getenv("WITT_LOGIN_PASSWORD"))
+	login, err := server.NewLogin(publicHost, os.Getenv("WITT_LOGIN_USER"), os.Getenv("WITT_LOGIN_PASSWORD"), store)
 	if err != nil {
 		return err
 	}
