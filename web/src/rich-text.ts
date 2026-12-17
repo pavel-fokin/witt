@@ -29,6 +29,7 @@ import { Selection, TextSelection, type Command } from "@milkdown/kit/prose/stat
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
+import { colorTags } from "./tags";
 
 /** A paragraph that wrote nothing gets an empty list of children, not none. Without one, an empty task cannot be saved. */
 const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
@@ -91,7 +92,10 @@ const editor = await Editor.make()
         if (locked && tr.docChanged) return;
 
         this.updateState(this.state.apply(tr));
-        if (tr.docChanged) onChange?.(readText());
+        if (tr.docChanged) {
+          colorTags(view.dom);
+          onChange?.(readText());
+        }
         watchers.forEach((watcher) => watcher());
       },
     });
@@ -157,11 +161,13 @@ export function openText(parent: HTMLElement, content: string, change: (content:
   editor.action(replaceAll(content, true));
   opened = new Set(blocksOf(parse(content)).map(([start, end]) => content.slice(start, end)));
   parent.append(view.dom);
+  const dropColor = colorTags(view.dom);
   locked = false;
   onChange = change;
 
   return () => {
     onChange = undefined;
+    dropColor();
     view.dom.remove();
   };
 }

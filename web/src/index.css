@@ -16,6 +16,8 @@
   --color-faint: var(--graphite-400);
   /* Draws attention, so it is never decoration: the caret, the focus ring, the way out of an edit, a note changed meanwhile. */
   --color-accent: var(--ink-400);
+  /* A tag in the text of a note. A step closer to the text than the accent, so it is seen as a tag but calls for nothing. */
+  --color-tag: var(--ink-300);
   --color-border: var(--graphite-800);
 }
 
@@ -28,6 +30,7 @@
   --color-muted: var(--graphite-700);
   --color-faint: var(--graphite-600);
   --color-accent: var(--ink-600);
+  --color-tag: var(--ink-700);
   --color-border: var(--graphite-300);
   color-scheme: light;
 }
@@ -46,9 +49,11 @@
   --graphite-900: #161a1e;
   --graphite-950: #0e1114;
 
-  /* Hue 262 at the maximum sRGB chroma for each lightness. In use: 400 (dark) and 600 (light) as the accent. */
+  /* Hue 262 at the maximum sRGB chroma for each lightness. In use: 400 (dark) and 600 (light) as the accent, 300 (dark) and 700 (light) for tags. */
+  --ink-300: #a5c5ff;
   --ink-400: #71a2ff;
   --ink-600: #003caf;
+  --ink-700: #002c87;
 
   color-scheme: dark;
 }
@@ -214,6 +219,10 @@ input,
     > :last-child {
       @apply mb-0;
     }
+  }
+
+  ::highlight(tag) {
+    color: var(--color-tag);
   }
 
   /* What the editor needs, and where its elements are not those of the page. */

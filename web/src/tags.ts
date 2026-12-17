@@ -1,0 +1,29 @@
+/** A tag, by the rules of the server: it has a letter, and comes after a space, a bracket or nothing. */
+const tag = /(?<![^\s([])#(?=[\p{N}-]*\p{L})[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*(?![\p{L}\p{M}\p{N}_-])/gu;
+
+/** The tags on screen. Browsers from before 2026 may not have highlights: there a tag looks like the text around it. */
+const shown = "highlights" in CSS ? new Highlight() : undefined;
+if (shown) CSS.highlights.set("tag", shown);
+
+/**
+ * Colors the tags of the one note on screen, as `::highlight(tag)` says. The elements stay as they are, so the caret
+ * keeps its place, and the text looks the same when it is read and when it is edited. Returns what takes the color away.
+ */
+export function colorTags(root: HTMLElement) {
+  shown?.clear();
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (shown && walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    for (const { 0: text, index } of node.data.matchAll(tag)) {
+      if (node.parentElement!.closest("code, pre")) break;
+
+      const range = new Range();
+      range.setStart(node, index);
+      range.setEnd(node, index + text.length);
+      shown.add(range);
+    }
+  }
+
+  return () => shown?.clear();
+}

@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { colorTags } from "../tags";
 
 const components: Components = {
   a: ({ node: _, href, ...props }) => {
@@ -19,8 +20,11 @@ const components: Components = {
 
 /** Renders GitHub-flavoured markdown; raw HTML in the text stays text. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => colorTags(root.current!), [text]);
+
   return (
-    <div className="note-text">
+    <div ref={root} className="note-text">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {text}
       </ReactMarkdown>
