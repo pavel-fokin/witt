@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } f
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
 import { caretAt, scrollToPlace, selectedIn, type Caret } from "../caret";
+import { CopyToast, type CopyResult } from "../components/copy-toast";
 import { Editor } from "../components/editor";
 import { ellipsis, Icon } from "../components/icon";
 import { Markdown } from "../components/markdown";
@@ -11,6 +12,7 @@ import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
 import { ToolbarButton } from "../components/ui/toolbar-button";
 import { readDraft } from "../drafts";
+import { copyText } from "../hooks/use-copy";
 import type { loadNote } from "../loaders";
 import { markSeen } from "../seen";
 
@@ -56,6 +58,15 @@ function NotePage({ loaded }: { loaded: NoteData }) {
 function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdit: (caret?: Caret) => void }) {
   const article = useRef<HTMLElement>(null);
   const actionsId = useId();
+  const actionsButton = useRef<HTMLButtonElement>(null);
+  const copyAttempt = useRef(0);
+  const [copyResult, setCopyResult] = useState<CopyResult>();
+
+  const copyNote = async () => {
+    const attempt = ++copyAttempt.current;
+    const copied = await copyText(note.content);
+    if (attempt === copyAttempt.current) setCopyResult({ attempt, copied });
+  };
 
   // Before the paint, so the text stays where it was.
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
@@ -111,7 +122,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
               Edit
             </button>
             <SearchButton />
-            <ToolbarButton label="More actions" popoverTarget={actionsId}>
+            <ToolbarButton ref={actionsButton} label="More actions" popoverTarget={actionsId}>
               <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
             </ToolbarButton>
             <div
@@ -121,6 +132,15 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
               aria-label="Note actions"
               className="fixed inset-auto w-36 rounded-md border border-border bg-surface p-1 text-text supports-[position-area:bottom]:mt-1.5 supports-[position-area:bottom]:[position-area:bottom_span-left] not-supports-[position-area:bottom]:top-14 not-supports-[position-area:bottom]:right-2 md:not-supports-[position-area:bottom]:right-6"
             >
+              <button
+                type="button"
+                popoverTarget={actionsId}
+                popoverTargetAction="hide"
+                className={`${buttonClass("ghost")} w-full justify-start`}
+                onClick={copyNote}
+              >
+                Copy text
+              </button>
               <Link to={`/notes/${note.id}/history`} className={`${buttonClass("ghost")} w-full justify-start`}>
                 History
               </Link>
@@ -134,6 +154,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
           <Markdown text={note.content} />
         </article>
       </div>
+      <CopyToast result={copyResult} onClose={() => setCopyResult(undefined)} returnFocus={actionsButton} />
     </>
   );
 }

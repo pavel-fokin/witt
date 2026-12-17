@@ -17,10 +17,10 @@ export function useCopy() {
 
 // The clipboard API needs a secure context, which a phone on the LAN's http:// address lacks;
 // there the older copy command still works, as long as it runs inside the tap.
-async function copyText(text: string) {
-  if (!window.isSecureContext) return copyByCommand(text);
-
+export async function copyText(text: string) {
   try {
+    if (!window.isSecureContext) return copyByCommand(text);
+
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
@@ -37,11 +37,12 @@ function copyByCommand(text: string) {
   const pressed = document.activeElement as HTMLElement | null;
   document.body.append(area);
 
-  area.select();
-  area.setSelectionRange(0, text.length);
-  const copied = document.execCommand("copy");
-
-  area.remove();
-  pressed?.focus({ preventScroll: true });
-  return copied;
+  try {
+    area.select();
+    area.setSelectionRange(0, text.length);
+    return document.execCommand("copy");
+  } finally {
+    area.remove();
+    pressed?.focus({ preventScroll: true });
+  }
 }
