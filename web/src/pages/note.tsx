@@ -112,7 +112,7 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
             </button>
             <SearchButton />
             <ToolbarButton label="More actions" popoverTarget={actionsId}>
-              <Icon d={ellipsis} />
+              <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
             </ToolbarButton>
             <div
               id={actionsId}
