@@ -41,7 +41,12 @@ function Toast({ copied, message, onClose, returnFocus }: Omit<Props, "result"> 
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const paused = hovered || focused;
-  const expire = useEffectEvent(onClose);
+
+  const close = () => {
+    if (popover.current?.contains(document.activeElement)) returnFocus.current?.focus({ preventScroll: true });
+    onClose();
+  };
+  const expire = useEffectEvent(close);
 
   useEffect(() => {
     const element = popover.current;
@@ -58,11 +63,6 @@ function Toast({ copied, message, onClose, returnFocus }: Omit<Props, "result"> 
       remaining.current = Math.max(0, remaining.current - (performance.now() - started));
     };
   }, [copied, paused]);
-
-  const close = () => {
-    if (popover.current?.contains(document.activeElement)) returnFocus.current?.focus({ preventScroll: true });
-    onClose();
-  };
 
   return (
     <div
