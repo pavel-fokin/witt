@@ -68,7 +68,7 @@ function Toast({ copied, message, onClose, returnFocus }: Omit<Props, "result"> 
     <div
       ref={popover}
       popover="manual"
-      className="fixed inset-auto bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-20 m-0 max-w-[calc(100%-2rem)] -translate-x-1/2 overflow-visible rounded-md border border-border bg-surface py-1 pr-1 pl-3 text-sm text-text md:right-4 md:left-auto md:translate-x-0"
+      className="copy-toast z-20 overflow-visible rounded-md border border-border bg-surface py-1 pr-1 pl-3 text-sm text-text"
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") setHovered(true);
       }}

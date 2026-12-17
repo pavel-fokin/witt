@@ -91,6 +91,22 @@ dialog::backdrop {
   background-color: color-mix(in srgb, var(--graphite-950) 60%, transparent);
 }
 
+.copy-toast {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  margin: 0 auto;
+}
+
+@media (width >= 48rem) {
+  .copy-toast {
+    left: auto;
+    margin: 0;
+  }
+}
+
 /* Below md the search slides up from the bottom. Plain values, not Tailwind's translate utilities: WebKit on iOS ignores their variables inside @starting-style, so the panel would not slide. */
 @media (prefers-reduced-motion: no-preference) and (width < 48rem) {
   .search-panel {
