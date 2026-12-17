@@ -18,27 +18,39 @@ import (
 // frontend. A path that is not a file gets index.html, so that routes of the
 // page work.
 //
-// There is no password, so the handler refuses what a web page of another site
-// could send: requests for a foreign host, and writes from a foreign origin.
-func New(a *app.App, frontend fs.FS) http.Handler {
+// By default the handler only allows local names and IP addresses. With login
+// configured, it serves the configured public host and requires a session.
+func New(a *app.App, frontend fs.FS, login *Login) http.Handler {
 	r := chi.NewRouter()
-	r.Mount("/api", api(a))
-	r.Get("/*", page(frontend))
+	var notes chi.Router = r
+	var publicHost string
+	if login != nil {
+		publicHost = login.host
+		r.Use(hostedHeaders)
+		r.Get("/login", login.show)
+		r.Post("/login", login.signIn)
+		notes = r.With(login.protect)
+	}
+	notes.Mount("/api", api(a))
+	notes.Get("/*", page(frontend))
 
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		forbidden(w, "Requests from other sites are not allowed.")
 	}))
-	return checkHost(protection.Handler(r))
+	return checkHost(protection.Handler(r), publicHost)
 }
 
-// checkHost refuses a request unless its Host is localhost or an IP address.
-// Otherwise a page of another site could be made to reach this server through a
-// name that it controls, and that points at 127.0.0.1 (DNS rebinding), and so
-// read and change the notes.
-func checkHost(next http.Handler) http.Handler {
+// checkHost protects local serving against DNS rebinding and restricts hosted
+// serving to its configured HTTPS name.
+func checkHost(next http.Handler, publicHost string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !allowedHost(r.Host) {
+		if publicHost != "" {
+			if !strings.EqualFold(r.Host, publicHost) && !strings.EqualFold(r.Host, publicHost+":443") {
+				forbidden(w, "This host is not allowed.")
+				return
+			}
+		} else if !allowedHost(r.Host) {
 			forbidden(w, "This host is not allowed. Use localhost or an IP address.")
 			return
 		}

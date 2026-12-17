@@ -23,6 +23,11 @@ func serve(ctx context.Context, a *app.App, args []string) error {
 	if _, err := parseArgs(flags, args, 0, 0); err != nil {
 		return err
 	}
+	publicHost := os.Getenv("WITT_PUBLIC_HOST")
+	login, err := server.NewLogin(publicHost, os.Getenv("WITT_LOGIN_USER"), os.Getenv("WITT_LOGIN_PASSWORD"))
+	if err != nil {
+		return err
+	}
 	// Before the address is printed, so that whoever reads it can stop the server.
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -31,12 +36,15 @@ func serve(ctx context.Context, a *app.App, args []string) error {
 		return err
 	}
 	url, local := where(listener.Addr().(*net.TCPAddr))
+	if login != nil {
+		url = "https://" + publicHost
+	}
 	fmt.Println("witt is at", url)
-	if !local {
+	if !local && login == nil {
 		fmt.Fprintln(os.Stderr, "witt: warning: anyone on the network can read and change the notes, there is no password")
 	}
 
-	srv := &http.Server{Handler: server.New(a, web.Dist), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: server.New(a, web.Dist, login), ReadHeaderTimeout: 10 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()
 
