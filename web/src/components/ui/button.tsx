@@ -1,4 +1,5 @@
 type Variant = "primary" | "accent" | "secondary" | "ghost";
+type Size = "default" | "icon";
 
 const base =
   "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-sm whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50";
@@ -11,11 +12,17 @@ const variants: Record<Variant, string> = {
   ghost: "text-muted hover:bg-border/50 hover:text-text aria-pressed:bg-selected aria-pressed:text-text",
 };
 
-/** The class of a button, for a link that looks like one. Height follows the pointer: 44px on touch, 32px with a mouse. */
-export const buttonClass = (variant: Variant) => `${base} h-11 px-3 pointer-fine:h-8 ${variants[variant]}`;
+const sizes: Record<Size, string> = {
+  default: "",
+  icon: "max-md:pointer-coarse:min-w-11 max-md:pointer-coarse:[&>svg]:size-5",
+};
 
-export const mobileIconButtonClass = `${buttonClass("ghost")} max-md:pointer-coarse:min-w-11 max-md:pointer-coarse:[&>svg]:size-5`;
+/** Shared by buttons and links. Icon controls have a 44px minimum width in the mobile touch layout. */
+export const buttonClass = (variant: Variant, size: Size = "default") =>
+  `${base} h-11 px-3 pointer-fine:h-8 ${variants[variant]} ${sizes[size]}`;
 
-export function Button({ variant, ...props }: Omit<React.ComponentProps<"button">, "className"> & { variant: Variant }) {
-  return <button type="button" className={buttonClass(variant)} {...props} />;
+type ButtonProps = Omit<React.ComponentProps<"button">, "className"> & { variant: Variant; size?: Size };
+
+export function Button({ variant, size, ...props }: ButtonProps) {
+  return <button type="button" className={buttonClass(variant, size)} {...props} />;
 }

@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useDesktop } from "../hooks/use-desktop";
 import { chevron, Icon } from "./icon";
-import { buttonClass, mobileIconButtonClass } from "./ui/button";
+import { buttonClass } from "./ui/button";
 
 type Props = {
   /** Only names the tab. */
@@ -16,12 +16,14 @@ type Props = {
 /** The bar at the top of every page, with what can be done to the page. */
 export function PageHeader({ title, back = <Back to="/" label="Notes" />, actions, tools }: Props) {
   const desktop = useDesktop();
+  // Seven 44px controls leave 12px for padding and gaps at 320px.
+  const narrowToolSpacing = tools ? "max-[21rem]:pointer-coarse:gap-0.5 max-[21rem]:pointer-coarse:px-1" : "";
 
   return (
-    <header className="sticky top-(--seen-top) z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6">
+    <header className={`sticky top-(--seen-top) z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6 ${narrowToolSpacing}`}>
       <title>{`${title} · witt`}</title>
       {!desktop && back}
-      {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1">{tools}</div>}
+      {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1 max-[21rem]:pointer-coarse:gap-0.5">{tools}</div>}
       {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
     </header>
   );
@@ -30,7 +32,7 @@ export function PageHeader({ title, back = <Back to="/" label="Notes" />, action
 /** `short` leaves only the arrow to see. */
 export function Back({ to, label, short }: { to: string; label: string; short?: boolean }) {
   return (
-    <Link to={to} className={short ? mobileIconButtonClass : buttonClass("ghost")}>
+    <Link to={to} className={buttonClass("ghost", short ? "icon" : "default")}>
       <Icon d={chevron} className="size-4 rotate-180" />
       <span className={short ? "sr-only" : undefined}>{label}</span>
     </Link>

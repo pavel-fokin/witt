@@ -25,7 +25,7 @@ export function FormatBar() {
       className="flex max-md:flex-1 max-md:*:flex-1 md:-ml-3"
     >
       {buttons.map(({ name, label, face, press }) => (
-        <Button key={name} variant="ghost" aria-pressed={here.includes(name)} aria-label={label} title={label} onClick={press}>
+        <Button key={name} variant="ghost" size="icon" aria-pressed={here.includes(name)} aria-label={label} title={label} onClick={press}>
           {face}
         </Button>
       ))}

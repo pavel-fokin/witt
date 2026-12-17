@@ -5,7 +5,7 @@ import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { formatDay } from "../time";
 import { cross, Icon, search } from "./icon";
-import { Button, mobileIconButtonClass } from "./ui/button";
+import { Button } from "./ui/button";
 
 const OpenSearch = createContext(() => {});
 
@@ -46,11 +46,11 @@ export function SearchButton() {
   const open = useContext(OpenSearch);
 
   return (
-    <button type="button" aria-label="Search" onClick={open} className={mobileIconButtonClass}>
+    <Button variant="ghost" size="icon" aria-label="Search" onClick={open}>
       <Icon d={search} />
       <span className="hidden md:inline">Search</span>
       <kbd className="hidden font-sans text-xs text-faint md:inline">{isMac ? "⌘K" : "Ctrl K"}</kbd>
-    </button>
+    </Button>
   );
 }
 
