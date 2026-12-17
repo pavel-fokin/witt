@@ -36,12 +36,11 @@ export const formatFullDateTime = (iso: string) => `${monthDayYear.format(new Da
 /** The time of a note changed today, the weekday within a week, the date of an older one. */
 export function formatDay(iso: string): string {
   const date = new Date(iso);
-  const now = new Date();
-  const days = daysSince(date, now);
-  if (days <= 0) return clock.format(date);
+  const days = daysSince(date, new Date());
+  if (days <= 0) return formatTime(iso);
   if (days < 7) return weekday.format(date);
 
-  return (date.getFullYear() === now.getFullYear() ? monthDay : monthDayYear).format(date);
+  return nameDay(iso);
 }
 
 type Group<T> = { label: string; items: T[] };

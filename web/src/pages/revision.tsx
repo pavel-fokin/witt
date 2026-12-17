@@ -19,7 +19,7 @@ export type HistoryContext = {
 export function Revision() {
   const { revision, previous } = useLoaderData<Awaited<ReturnType<typeof loadRevision>>>();
 
-  // The key drops the error of another version.
+  // The key starts every version anew: without the error of another one, and with a scroll to its own change.
   return <Version key={revision.number} version={revision} previous={previous?.content} />;
 }
 

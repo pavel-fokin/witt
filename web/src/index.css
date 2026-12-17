@@ -246,9 +246,14 @@ input,
       @apply mb-0;
     }
 
-    /* What changed in a version. The ring takes no place, so the text stays where the note has it. */
-    > [data-change] {
+    /* What changed in a version. */
+    :is(ins, del)[data-change] {
       @apply block no-underline;
+    }
+
+    /* Its number is of the version before. */
+    ol > [data-change="removed"] {
+      @apply list-none;
     }
 
     /* With some of the text before it in sight. */
@@ -256,6 +261,7 @@ input,
       @apply scroll-mt-20;
     }
 
+    /* The ring takes no place, so the text stays where the note has it. */
     [data-change="added"] {
       @apply rounded-xs bg-selected ring-4 ring-selected forced-colors:outline;
     }

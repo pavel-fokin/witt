@@ -6,7 +6,7 @@ import { buttonClass } from "./ui/button";
 type Props = {
   /** Only names the tab. */
   title: string;
-  /** On the left: the way back, or what the home page shows in its place. Unless told otherwise, the way to the notes below md, where there is no column of them. */
+  /** On the left: the way back, or what the home page shows in its place. */
   back?: React.ReactNode;
   actions?: React.ReactNode;
   /** What can be done to the text. Over the text from md up, and as wide as the header lets it below. */
@@ -14,15 +14,14 @@ type Props = {
 };
 
 /** The bar at the top of every page, with what can be done to the page. */
-export function PageHeader({ title, back, actions, tools }: Props) {
-  const desktop = useDesktop();
+export function PageHeader({ title, back = <BackToNotes />, actions, tools }: Props) {
   // Seven 44px controls leave 12px for padding and gaps at 320px.
   const narrowToolSpacing = tools ? "max-[21rem]:pointer-coarse:gap-0.5 max-[21rem]:pointer-coarse:px-1" : "";
 
   return (
     <header className={`sticky top-(--seen-top) z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6 ${narrowToolSpacing}`}>
       <title>{`${title} · witt`}</title>
-      {back ?? (!desktop && <Back to="/" label="Notes" />)}
+      {back}
       {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1 max-[21rem]:pointer-coarse:gap-0.5">{tools}</div>}
       {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
     </header>
@@ -37,6 +36,11 @@ export function Back({ to, label, short }: { to: string; label: string; short?: 
       <span className={short ? "sr-only" : undefined}>{label}</span>
     </Link>
   );
+}
+
+/** The way to the notes below md, where there is no column of them. */
+export function BackToNotes({ short }: { short?: boolean }) {
+  return useDesktop() ? null : <Back to="/" label="Notes" short={short} />;
 }
 
 /** The column of a page's content: 640px of text from md up, centred in what the sidebar leaves. */

@@ -3,8 +3,9 @@ type Node = {
   type: string;
   children?: Node[];
   ordered?: boolean | null;
+  start?: number | null;
   position?: { start: { offset?: number }; end: { offset?: number } };
-  data?: { hName?: string; hProperties?: Record<string, string> };
+  data?: { hName?: string; hProperties?: Record<string, string | number> };
 };
 
 type Change = "added" | "removed";
@@ -29,32 +30,43 @@ function compare(old: Side, now: Side) {
   let i = 0;
   let j = 0;
 
-  for (const [keptBefore, keptAfter] of [...common(sources(old), sources(now)), [before.length, after.length]]) {
-    const gone = before.slice(i, keptBefore);
-    const come = after.slice(j, keptAfter);
+  // Marks everything up to a pair of places, and goes past it.
+  const replace = (toBefore: number, toAfter: number) => {
+    // A definition is not seen where it stands, and the old one would win over the new.
+    result.push(...before.slice(i, toBefore).filter((node) => !isDefinition(node)).map((node) => mark(node, "removed")));
+    result.push(...after.slice(j, toAfter).map((node) => mark(node, "added")));
+    i = toBefore + 1;
+    j = toAfter + 1;
+  };
 
-    if (gone.length === 1 && come.length === 1 && isSameList(gone[0], come[0])) {
-      compare({ ...old, node: gone[0] }, { ...now, node: come[0] });
-      result.push(come[0]);
-    } else {
-      // The address of a link by reference is not seen, and the old one would win over the new.
-      result.push(...gone.filter(({ type }) => type !== "definition" && type !== "footnoteDefinition").map((node) => mark(node, "removed")));
-      result.push(...come.map((node) => mark(node, "added")));
+  // The items put back as removed would shift the numbers after them.
+  if (now.node.ordered) after.forEach((item, index) => (item.data = { hProperties: { value: (now.node.start ?? 1) + index } }));
+
+  for (const [keptBefore, keptAfter] of [...common(sources(before, old.text), sources(after, now.text)), [before.length, after.length]]) {
+    // Between two blocks that stayed, a list in both is the same list with other items.
+    for (let next = j; next < keptAfter; next++) {
+      const same = before.findIndex((node, index) => index >= i && index < keptBefore && isSameList(node, after[next]));
+      if (same === -1) continue;
+
+      replace(same, next);
+      compare({ ...old, node: before[same] }, { ...now, node: after[next] });
+      result.push(after[next]);
     }
 
+    replace(keptBefore, keptAfter);
     if (keptAfter < after.length) result.push(after[keptAfter]);
-    i = keptBefore + 1;
-    j = keptAfter + 1;
   }
 
   now.node.children = result;
 }
 
+const isDefinition = ({ type }: Node) => type === "definition" || type === "footnoteDefinition";
+
 const isSameList = (a: Node, b: Node) => a.type === "list" && b.type === "list" && a.ordered === b.ordered;
 
 /** The text of every child. A new number does not make another item. */
-const sources = ({ node, text }: Side) =>
-  (node.children ?? []).map(({ type, position }) => {
+const sources = (children: Node[], text: string) =>
+  children.map(({ type, position }) => {
     const source = text.slice(position?.start.offset, position?.end.offset).trim();
     return type === "listItem" ? source.replace(/^\d+[.)]/, "") : source;
   });
@@ -79,10 +91,13 @@ function common(a: string[], b: string[]): [number, number][] {
   return pairs;
 }
 
-/** A list takes only items, so an item is marked itself. Any other block goes into an element that says what happened to it. */
+/**
+ * A list takes only items, so an item is marked itself. The text of a footnote is seen at the end of the note, so it is
+ * marked there. Any other block goes into an element that says what happened to it.
+ */
 function mark(node: Node, change: Change): Node {
-  const hProperties = { dataChange: change };
-  if (node.type === "listItem") return { ...node, data: { ...node.data, hProperties } };
+  if (node.type === "listItem") return { ...node, data: { hProperties: { ...node.data?.hProperties, dataChange: change } } };
+  if (isDefinition(node)) return { ...node, children: node.children?.map((child) => mark(child, change)) };
 
-  return { type: "change", children: [node], data: { hName: change === "added" ? "ins" : "del", hProperties } };
+  return { type: "change", children: [node], data: { hName: change === "added" ? "ins" : "del", hProperties: { dataChange: change } } };
 }

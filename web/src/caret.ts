@@ -30,18 +30,21 @@ export function firstSeen(root: HTMLElement | null): Caret | undefined {
   let { char } = place;
   for (const removed of root.querySelectorAll("[data-change=removed]")) {
     const over = place.char - charsBefore(root, removed, 0);
-    if (over > 0) char -= Math.min(over, charsBefore(removed, removed, removed.childNodes.length));
+    if (over > 0) char -= Math.min(over, countChars(removed.textContent));
   }
 
   return { ...place, char };
 }
 
-/** How many characters, without the spaces, `root` has before a point. */
+/** Without the spaces. */
+const countChars = (text: string) => text.replace(/\s/g, "").length;
+
+/** How many characters `root` has before a point. */
 function charsBefore(root: Node, node: Node, offset: number): number {
   const range = document.createRange();
   range.setStart(root, 0);
   range.setEnd(node, offset);
-  return range.toString().replace(/\s/g, "").length;
+  return countChars(range.toString());
 }
 
 /** The place at a point of the document. */

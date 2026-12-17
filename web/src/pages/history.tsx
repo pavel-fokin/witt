@@ -43,7 +43,7 @@ export function History() {
         <div className="px-3">
           <PageTitle>History</PageTitle>
         </div>
-        <Versions opened={opened} />
+        <Versions opened={Number(opened)} />
       </div>
     </>
   );
@@ -51,17 +51,15 @@ export function History() {
 
 function Panel({ article }: { article: React.RefObject<HTMLElement | null> }) {
   const { note } = useHistory();
-  const { revision } = useParams();
+  // Without a number in the address, the note as it is now.
+  const shown = Number(useParams().revision ?? note.revision);
   const handOver = useHandOver();
   // Opened from the note, not with the page itself.
   const opened = useNavigationType() !== "POP";
   const panel = useRef<HTMLDivElement>(null);
 
   // An old version has another text, so a place in it says nothing about the note.
-  const close = () => {
-    const current = !revision || Number(revision) === note.revision;
-    handOver(`/notes/${note.id}`, { fromHistory: true, place: current ? firstSeen(article.current) : undefined });
-  };
+  const close = () => handOver(`/notes/${note.id}`, { fromHistory: true, place: shown === note.revision ? firstSeen(article.current) : undefined });
 
   // The menu that opened the panel is gone, and the focus with it.
   const takeFocus = useEffectEvent(() => opened && panel.current!.querySelector<HTMLElement>("[aria-current=page]")?.focus());
@@ -90,19 +88,16 @@ function Panel({ article }: { article: React.RefObject<HTMLElement | null> }) {
           </ToolbarButton>
         </div>
         <div className="scroll-list min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-3">
-          <Versions />
+          <Versions shown={shown} />
         </div>
       </div>
     </aside>
   );
 }
 
-/** Every version by the day it was made. What says most about it is the reason. `opened` is the version seen last. */
-function Versions({ opened }: { opened?: string }) {
-  const { note, revisions } = useHistory();
-  const wide = useWide();
-  const { revision } = useParams();
-  const shown = revision ? Number(revision) : wide ? note.revision : undefined;
+/** Every version by the day it was made. What says most about it is the reason. `shown` is the version beside the list, `opened` the one seen last. */
+function Versions({ shown, opened = shown }: { shown?: number; opened?: number }) {
+  const { revisions } = useHistory();
 
   return (
     <nav aria-label="Versions">
@@ -113,7 +108,7 @@ function Versions({ opened }: { opened?: string }) {
             {sittings(items).map((versions) => (
               // The first version of a sitting stays the same while the sitting goes on.
               <li key={versions.at(-1)!.number}>
-                <Sitting versions={versions} shown={shown} opened={shown ?? Number(opened)} />
+                <Sitting versions={versions} shown={shown} opened={opened} />
               </li>
             ))}
           </ol>
@@ -127,7 +122,7 @@ const row =
   "flex w-full items-baseline gap-3 rounded-md px-3 py-2.5 text-left text-base hover:bg-selected/60 pointer-fine:py-1.5 pointer-fine:text-sm aria-[current=page]:bg-selected aria-[current=page]:forced-colors:border aria-[current=page]:forced-colors:border-current";
 
 /** One version is a link to it. Several are folded into a row that shows and hides them. */
-function Sitting({ versions, shown, opened }: { versions: RevisionSummary[]; shown?: number; opened: number }) {
+function Sitting({ versions, shown, opened }: { versions: RevisionSummary[]; shown?: number; opened?: number }) {
   const has = (wanted?: number) => versions.some(({ number }) => number === wanted);
   const [unfolded, setUnfolded] = useState(() => has(opened));
   const [last] = versions;
@@ -171,7 +166,7 @@ function VersionLink({ version, shown, children }: { version: RevisionSummary; s
   return (
     <Link
       to={`/notes/${note.id}/revisions/${version.number}`}
-      // Beside the text, the next version opens where this one was read.
+      // Beside the text, the next version opens where this one was read, unless its change is elsewhere.
       preventScrollReset={wide}
       aria-current={version.number === shown ? "page" : undefined}
       className={row}
