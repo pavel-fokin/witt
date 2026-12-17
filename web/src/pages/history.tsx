@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link, Outlet, useNavigationType, useOutletContext, useParams } from "react-router";
 import type { RevisionSummary } from "../api";
 import { firstSeen } from "../caret";
-import { cross, Icon } from "../components/icon";
+import { chevron, cross, Icon } from "../components/icon";
 import { Back, column, PageHeader, PageTitle } from "../components/page-header";
 import { ToolbarButton } from "../components/ui/toolbar-button";
 import { useWide } from "../hooks/use-desktop";
@@ -102,9 +102,7 @@ function Versions({ opened }: { opened?: string }) {
   const { note, revisions } = useHistory();
   const wide = useWide();
   const { revision } = useParams();
-  const shown = revision ? Number(revision) : wide && note.revision;
-  // Back from a version to the list below lg, its sitting is still unfolded.
-  const unfolded = shown || Number(opened);
+  const shown = revision ? Number(revision) : wide ? note.revision : undefined;
 
   return (
     <nav aria-label="Versions">
@@ -112,22 +110,10 @@ function Versions({ opened }: { opened?: string }) {
         <section key={label} className="mb-5">
           <h2 className="px-3 pb-1 text-sm font-medium text-faint pointer-fine:text-xs">{label}</h2>
           <ol className="grid grid-cols-1 gap-0.5">
-            {sittings(items).map(([last, ...earlier]) => (
+            {sittings(items).map((versions) => (
               // The first version of a sitting stays the same while the sitting goes on.
-              <li key={(earlier.at(-1) ?? last).number}>
-                <VersionLink of={last} shown={shown}>
-                  <Reason of={last} times={earlier.length + 1} />
-                </VersionLink>
-                {earlier.length > 0 && [last, ...earlier].some(({ number }) => number === unfolded) && (
-                  // Under the reason.
-                  <ol aria-label="Earlier in this edit" className="mt-0.5 ml-13 grid grid-cols-1 gap-0.5 pointer-fine:ml-12">
-                    {earlier.map((item) => (
-                      <li key={item.number}>
-                        <VersionLink of={item} shown={shown} />
-                      </li>
-                    ))}
-                  </ol>
-                )}
+              <li key={versions.at(-1)!.number}>
+                <Sitting versions={versions} shown={shown} opened={shown ?? Number(opened)} />
               </li>
             ))}
           </ol>
@@ -137,34 +123,97 @@ function Versions({ opened }: { opened?: string }) {
   );
 }
 
-type VersionLinkProps = { of: RevisionSummary; shown: number | false; children?: React.ReactNode };
+const row =
+  "flex w-full items-baseline gap-3 rounded-md px-3 py-2.5 text-left text-base hover:bg-selected/60 pointer-fine:py-1.5 pointer-fine:text-sm aria-[current=page]:bg-selected aria-[current=page]:forced-colors:border aria-[current=page]:forced-colors:border-current";
 
-function VersionLink({ of: { number, createdAt }, shown, children }: VersionLinkProps) {
+/** One version is a link to it. Several are folded into a row that shows and hides them. */
+function Sitting({ versions, shown, opened }: { versions: RevisionSummary[]; shown?: number; opened: number }) {
+  const has = (wanted?: number) => versions.some(({ number }) => number === wanted);
+  const [unfolded, setUnfolded] = useState(() => has(opened));
+  const [last] = versions;
+
+  if (versions.length === 1) {
+    return (
+      <VersionLink version={last} shown={shown}>
+        <Summary of={last} />
+      </VersionLink>
+    );
+  }
+
+  return (
+    <>
+      {/* Folded, it stands for the version shown. */}
+      <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)} className={`${row} cursor-pointer ${!unfolded && has(shown) ? "bg-selected" : ""}`}>
+        <Time of={last} />
+        <span className="min-w-0 flex-1 text-faint">{`Written in the browser, ${versions.length}\u00a0versions`}</span>
+        <Icon d={chevron} className={`size-3.5 self-center text-faint ${unfolded ? "-rotate-90" : "rotate-90"}`} />
+      </button>
+      {unfolded && (
+        // Under the text of the row.
+        <ol className="mt-0.5 ml-13 grid grid-cols-1 gap-0.5 pointer-fine:ml-12">
+          {versions.map((version) => (
+            <li key={version.number}>
+              <VersionLink version={version} shown={shown}>
+                <Size of={version} />
+              </VersionLink>
+            </li>
+          ))}
+        </ol>
+      )}
+    </>
+  );
+}
+
+function VersionLink({ version, shown, children }: { version: RevisionSummary; shown?: number; children: React.ReactNode }) {
   const { note } = useHistory();
+  const wide = useWide();
 
   return (
     <Link
-      to={`/notes/${note.id}/revisions/${number}`}
+      to={`/notes/${note.id}/revisions/${version.number}`}
       // Beside the text, the next version opens where this one was read.
-      preventScrollReset={useWide()}
-      aria-current={number === shown ? "page" : undefined}
-      className="flex items-baseline gap-3 rounded-md px-3 py-2.5 text-base hover:bg-selected/60 pointer-fine:py-1.5 pointer-fine:text-sm aria-[current=page]:bg-selected aria-[current=page]:forced-colors:border aria-[current=page]:forced-colors:border-current"
+      preventScrollReset={wide}
+      aria-current={version.number === shown ? "page" : undefined}
+      className={row}
     >
-      <time dateTime={createdAt} className="w-10 flex-none text-sm text-faint tabular-nums pointer-fine:w-9 pointer-fine:text-xs">
-        {formatTime(createdAt)}
-      </time>
+      <Time of={version} />
       {children}
     </Link>
   );
 }
 
-function Reason({ of: { reason, source }, times }: { of: RevisionSummary; times: number }) {
-  if (reason) return <span className="min-w-0 wrap-anywhere">{reason}</span>;
+const Time = ({ of: { createdAt } }: { of: RevisionSummary }) => (
+  <time dateTime={createdAt} className="w-10 flex-none text-sm text-faint tabular-nums pointer-fine:w-9 pointer-fine:text-xs">
+    {formatTime(createdAt)}
+  </time>
+);
+
+/** The reason or, without one, what is known. */
+function Summary({ of: version }: { of: RevisionSummary }) {
+  if (version.reason) return <span className="min-w-0 wrap-anywhere">{version.reason}</span>;
+  if (version.number === 1) return <Size of={version} />;
+  if (!isPlainEdit(version)) return <span className="text-faint">No reason given</span>;
 
   return (
     <span className="text-faint">
-      {source === "web" ? "Edited in the browser" : "No reason given"}
-      {times > 1 && `, ${times}\u00a0times`}
+      Edited in the browser, <Size of={version} />
+    </span>
+  );
+}
+
+/** How much longer or shorter the text became. */
+function Size({ of: { number, length } }: { of: RevisionSummary }) {
+  const { revisions } = useHistory();
+  const previous = revisions.find((revision) => revision.number === number - 1);
+  if (!previous) return <span className="text-faint">Created</span>;
+
+  const change = length - previous.length;
+  const size = Math.abs(change);
+
+  return (
+    <span className="whitespace-nowrap text-faint">
+      {change > 0 ? "+" : change < 0 ? "\u2212" : "\u00b1"}
+      {size.toLocaleString("en")} {size === 1 ? "character" : "characters"}
     </span>
   );
 }

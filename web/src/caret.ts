@@ -23,15 +23,30 @@ export function firstSeen(root: HTMLElement | null): Caret | undefined {
   if (!root) return;
 
   const { left, top } = root.getBoundingClientRect();
-  return caretAt(root, left + 1, Math.max(top + 14, 80));
+  const place = caretAt(root, left + 1, Math.max(top + 14, 80));
+  if (!place) return;
+
+  // What a version shows as removed is not in its text.
+  let { char } = place;
+  for (const removed of root.querySelectorAll("[data-change=removed]")) {
+    const over = place.char - charsBefore(root, removed, 0);
+    if (over > 0) char -= Math.min(over, charsBefore(removed, removed, removed.childNodes.length));
+  }
+
+  return { ...place, char };
+}
+
+/** How many characters, without the spaces, `root` has before a point. */
+function charsBefore(root: Node, node: Node, offset: number): number {
+  const range = document.createRange();
+  range.setStart(root, 0);
+  range.setEnd(node, offset);
+  return range.toString().replace(/\s/g, "").length;
 }
 
 /** The place at a point of the document. */
 export function caretOf(root: HTMLElement, node: Node, offset: number): Caret {
-  const range = document.createRange();
-  range.setStart(root, 0);
-  range.setEnd(node, offset);
-  const chars = range.toString().replace(/\s/g, "").length;
+  const chars = charsBefore(root, node, offset);
 
   // A place between two blocks is at both of them. The character it touches tells which one.
   const before = chars === 0 || (node instanceof Text && /\S/.test(node.data.charAt(offset)));

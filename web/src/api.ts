@@ -15,6 +15,8 @@ export type RevisionSummary = {
   /** "" for revisions made before the field existed. */
   source: "web" | "cli" | "";
   createdAt: string;
+  /** Of the content, in characters. */
+  length: number;
 };
 
 export type Revision = RevisionSummary & { slug: string; title: string; tags: string[]; content: string };

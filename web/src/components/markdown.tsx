@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { remarkChanges } from "../changes";
 import { colorTags } from "../tags";
 
 const components: Components = {
@@ -18,14 +19,14 @@ const components: Components = {
   ),
 };
 
-/** Renders GitHub-flavoured markdown; raw HTML in the text stays text. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+/** Renders GitHub-flavoured markdown; raw HTML in the text stays text. With `previous`, shows what changed since that text. */
+export const Markdown = memo(function Markdown({ text, previous }: { text: string; previous?: string }) {
   const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => colorTags(root.current!), [text]);
+  useLayoutEffect(() => colorTags(root.current!), [text, previous]);
 
   return (
     <div ref={root} className="note-text">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={previous === undefined ? [remarkGfm] : [remarkGfm, [remarkChanges, previous]]} components={components}>
         {text}
       </ReactMarkdown>
     </div>

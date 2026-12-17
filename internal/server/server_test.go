@@ -276,13 +276,14 @@ func TestStaleUpdateIsAConflict(t *testing.T) {
 func TestHistoryAndRevisions(t *testing.T) {
 	c := newClient(t, built)
 	id := c.create("# One\n\n#a")
-	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"# Two\n\n#b","reason":"second","revision":1}`), 200)
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"# Два 🙂\n\n#b","reason":"second","revision":1}`), 200)
 
 	history := c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)
 	equal(t, "count", len(history), 2)
 	equal(t, "newest", history[0]["number"], any(2.0))
 	equal(t, "reason", history[0]["reason"], any("second"))
 	equal(t, "oldest", history[1]["number"], any(1.0))
+	equal(t, "length", history[0]["length"], any(11.0))
 	if _, has := history[0]["content"]; has {
 		t.Error("a revision summary has content")
 	}

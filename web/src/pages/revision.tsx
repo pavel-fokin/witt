@@ -17,16 +17,20 @@ export type HistoryContext = {
 };
 
 export function Revision() {
-  const revision = useLoaderData<Awaited<ReturnType<typeof loadRevision>>>();
+  const { revision, previous } = useLoaderData<Awaited<ReturnType<typeof loadRevision>>>();
 
   // The key drops the error of another version.
-  return <Version key={revision.number} version={revision} />;
+  return <Version key={revision.number} version={revision} previous={previous?.content} />;
 }
 
-type Props = { version: { number: number; title: string; content: string; createdAt: string } };
+type Props = {
+  version: { number: number; title: string; content: string; createdAt: string };
+  /** The content of the version before, to show what changed. */
+  previous?: string;
+};
 
 /** A note as it was. It cannot be changed here, only made current again. */
-export function Version({ version }: Props) {
+export function Version({ version, previous }: Props) {
   const { note } = useHistory();
   const wide = useWide();
   const { article } = useOutletContext<HistoryContext>();
@@ -85,7 +89,7 @@ export function Version({ version }: Props) {
           </p>
         )}
         <article ref={article}>
-          <Markdown text={version.content} />
+          <Markdown text={version.content} previous={previous} />
         </article>
       </div>
     </>

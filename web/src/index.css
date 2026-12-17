@@ -237,12 +237,26 @@ input,
       @apply border-b border-border py-2 pr-4 align-top;
     }
 
-    > :first-child {
+    > :first-child,
+    > [data-change]:first-child > :first-child {
       @apply mt-0;
     }
 
     > :last-child {
       @apply mb-0;
+    }
+
+    /* What changed in a version. The ring takes no place, so the text stays where the note has it. */
+    > [data-change] {
+      @apply block no-underline;
+    }
+
+    [data-change="added"] {
+      @apply rounded-xs bg-selected ring-4 ring-selected forced-colors:outline;
+    }
+
+    [data-change="removed"] {
+      @apply text-faint line-through;
     }
   }
 

@@ -52,6 +52,12 @@ export const loadHistory = ({ request, params }: LoaderFunctionArgs) =>
 export const useHistory = () => useRouteLoaderData<Awaited<ReturnType<typeof loadHistory>>>(historyId)!;
 
 export const loadRevision = ({ request, params }: LoaderFunctionArgs) =>
-  loadPage("revision", request, () => getRevision(params.id!, params.revision!, request.signal));
+  loadPage("revision", request, async () => {
+    const get = (number: string) => getRevision(params.id!, number, request.signal);
+    const number = Number(params.revision);
+    const [revision, previous] = await Promise.all([get(params.revision!), number > 1 ? get(String(number - 1)) : undefined]);
+
+    return { revision, previous };
+  });
 
 export const isNotFound = (error: unknown) => error instanceof HttpError && error.status === 404;

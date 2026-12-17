@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pavel-fokin/witt/internal/core"
 )
@@ -30,6 +31,7 @@ type revisionSummaryJSON struct {
 	Reason    string `json:"reason"`
 	Source    string `json:"source"`
 	CreatedAt string `json:"createdAt"`
+	Length    int    `json:"length"` // of the content, in characters
 }
 
 type revisionJSON struct {
@@ -66,7 +68,7 @@ func toNote(n core.Note) noteJSON {
 }
 
 func toRevisionSummary(r core.Revision) revisionSummaryJSON {
-	return revisionSummaryJSON{r.Number, r.Reason, r.Source, timestamp(r.CreatedAt)}
+	return revisionSummaryJSON{r.Number, r.Reason, r.Source, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
 }
 
 // toRevision takes a revision and the note as it was in it.
