@@ -103,13 +103,12 @@ func TestHostedSignInLimitsAttempts(t *testing.T) {
 }
 
 func TestHostedSignInRequiresCompleteConfig(t *testing.T) {
-	c := newClient(t, built)
 	for _, host := range []string{"", "https://" + loginHost, "127.0.0.1", loginHost + ":443"} {
-		if _, err := NewLogin(host, "owner", loginPassword, c.db); err == nil {
+		if _, err := NewLogin(host, "owner", loginPassword, nil); err == nil {
 			t.Errorf("host %q unexpectedly accepted", host)
 		}
 	}
-	if _, err := NewLogin(loginHost, "", "", c.db); err == nil {
+	if _, err := NewLogin(loginHost, "", "", nil); err == nil {
 		t.Fatal("public host accepted without credentials")
 	}
 }

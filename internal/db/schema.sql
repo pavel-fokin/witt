@@ -29,3 +29,9 @@ CREATE TABLE revisions (
     created_at  TEXT    NOT NULL,
     PRIMARY KEY (note_id, revision)
 ) STRICT;
+
+-- Hosted sign-ins. Expired ones are removed at the next sign-in.
+CREATE TABLE sessions (
+    token_hash  BLOB    PRIMARY KEY,           -- the token itself is only in the cookie
+    expires_at  TEXT    NOT NULL
+) STRICT;

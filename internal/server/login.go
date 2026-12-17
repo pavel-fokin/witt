@@ -66,9 +66,6 @@ func NewLogin(host, username, password string, store *db.DB) (*Login, error) {
 	if strings.ContainsAny(username, "\r\n") || strings.ContainsAny(password, "\r\n") || len(form.Encode()) > loginBodySize {
 		return nil, errors.New("the hosted username and password must fit in a single-line input and a 4 KB form")
 	}
-	if store == nil {
-		return nil, errors.New("hosted sign-in requires a database")
-	}
 	return &Login{
 		host:     host,
 		username: sha256.Sum256([]byte(username)),

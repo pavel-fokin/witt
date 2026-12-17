@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+// sessionsSchema is for version 3, which had no sessions. schema.sql has the
+// table as it is now.
 const sessionsSchema = `
 CREATE TABLE sessions (
     token_hash BLOB PRIMARY KEY,

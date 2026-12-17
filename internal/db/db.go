@@ -68,7 +68,7 @@ func (d *DB) Close() error { return d.conn.Close() }
 // prepare makes the tables in a new database, and brings an old one up to date.
 func (d *DB) prepare(ctx context.Context, path string) error {
 	for _, m := range []migration{
-		{0, 3, func(s store) error { return s.exec(ctx, schema) }},
+		{0, schemaVersion, func(s store) error { return s.exec(ctx, schema) }},
 		{1, 2, func(s store) error { return s.exec(ctx, "ALTER TABLE revisions ADD COLUMN source TEXT") }},
 		{2, 3, func(s store) error { return s.moveTags(ctx, path) }},
 		{3, 4, func(s store) error { return s.exec(ctx, sessionsSchema) }},

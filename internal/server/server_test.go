@@ -314,17 +314,9 @@ func TestNotFound(t *testing.T) {
 
 func TestUnexpectedErrorIsHidden(t *testing.T) {
 	// A closed database fails in a way that is not the person's fault.
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "closed.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, err := app.New(t.Context(), d, core.SourceWeb)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.Close()
-	broken := &client{t: t, handler: New(a, built, nil)}
-	equal(t, "message", broken.refused(broken.send("GET", "/api/notes", ""), 500), "Something went wrong.")
+	c := newClient(t, built)
+	c.db.Close()
+	equal(t, "message", c.refused(c.send("GET", "/api/notes", ""), 500), "Something went wrong.")
 }
 
 func TestHostCheck(t *testing.T) {
