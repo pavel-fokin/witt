@@ -9,6 +9,7 @@ export function Icon({ d, className = "size-4" }: { d: string; className?: strin
 
 export const plus = "M8 3v10M3 8h10";
 export const search = "M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM10.5 10.5 13.5 13.5";
+export const ellipsis = "M3 8h.01M8 8h.01M13 8h.01";
 export const cross = "M4 4l8 8M12 4l-8 8";
 export const check = "M3 8.5l3 3 7-7";
 export const chevron = "M6 3.5 10.5 8 6 12.5";

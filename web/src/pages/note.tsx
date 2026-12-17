@@ -1,13 +1,15 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
 import { caretAt, scrollToPlace, selectedIn, type Caret } from "../caret";
 import { Editor } from "../components/editor";
+import { ellipsis, Icon } from "../components/icon";
 import { Markdown } from "../components/markdown";
 import { NoteMeta } from "../components/note-meta";
 import { column, PageHeader } from "../components/page-header";
 import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
+import { ToolbarButton } from "../components/ui/toolbar-button";
 import { readDraft } from "../drafts";
 import type { loadNote } from "../loaders";
 import { markSeen } from "../seen";
@@ -53,6 +55,7 @@ function NotePage({ loaded }: { loaded: NoteData }) {
 /** A press on the text starts editing at that place, and so does selecting a part of it with a mouse. `place` is where the last edit ended. */
 function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdit: (caret?: Caret) => void }) {
   const article = useRef<HTMLElement>(null);
+  const actionsId = useId();
 
   // Before the paint, so the text stays where it was.
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
@@ -108,9 +111,20 @@ function Reading({ note, place, onEdit }: { note: NoteData; place?: Caret; onEdi
               Edit
             </button>
             <SearchButton />
-            <Link to={`/notes/${note.id}/history`} className={buttonClass("ghost")}>
-              History
-            </Link>
+            <ToolbarButton label="More actions" popoverTarget={actionsId}>
+              <Icon d={ellipsis} />
+            </ToolbarButton>
+            <div
+              id={actionsId}
+              popover="auto"
+              role="group"
+              aria-label="Note actions"
+              className="fixed inset-auto w-36 rounded-md border border-border bg-surface p-1 text-text supports-[position-area:bottom]:mt-1.5 supports-[position-area:bottom]:[position-area:bottom_span-left] not-supports-[position-area:bottom]:top-14 not-supports-[position-area:bottom]:right-2 md:not-supports-[position-area:bottom]:right-6"
+            >
+              <Link to={`/notes/${note.id}/history`} className={`${buttonClass("ghost")} w-full justify-start`}>
+                History
+              </Link>
+            </div>
           </>
         }
       />

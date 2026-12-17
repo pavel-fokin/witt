@@ -6,6 +6,7 @@ import { useRoot } from "../loaders";
 import { formatDay } from "../time";
 import { cross, Icon, search } from "./icon";
 import { Button } from "./ui/button";
+import { ToolbarButton } from "./ui/toolbar-button";
 
 const OpenSearch = createContext(() => {});
 
@@ -41,16 +42,13 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Opens the panel. Below md there is room only for the icon. */
 export function SearchButton() {
   const open = useContext(OpenSearch);
 
   return (
-    <Button variant="ghost" size="icon" aria-label="Search" onClick={open}>
+    <ToolbarButton label="Search" shortcut={isMac ? "⌘K" : "Ctrl+K"} aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"} onClick={open}>
       <Icon d={search} />
-      <span className="hidden md:inline">Search</span>
-      <kbd className="hidden font-sans text-xs text-faint md:inline">{isMac ? "⌘K" : "Ctrl K"}</kbd>
-    </Button>
+    </ToolbarButton>
   );
 }
 
