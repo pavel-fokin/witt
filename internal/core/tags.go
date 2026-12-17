@@ -8,7 +8,9 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 const tagPattern = `[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*`
@@ -32,46 +34,59 @@ func ParseTags(list string) ([]string, error) {
 	return tags, nil
 }
 
-// hashtag matches a tag in a text, with the # in the first group and the tag
-// in the second. It comes after a space or a bracket, or the markup of bold text
-// or a link. web/src/tags.ts colors the same tags.
-var hashtag = regexp.MustCompile(`(?m)(?:^|[\s([*_~])(#)(` + tagPattern + `)`)
+// hashtag matches a tag in a text that is shown. It comes after a space or a
+// bracket. web/src/tags.ts colors the same tags.
+var hashtag = regexp.MustCompile(`(?:^|[\s\p{Z}([])#(` + tagPattern + `)`)
 
-// findTags returns the tags written in a markdown text as #tag: lowercase,
+// wordGoesOn matches what follows a tag that is only a part of a word, as in #a_b.
+var wordGoesOn = regexp.MustCompile(`^_+[\p{L}\p{N}]`)
+
+// FindTags returns the tags written in a markdown text as #tag: lowercase,
 // without repeats, in the order of the text. A tag has a letter, so #123 is
-// none. Neither is what markdown does not show as text, such as the address of
-// a link, nor what is in code.
-func findTags(content string) []string {
-	matches := hashtag.FindAllStringSubmatchIndex(content, -1)
-	if matches == nil {
+// none.
+func FindTags(content string) []string {
+	if !strings.Contains(content, "#") {
 		return nil
 	}
-	shown := shownText([]byte(content))
 	var tags []string
-	for _, match := range matches {
-		hash, tag, rest := match[2], strings.ToLower(content[match[4]:match[5]]), content[match[5]:]
-		if strings.HasPrefix(rest, "_") || !strings.ContainsFunc(tag, unicode.IsLetter) || slices.Contains(tags, tag) {
-			continue
-		}
-		if slices.ContainsFunc(shown, func(s text.Segment) bool { return s.Start <= hash && hash < s.Stop }) {
-			tags = append(tags, tag)
+	for _, shown := range shownTexts([]byte(content)) {
+		for _, match := range hashtag.FindAllStringSubmatchIndex(shown, -1) {
+			tag, rest := strings.ToLower(shown[match[2]:match[3]]), shown[match[3]:]
+			if strings.ContainsFunc(tag, unicode.IsLetter) && !wordGoesOn.MatchString(rest) && !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
 		}
 	}
 	return tags
 }
 
-// shownText returns where a markdown text has words to read, not code or markup.
-func shownText(source []byte) []text.Segment {
-	var shown []text.Segment
+// markdown reads what the page does: GitHub's markdown, with footnotes.
+var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Footnote)).Parser()
+
+// shownTexts returns the pieces of text that a page shows for the markdown, as
+// they are between the markup. Code is not among them.
+func shownTexts(source []byte) []string {
+	var texts []string
+	var piece []byte
 	// The walker returns no error of its own.
-	_ = ast.Walk(goldmark.DefaultParser().Parse(text.NewReader(source)), func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		if node.Kind() == ast.KindCodeSpan {
+	_ = ast.Walk(markdown.Parse(text.NewReader(source)), func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if kind := node.Kind(); kind == ast.KindCodeSpan || kind == ast.KindImage {
 			return ast.WalkSkipChildren, nil
 		}
-		if words, ok := node.(*ast.Text); ok && entering {
-			shown = append(shown, words.Segment)
+		words, ok := node.(*ast.Text)
+		if !ok || !entering {
+			return ast.WalkContinue, nil
+		}
+		piece = append(piece, words.Segment.Value(source)...)
+		if words.SoftLineBreak() || words.HardLineBreak() {
+			piece = append(piece, '\n')
+		}
+		// The parser cuts a text where markup could have been, as at the _ of #a_b.
+		if next := node.NextSibling(); next == nil || next.Kind() != ast.KindText {
+			texts = append(texts, string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(piece)))))
+			piece = nil
 		}
 		return ast.WalkContinue, nil
 	})
-	return shown
+	return texts
 }

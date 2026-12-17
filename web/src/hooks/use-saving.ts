@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { createNote, getNote, HttpError, updateNote, type Note } from "../api";
-import { isChanged, readDraft, removeDraft, writeDraft, type Draft, type Text } from "../drafts";
+import { isChanged, readDraft, removeDraft, writeDraft, type Draft } from "../drafts";
 import { markSeen } from "../seen";
 
 /** Why the last save failed. After a conflict the person has to choose. */
@@ -27,8 +27,8 @@ export function useSaving(note?: Note) {
     else removeDraft(next.base);
   };
 
-  const change = (part: Partial<Text>) => {
-    keep({ ...live.current, text: { ...live.current.text, ...part } });
+  const change = (content: string) => {
+    keep({ ...live.current, text: { content } });
     setProblem((last) => (last?.conflict ? last : null));
   };
 
@@ -42,15 +42,14 @@ export function useSaving(note?: Note) {
     }
 
     try {
-      const input = { content: text.content };
       let result: Note;
 
       if (!base) {
-        result = await createNote(input);
+        result = await createNote({ content: text.content });
         removeDraft();
       } else {
         const revision = overwrite ? (await getNote(base.id)).revision : base.revision;
-        result = await updateNote(base.id, { ...input, revision });
+        result = await updateNote(base.id, { content: text.content, revision });
       }
 
       keep({ text: live.current.text, base: { id: result.id, revision: result.revision, content: text.content } });

@@ -1,8 +1,11 @@
-/** A tag, by the rules of the server: it has a letter, and comes after a space, a bracket or nothing. */
-const tag = /(?<![^\s([])#(?=[\p{N}-]*\p{L})[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*(?![\p{L}\p{M}\p{N}_-])/gu;
+const start = String.raw`(?<![^\s([])#`;
+const word = String.raw`[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*`;
+
+/** A tag, by the rules of `FindTags` on the server: it has a letter, and comes after a space, a bracket or nothing. */
+const tag = new RegExp(String.raw`${start}(?=[\p{N}-]*\p{L})${word}(?!_*[\p{L}\p{M}\p{N}-])`, "gu");
 
 /** A tag that is not finished, at the end of the text before the caret. Its group is the tag without the #. */
-export const unfinishedTag = /(?<![^\s([])#([\p{L}\p{N}][\p{L}\p{M}\p{N}-]*)$/u;
+export const unfinishedTag = new RegExp(`${start}(${word})$`, "u");
 
 /** The tags on screen. Browsers from before 2026 may not have highlights: there a tag looks like the text around it. */
 const shown = "highlights" in CSS ? new Highlight() : undefined;

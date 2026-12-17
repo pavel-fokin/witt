@@ -25,7 +25,7 @@ type Note struct {
 	UserID    uuid.UUID
 	Revision  int       // the number of the current revision, from 1
 	Slug      string    // "" for none
-	Tags      []string  // as findTags finds them in the content
+	Tags      []string  // as FindTags finds them in the content
 	Content   string    // without blank lines around it
 	UpdatedAt time.Time // a new slug does not count
 }
@@ -66,7 +66,7 @@ func NewNote(userID uuid.UUID, content, slug string, now time.Time) (Note, error
 		UserID:    userID,
 		Revision:  1,
 		Slug:      slugify(slug),
-		Tags:      findTags(content),
+		Tags:      FindTags(content),
 		Content:   content,
 		UpdatedAt: now,
 	}, nil
@@ -82,7 +82,7 @@ func (n *Note) Edit(content string, now time.Time) (changed bool, err error) {
 	if content == n.Content {
 		return false, nil
 	}
-	n.Content, n.Tags, n.UpdatedAt = content, findTags(content), now
+	n.Content, n.Tags, n.UpdatedAt = content, FindTags(content), now
 	n.Revision++
 	return true, nil
 }

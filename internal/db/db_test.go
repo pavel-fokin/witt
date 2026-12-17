@@ -245,6 +245,33 @@ func TestMigrationLeavesACopy(t *testing.T) {
 	}
 }
 
+func TestTheCopyIsAsPrivateAsTheDatabase(t *testing.T) {
+	path, _, _ := makeV1(t)
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	open(t, path)
+	if info, err := os.Stat(path + ".v2"); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the copy = %v, %v, want the mode 0600", info, err)
+	}
+}
+
+func TestMigrationFindsTagsThatTheTextHad(t *testing.T) {
+	path, user, note := makeV1(t)
+	conn, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.Exec(`UPDATE notes SET content = 'on #sql and #go'`)
+	if err := errors.Join(err, conn.Close()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := open(t, path).Note(t.Context(), user.ID, note.ShortID)
+	if err != nil || got.Content != "on #sql and #go\n\n#go #a" || !reflect.DeepEqual(got.Tags, []string{"go", "a", "sql"}) {
+		t.Errorf("note = %+v, %v, want the tags of the text too", got, err)
+	}
+}
+
 func TestNothingIsMigratedWithoutACopy(t *testing.T) {
 	path, _, _ := makeV1(t)
 	// A folder in the place of the copy cannot be replaced by it.

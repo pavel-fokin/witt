@@ -42,7 +42,8 @@ arguments are errors. So is `witt` alone, which shows the usage.
   version 2, which kept tags apart from the content, it writes them as the
   last line of every note and every revision, and leaves the database as
   it was in `witt.db.v2`. If it cannot make that copy, nothing changes.
-  An older witt refuses the new database.
+  An older witt refuses the new database. Restart a `witt serve` that was
+  running: it would go on writing tags the old way.
 
 ## Notes
 
@@ -78,9 +79,10 @@ id: 7k3mx9
   letters of any alphabet, digits and `-`, has at least one letter and
   does not start with `-`. So `#123` is not a tag, and `#a_b` is not one
   either.
-- The `#` comes after a space, `(` or `[`, or at the start of a line or of
-  bold text. Code, headings' own `#`s, links' addresses and `\#tag` are
-  not tags.
+- The `#` comes after a space, `(` or `[`, or first in a line, a table
+  cell or bold text, or after code or a link. Code, headings' own `#`s and links'
+  addresses are not tags. An escaped `\#tag` reads the same as `#tag`, so it is one: put a
+  word that is not meant as a tag in backticks.
 - Tags are lowercased and kept once each, in the order of the content. To
   change them, change the content.
 

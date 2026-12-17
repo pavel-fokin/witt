@@ -170,6 +170,7 @@ func TestCreateRefuses(t *testing.T) {
 	c := newClient(t, built)
 	for _, body := range []string{
 		`{"content":"  \n"}`,
+		`{"content":"x","tags":[]}`, // from an old page
 		`{not json`,
 		``,
 	} {
@@ -245,6 +246,7 @@ func TestUpdateRefuses(t *testing.T) {
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two"}`), 400)
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":0}`), 400)
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"  ","revision":1}`), 400)
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":[],"revision":1}`), 400) // from an old page
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":`), 400)
 	c.refused(c.send("PUT", "/api/notes/nope", `{"content":"two","revision":1}`), 404)
 	equal(t, "content", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["content"], any("one"))

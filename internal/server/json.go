@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/pavel-fokin/witt/internal/core"
@@ -41,15 +42,15 @@ type revisionJSON struct {
 
 // newNoteJSON is what a client sends to make a note.
 type newNoteJSON struct {
-	Content string `json:"content"`
-	Reason  string `json:"reason"`
+	Content string          `json:"content"`
+	Reason  string          `json:"reason"`
+	Tags    json.RawMessage `json:"tags"` // only a page from before tags were in the content sends them
 }
 
 // editJSON is what a client sends to change a note.
 type editJSON struct {
-	Content  string `json:"content"`
-	Reason   string `json:"reason"`
-	Revision int    `json:"revision"`
+	newNoteJSON
+	Revision int `json:"revision"`
 }
 
 type errorJSON struct {

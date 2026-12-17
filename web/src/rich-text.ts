@@ -84,7 +84,16 @@ const editor = await Editor.make()
     // What was not edited is saved as it was written, so the history shows only the edit.
     ctx.set(preserveSourceCtx, true);
     ctx.set(remarkGFMPlugin.options.key, { tablePipeAlign: false });
-    ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, bullet: "-" as const, rule: "-" as const }));
+    ctx.update(remarkStringifyOptionsCtx, (options) => ({
+      ...options,
+      bullet: "-" as const,
+      rule: "-" as const,
+      handlers: {
+        ...options.handlers,
+        // A # right before a letter is never a heading, and a line of tags would be escaped and cleaned after every key.
+        text: (...args) => options.handlers!.text!(...args).replace(/^\\#(?=[\p{L}\p{N}])/gmu, "#"),
+      },
+    }));
     ctx.set(editorViewOptionsCtx, {
       attributes: { class: "note-text", "aria-label": "Note", "aria-multiline": "true", spellcheck: "false" },
       // As it is seen, and not as markdown.

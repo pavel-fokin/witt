@@ -33,7 +33,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
 
   // Before the paint, so the text does not jump.
   const open = useEffectEvent(() => {
-    const close = openText(area.current!, text.content, (content) => change({ content }));
+    const close = openText(area.current!, text.content, change);
     placeCaret(caret);
     return close;
   });
@@ -65,7 +65,7 @@ export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; on
     let timer: number | undefined;
     const onFocusOut = () => {
       clearTimeout(timer);
-      // The focus may be on its way to a field here, or leave with the whole page.
+      // The focus may be on its way to a link or a button, or leave with the whole page.
       timer = window.setTimeout(() => {
         if (document.hasFocus() && document.activeElement === document.body) onFinish();
       }, 100);
