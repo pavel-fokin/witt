@@ -25,7 +25,7 @@ import { gfm, remarkGFMPlugin, strikethroughInputRule, taskCheckboxPlugin } from
 import { setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
 import type { MarkType } from "@milkdown/kit/prose/model";
 import { liftListItem, wrapInList } from "@milkdown/kit/prose/schema-list";
-import { Selection, TextSelection, type Command } from "@milkdown/kit/prose/state";
+import { Selection, TextSelection, type Command, type EditorState, type Transaction } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
@@ -102,6 +102,7 @@ const editor = await Editor.make()
         // What is typed while the editor closes would be lost.
         if (locked && tr.docChanged) return;
 
+        if (!this.composing) keepCoding(tr, this.state);
         const moved = !tr.selection.eq(this.state.selection);
         this.updateState(this.state.apply(tr));
         // Moving the caret to a tag is not typing it.
@@ -121,6 +122,17 @@ const editor = await Editor.make()
   .create();
 
 const view = editor.ctx.get(editorViewCtx);
+
+/**
+ * Code ends where it ends: what is typed after it is plain text. So the editor forgets after one letter that code was
+ * switched on. This keeps it on, until it is switched off, the caret moves or a new paragraph starts. Not while an
+ * input method composes a word, which this would cut short.
+ */
+function keepCoding(tr: Transaction, { schema, selection, storedMarks }: EditorState) {
+  if (!tr.docChanged || tr.storedMarksSet || !storedMarks || !schema.marks.inlineCode.isInSet(storedMarks)) return;
+
+  if (tr.selection.$from.start() === tr.mapping.map(selection.$from.start(), -1)) tr.setStoredMarks(storedMarks);
+}
 
 /** The markdown of the text. */
 const readText = () => dropEscapes(editor.ctx.get(documentSerializerCtx)(view.state.doc, markdownSourceKey.getState(view.state)));
