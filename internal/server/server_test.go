@@ -245,6 +245,15 @@ func TestUpdateWithoutChangeMakesNoRevision(t *testing.T) {
 	equal(t, "revisions", len(c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)), 1)
 }
 
+func TestUpdateRepeatedWithStaleRevisionIsOK(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":1}`), 200)
+	again := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":1}`), 200)
+	equal(t, "revision", again["revision"], any(2.0))
+	equal(t, "revisions", len(c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)), 2)
+}
+
 func TestUpdateRefuses(t *testing.T) {
 	c := newClient(t, built)
 	id := c.create("one")

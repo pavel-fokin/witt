@@ -139,7 +139,8 @@ Replaces the whole content. The body is
 required. If the note has another revision by now, nothing changes and
 the answer is 409: read it again and redo the edit. Answers 200 with the
 `Note` as it is after the update. Content that does not differ makes no
-revision.
+revision. If the content is already what is sent, the answer is 200
+whatever the revision, so a repeated request is safe.
 
 ### `GET /api/notes/{id}/revisions`
 

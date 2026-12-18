@@ -114,10 +114,14 @@ func (a *App) History(ctx context.Context, id string) ([]core.Revision, error) {
 // nothing is changed. It returns the note as it is after the update.
 func (a *App) Update(ctx context.Context, id string, revision int, content, reason string) (core.Note, error) {
 	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
-		if revision != 0 && revision != note.Revision {
-			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: it is at revision %d, the edit started from %d", note.Revision, revision)
+		at := note.Revision
+		changed, err := note.Edit(content, now)
+		// Checked after the edit: the same content is not a conflict, so a
+		// repeated request is safe.
+		if changed && revision != 0 && revision != at {
+			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: it is at revision %d, the edit started from %d", at, revision)
 		}
-		return note.Edit(content, now)
+		return changed, err
 	})
 }
 

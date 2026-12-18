@@ -126,6 +126,28 @@ func TestUpdateChecksTheRevisionItStartedFrom(t *testing.T) {
 	}
 }
 
+func TestUpdateRepeatedAfterALostAnswerSucceeds(t *testing.T) {
+	a, _ := newApp(t)
+	note, err := a.Create(t.Context(), "one", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Update(t.Context(), note.ShortID, 1, "two", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.Update(t.Context(), note.ShortID, 1, "two", "")
+	if err != nil || got.Revision != 2 || got.Content != "two" {
+		t.Errorf("repeated update = %+v, %v, want revision 2 unchanged", got, err)
+	}
+	if history, err := a.History(t.Context(), note.ShortID); err != nil || len(history) != 2 {
+		t.Errorf("history = %v, %v, want 2 revisions", history, err)
+	}
+	_, err = a.Update(t.Context(), note.ShortID, 1, "three", "")
+	if e, ok := errors.AsType[core.Error](err); !ok || e.Kind != core.Conflict {
+		t.Errorf("stale update with other content: %v, want a conflict", err)
+	}
+}
+
 func TestRevisionsHaveTheSourceOfTheApp(t *testing.T) {
 	a, store := newApp(t)
 	web, err := New(t.Context(), store.Store, core.SourceWeb)
