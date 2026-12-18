@@ -146,7 +146,6 @@ func TestCreateAndRead(t *testing.T) {
 	equal(t, "title", created["title"], any("Title"))
 	equal(t, "content", created["content"], any("# Title\n\nText.\n\n#B #a"))
 	equal(t, "revision", created["revision"], any(1.0))
-	equal(t, "slug", created["slug"], any(""))
 	equal(t, "tags", strings.Join(toStrings(created["tags"]), ","), "b,a")
 	if updated, _ := created["updatedAt"].(string); !strings.HasSuffix(updated, "Z") || len(updated) != len("2026-12-16T10:15:30.000Z") {
 		t.Errorf("updatedAt = %q", updated)
@@ -294,7 +293,6 @@ func TestHistoryAndRevisions(t *testing.T) {
 	equal(t, "tags", strings.Join(toStrings(first["tags"]), ","), "a")
 	equal(t, "reason", first["reason"], any("r"))
 	equal(t, "source", first["source"], any("web"))
-	equal(t, "slug", first["slug"], any(""))
 	equal(t, "createdAt", first["createdAt"] != nil, true)
 }
 

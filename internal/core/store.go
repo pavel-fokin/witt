@@ -24,8 +24,6 @@ type Store interface {
 	Notes(ctx context.Context, userID uuid.UUID) ([]Note, error)
 	// Note returns ErrNotFound if the user has no note with the short id.
 	Note(ctx context.Context, userID uuid.UUID, shortID string) (Note, error)
-	// NoteBySlug returns ErrNotFound if the user has no note with the slug.
-	NoteBySlug(ctx context.Context, userID uuid.UUID, slug string) (Note, error)
 	// CreateNote returns ErrShortIDTaken if a note of any user has the short id.
 	CreateNote(ctx context.Context, note Note) error
 	// UpdateNote saves the next revision of a note. It returns

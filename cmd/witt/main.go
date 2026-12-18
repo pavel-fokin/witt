@@ -19,11 +19,10 @@ import (
 const usage = `witt keeps markdown notes and every revision of them.
 
 Usage:
-  witt create [slug] [-m reason] < content                make a note, print its id
+  witt create [-m reason] < content                       make a note, print its id
   witt read <id> [--rev n]                                print the note, or an old revision
   witt history <id>                                       list revision, time and reason
   witt update <id> [-m reason] < content                  replace the content
-  witt rename <id> <slug> [-m reason]                     change the slug
   witt search [--tags a,b] [query]                        list id, title and tags
   witt serve [--addr host:port]                           open the notes in a browser, at 127.0.0.1:8080 by default
   witt help                                               print this text
@@ -58,8 +57,6 @@ func run(args []string) error {
 		return withApp(history, args)
 	case "update":
 		return withApp(update, args)
-	case "rename":
-		return withApp(rename, args)
 	case "search":
 		return withApp(search, args)
 	case "serve":

@@ -23,11 +23,10 @@ type Note struct {
 	ID        uuid.UUID // for the store, never shown
 	ShortID   string    // what people and agents call the id
 	UserID    uuid.UUID
-	Revision  int       // the number of the current revision, from 1
-	Slug      string    // "" for none
-	Tags      []string  // as FindTags finds them in the content
-	Content   string    // without blank lines around it
-	UpdatedAt time.Time // a new slug does not count
+	Revision  int      // the number of the current revision, from 1
+	Tags      []string // as FindTags finds them in the content
+	Content   string   // without blank lines around it
+	UpdatedAt time.Time
 }
 
 // Where a change came from.
@@ -41,7 +40,6 @@ const (
 type Revision struct {
 	NoteID    uuid.UUID
 	Number    int
-	Slug      string
 	Tags      []string
 	Content   string
 	Reason    string // why the note was changed, or ""
@@ -54,9 +52,8 @@ func NewUser(username string, now time.Time) User {
 	return User{ID: newID(), Username: username, CreatedAt: now}
 }
 
-// NewNote returns the first revision of a note. The slug may be any text, or ""
-// for none.
-func NewNote(userID uuid.UUID, content, slug string, now time.Time) (Note, error) {
+// NewNote returns the first revision of a note.
+func NewNote(userID uuid.UUID, content string, now time.Time) (Note, error) {
 	content, err := cleanContent(content)
 	if err != nil {
 		return Note{}, err
@@ -66,7 +63,6 @@ func NewNote(userID uuid.UUID, content, slug string, now time.Time) (Note, error
 		ShortID:   NewShortID(),
 		UserID:    userID,
 		Revision:  1,
-		Slug:      slugify(slug),
 		Tags:      FindTags(content),
 		Content:   content,
 		UpdatedAt: now,
@@ -88,27 +84,11 @@ func (n *Note) Edit(content string, now time.Time) (changed bool, err error) {
 	return true, nil
 }
 
-// Rename changes the slug, which may be made of any text with letters a-z or
-// digits. It reports whether that makes a new revision: the same slug does not.
-func (n *Note) Rename(newSlug string) (changed bool, err error) {
-	slug := slugify(newSlug)
-	if slug == "" {
-		return false, Errorf(Invalid, "slug %q has no letters a-z or digits", newSlug)
-	}
-	if slug == n.Slug {
-		return false, nil
-	}
-	n.Slug = slug
-	n.Revision++
-	return true, nil
-}
-
 // Snapshot returns the current state of the note as a revision.
 func (n Note) Snapshot(reason, source string, now time.Time) Revision {
 	return Revision{
 		NoteID:    n.ID,
 		Number:    n.Revision,
-		Slug:      n.Slug,
 		Tags:      n.Tags,
 		Content:   n.Content,
 		Reason:    strings.TrimSpace(reason),
@@ -120,7 +100,7 @@ func (n Note) Snapshot(reason, source string, now time.Time) Revision {
 // At returns the note as it was in a revision.
 func (n Note) At(revision Revision) Note {
 	n.Revision = revision.Number
-	n.Slug, n.Tags, n.Content = revision.Slug, revision.Tags, revision.Content
+	n.Tags, n.Content = revision.Tags, revision.Content
 	n.UpdatedAt = revision.CreatedAt
 	return n
 }

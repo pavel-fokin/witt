@@ -38,7 +38,7 @@ func (s store) CreateUser(ctx context.Context, user core.User) error {
 	return err
 }
 
-const selectNotes = `SELECT id, short_id, user_id, revision, slug, tags, content, updated_at FROM notes `
+const selectNotes = `SELECT id, short_id, user_id, revision, tags, content, updated_at FROM notes `
 
 func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
 	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? ORDER BY updated_at DESC, id DESC`, userID)
@@ -49,36 +49,32 @@ func (s store) Note(ctx context.Context, userID uuid.UUID, shortID string) (core
 	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ?`, userID, shortID))
 }
 
-func (s store) NoteBySlug(ctx context.Context, userID uuid.UUID, slug string) (core.Note, error) {
-	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND slug = ?`, userID, slug))
-}
-
 func (s store) CreateNote(ctx context.Context, note core.Note) error {
 	result, err := s.q.ExecContext(ctx, `
-		INSERT INTO notes (id, short_id, user_id, revision, slug, tags, content, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO notes (id, short_id, user_id, revision, tags, content, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (short_id) DO NOTHING`,
-		note.ID, note.ShortID, note.UserID, note.Revision, nullable(note.Slug), encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt))
+		note.ID, note.ShortID, note.UserID, note.Revision, encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt))
 	return changedRow(result, err, core.ErrShortIDTaken)
 }
 
 func (s store) UpdateNote(ctx context.Context, note core.Note) error {
 	result, err := s.q.ExecContext(ctx, `
-		UPDATE notes SET revision = ?, slug = ?, tags = ?, content = ?, updated_at = ?
+		UPDATE notes SET revision = ?, tags = ?, content = ?, updated_at = ?
 		WHERE id = ? AND revision = ?`,
-		note.Revision, nullable(note.Slug), encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt), note.ID, note.Revision-1)
+		note.Revision, encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt), note.ID, note.Revision-1)
 	return changedRow(result, err, core.ErrRevisionConflict)
 }
 
 func (s store) CreateRevision(ctx context.Context, revision core.Revision) error {
 	_, err := s.q.ExecContext(ctx, `
-		INSERT INTO revisions (note_id, revision, slug, tags, content, reason, source, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		revision.NoteID, revision.Number, nullable(revision.Slug), encodeTags(revision.Tags), revision.Content, nullable(revision.Reason), nullable(revision.Source), formatTime(revision.CreatedAt))
+		INSERT INTO revisions (note_id, revision, tags, content, reason, source, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		revision.NoteID, revision.Number, encodeTags(revision.Tags), revision.Content, nullable(revision.Reason), nullable(revision.Source), formatTime(revision.CreatedAt))
 	return err
 }
 
-const selectRevisions = `SELECT note_id, revision, slug, tags, content, reason, source, created_at FROM revisions `
+const selectRevisions = `SELECT note_id, revision, tags, content, reason, source, created_at FROM revisions `
 
 func (s store) Revisions(ctx context.Context, noteID uuid.UUID) ([]core.Revision, error) {
 	rows, err := s.q.QueryContext(ctx, selectRevisions+`WHERE note_id = ? ORDER BY revision DESC`, noteID)
@@ -94,13 +90,13 @@ type row interface{ Scan(dest ...any) error }
 
 func scanNote(r row) (core.Note, error) {
 	var note core.Note
-	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, textColumn{&note.Slug}, tagsColumn{&note.Tags}, &note.Content, timeColumn{&note.UpdatedAt})
+	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, &note.Content, timeColumn{&note.UpdatedAt})
 	return note, notFound(err)
 }
 
 func scanRevision(r row) (core.Revision, error) {
 	var revision core.Revision
-	err := r.Scan(&revision.NoteID, &revision.Number, textColumn{&revision.Slug}, tagsColumn{&revision.Tags}, &revision.Content, textColumn{&revision.Reason}, textColumn{&revision.Source}, timeColumn{&revision.CreatedAt})
+	err := r.Scan(&revision.NoteID, &revision.Number, tagsColumn{&revision.Tags}, &revision.Content, textColumn{&revision.Reason}, textColumn{&revision.Source}, timeColumn{&revision.CreatedAt})
 	return revision, notFound(err)
 }
 

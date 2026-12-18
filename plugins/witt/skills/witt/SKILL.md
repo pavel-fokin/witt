@@ -31,7 +31,7 @@ Read only when the person asks, or refers to something in witt.
 ## Commands
 
 ```sh
-witt create [slug] [-m reason] <<'EOF'    # prints the new id
+witt create [-m reason] <<'EOF'           # prints the new id
 ...content...
 EOF
 witt read <id> [--rev n]                  # the note, or an old revision of it
@@ -39,18 +39,11 @@ witt history <id>                         # revision, time (UTC) and reason, new
 witt update <id> [-m reason] <<'EOF'      # replaces the whole content
 ...content...
 EOF
-witt rename <id> <slug> [-m reason]       # changes the slug, the id stays
 witt search [--tags a,b] [query]          # id, first line and tags, newest first
 ```
 
 - Content is markdown. The CLI adds the frontmatter with the id.
 - Write in the language of the conversation.
-- The slug is a few lowercase English words that name what the note is
-  about, not its current conclusion. No two notes have the same slug.
-  `rename` a note only when the person asks, with `-m` to say why.
-- If the slug is taken, the error gives the id of the note that has it.
-  `read` that note. If it is about the same thing, `update` it;
-  otherwise choose another slug.
 - Before `create`, `witt search` for the topic a few times: a short
   word stem, a synonym, its tags with `--tags`. `read` the notes that
   look close. If one is about the same thing, revise it instead.

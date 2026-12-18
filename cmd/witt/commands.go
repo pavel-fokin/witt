@@ -20,20 +20,15 @@ import (
 func create(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("create")
 	reason := addReasonFlag(flags)
-	args, err := parseArgs(flags, args, 0, 1)
-	if err != nil {
+	if _, err := parseArgs(flags, args, 0, 0); err != nil {
 		return err
-	}
-	slug := ""
-	if len(args) == 1 {
-		slug = args[0]
 	}
 	content, err := readContent(os.Stdin)
 	if err != nil {
 		return err
 	}
 
-	note, err := a.Create(ctx, content, slug, *reason)
+	note, err := a.Create(ctx, content, *reason)
 	if err != nil {
 		return err
 	}
@@ -92,21 +87,6 @@ func update(ctx context.Context, a *app.App, args []string) error {
 
 	id := args[0]
 	if _, err := a.Update(ctx, id, 0, content, *reason); err != nil {
-		return err
-	}
-	fmt.Println(id)
-	return nil
-}
-
-func rename(ctx context.Context, a *app.App, args []string) error {
-	flags := newFlags("rename")
-	reason := addReasonFlag(flags)
-	args, err := parseArgs(flags, args, 2, 2)
-	if err != nil {
-		return err
-	}
-	id, slug := args[0], args[1]
-	if err := a.Rename(ctx, id, slug, *reason); err != nil {
 		return err
 	}
 	fmt.Println(id)

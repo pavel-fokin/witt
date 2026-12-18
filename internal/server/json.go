@@ -14,7 +14,6 @@ type userJSON struct {
 
 type noteSummaryJSON struct {
 	ID        string   `json:"id"`
-	Slug      string   `json:"slug"`
 	Title     string   `json:"title"`
 	Tags      []string `json:"tags"`
 	Revision  int      `json:"revision"`
@@ -36,7 +35,6 @@ type revisionSummaryJSON struct {
 
 type revisionJSON struct {
 	revisionSummaryJSON
-	Slug    string   `json:"slug"`
 	Title   string   `json:"title"`
 	Tags    []string `json:"tags"`
 	Content string   `json:"content"`
@@ -60,7 +58,7 @@ type errorJSON struct {
 }
 
 func toNoteSummary(n core.Note) noteSummaryJSON {
-	return noteSummaryJSON{n.ShortID, n.Slug, n.Title(), tagsOf(n.Tags), n.Revision, timestamp(n.UpdatedAt)}
+	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, timestamp(n.UpdatedAt)}
 }
 
 func toNote(n core.Note) noteJSON {
@@ -73,7 +71,7 @@ func toRevisionSummary(r core.Revision) revisionSummaryJSON {
 
 // toRevision takes a revision and the note as it was in it.
 func toRevision(n core.Note, r core.Revision) revisionJSON {
-	return revisionJSON{toRevisionSummary(r), n.Slug, n.Title(), tagsOf(n.Tags), n.Content}
+	return revisionJSON{toRevisionSummary(r), n.Title(), tagsOf(n.Tags), n.Content}
 }
 
 // tagsOf makes sure that tags are a JSON array, not null.

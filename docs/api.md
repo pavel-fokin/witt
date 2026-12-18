@@ -79,7 +79,6 @@ Authorization: Bearer <WITT_API_TOKEN>
 ```json
 {
   "id": "7k3mx9",
-  "slug": "some-slug",
   "title": "Title",
   "tags": ["idea", "witt"],
   "revision": 3,
@@ -87,8 +86,7 @@ Authorization: Bearer <WITT_API_TOKEN>
 }
 ```
 
-`slug` is `""` for a note without one. `revision` is the number of the
-latest revision.
+`revision` is the number of the latest revision.
 
 `Note` is a `NoteSummary` with `"content": "<markdown>"`.
 
@@ -109,7 +107,7 @@ latest revision.
 content, in characters.
 
 `Revision` is a `RevisionSummary` with the note as it was in it:
-`slug`, `title`, `tags` and `content`.
+`title`, `tags` and `content`.
 
 ## Endpoints
 
@@ -127,7 +125,7 @@ notes are returned.
 ### `POST /api/notes`
 
 Makes a note. The body is `{"content": "<markdown>", "reason": "<why>"}`;
-`reason` is optional. Answers 201 with the `Note`. The note has no slug.
+`reason` is optional. Answers 201 with the `Note`.
 
 ### `GET /api/notes/{id}`
 

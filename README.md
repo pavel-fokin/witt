@@ -60,11 +60,10 @@ Restart the agent to load the new version.
 ## Use
 
 ```sh
-echo "a thought #idea" | witt create some-slug         # prints the id
+echo "a thought #idea" | witt create                   # prints the id
 witt read <id>                                         # --rev 1 for an old revision
 witt history <id>                                      # revisions, when and why
 echo "a revised thought #idea #witt" | witt update <id> -m "why it changed"
-witt rename <id> new-slug                              # the id stays
 witt search [--tags idea,witt] [query]
 witt serve                                             # the notes in a browser, at http://127.0.0.1:8080
 ```

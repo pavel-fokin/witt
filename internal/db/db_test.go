@@ -36,9 +36,9 @@ func addUser(t *testing.T, d *DB, username string) core.User {
 	return user
 }
 
-func addNote(t *testing.T, d *DB, user core.User, slug string) core.Note {
+func addNote(t *testing.T, d *DB, user core.User) core.Note {
 	t.Helper()
-	note, err := core.NewNote(user.ID, "text #a #b", slug, now)
+	note, err := core.NewNote(user.ID, "text #a #b", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestWhatIsStoredIsReadBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "folder", "test.db")
 	d := open(t, path)
 	user := addUser(t, d, "one")
-	note := addNote(t, d, user, "slug")
+	note := addNote(t, d, user)
 	d.Close()
 
 	d = open(t, path)
@@ -62,31 +62,24 @@ func TestWhatIsStoredIsReadBack(t *testing.T) {
 	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
 		t.Errorf("note = %v, %v, want %v", got, err, note)
 	}
-	if got, err := d.NoteBySlug(t.Context(), user.ID, "slug"); err != nil || !reflect.DeepEqual(got, note) {
-		t.Errorf("note = %v, %v, want %v", got, err, note)
-	}
 }
 
 func TestNotesOfAnotherUserAreNotFound(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
-	note := addNote(t, d, addUser(t, d, "one"), "slug")
+	note := addNote(t, d, addUser(t, d, "one"))
 	other := addUser(t, d, "two")
 
 	if _, err := d.Note(t.Context(), other.ID, note.ShortID); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("note: %v, want %v", err, core.ErrNotFound)
 	}
-	if _, err := d.NoteBySlug(t.Context(), other.ID, "slug"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("note by slug: %v, want %v", err, core.ErrNotFound)
-	}
 	if notes, err := d.Notes(t.Context(), other.ID); err != nil || len(notes) != 0 {
 		t.Errorf("notes = %v, %v, want none", notes, err)
 	}
-	addNote(t, d, other, "slug") // slugs of different users do not clash
 }
 
 func TestShortIDTaken(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
-	note := addNote(t, d, addUser(t, d, "one"), "")
+	note := addNote(t, d, addUser(t, d, "one"))
 	note.ID, note.UserID = uuid.New(), addUser(t, d, "two").ID
 	if err := d.CreateNote(t.Context(), note); !errors.Is(err, core.ErrShortIDTaken) {
 		t.Errorf("got %v, want %v", err, core.ErrShortIDTaken)
@@ -95,7 +88,7 @@ func TestShortIDTaken(t *testing.T) {
 
 func TestRevisionConflict(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
-	note := addNote(t, d, addUser(t, d, "one"), "")
+	note := addNote(t, d, addUser(t, d, "one"))
 	note.Revision = 2
 	if err := d.UpdateNote(t.Context(), note); err != nil {
 		t.Fatal(err)
@@ -158,7 +151,7 @@ func makeV1(t *testing.T) (path string, user core.User, note core.Note) {
 	}
 	defer conn.Close()
 	user = core.NewUser("one", now)
-	note, err = core.NewNote(user.ID, "text\n\n#go #a", "slug", now)
+	note, err = core.NewNote(user.ID, "text\n\n#go #a", now)
 	if err != nil {
 		t.Fatal(err)
 	}

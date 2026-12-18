@@ -45,9 +45,7 @@ func TestUsageErrors(t *testing.T) {
 	c.refuses("", "bogus")
 	c.refuses("", "read")
 	c.refuses("", "read", "a", "b")
-	c.refuses("", "rename", "a")
-	c.refuses("", "rename", "a", "b", "c")
-	c.refuses("x\n", "create", "a", "b")
+	c.refuses("x\n", "create", "some-slug")
 	c.refuses("x\n", "create", "--bogus")
 	c.refuses("x\n", "create", "-m")
 	c.refuses("x\n", "create", "--tags", "a")
@@ -58,37 +56,22 @@ func TestUsageErrors(t *testing.T) {
 
 func TestOptionsGoAnywhere(t *testing.T) {
 	c := newCLI(t)
-	a := c.create("one #x\n", "-m", "why", "first")
-	b := c.create("two #x\n", "second", "-m", "why")
-	equal(t, "slug", c.slug(a), "first")
-	equal(t, "slug", c.slug(b), "second")
-	equal(t, "ids", c.ids("one", "--tags", "x"), a)
-	equal(t, "ids", c.ids("--tags", "x", "one"), a)
+	id := c.create("one #x\n")
+	c.witt("one #x\n\nmore\n", "update", "-m", "why", id)
+	c.witt("one #x\n\nagain\n", "update", id, "-m", "why")
+	equal(t, "ids", c.ids("one", "--tags", "x"), id)
+	equal(t, "ids", c.ids("--tags", "x", "one"), id)
 }
 
 // create
 
 func TestCreate(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("# Title\n\nText.\n", "some-slug")
+	id := c.create("# Title\n\nText.\n")
 	if !regexp.MustCompile(`^[0-9a-hjkmnp-tv-z]{6}$`).MatchString(id) {
 		t.Errorf("bad id %q", id)
 	}
-	equal(t, "slug", c.slug(id), "some-slug")
 	equal(t, "note", c.read(id), "---\nid: "+id+"\n---\n\n# Title\n\nText.\n")
-}
-
-func TestCreateWithoutSlug(t *testing.T) {
-	c := newCLI(t)
-	for range 2 {
-		equal(t, "slug", c.slug(c.create("text\n")), "")
-	}
-	equal(t, "slug", c.slug(c.create("text\n", "идея")), "")
-}
-
-func TestCreateMakesSlug(t *testing.T) {
-	c := newCLI(t)
-	equal(t, "slug", c.slug(c.create("text\n", "  Some, BIG idea! ")), "some-big-idea")
 }
 
 func TestCreateTrimsBlankLines(t *testing.T) {
@@ -101,12 +84,6 @@ func TestCreateRefusesNoContent(t *testing.T) {
 	c := newCLI(t)
 	c.refuses("", "create")
 	c.refuses("\n  \n\n", "create")
-}
-
-func TestCreateRefusesTakenSlug(t *testing.T) {
-	c := newCLI(t)
-	id := c.create("one\n", "topic")
-	contains(t, c.refuses("two\n", "create", "Topic"), id)
 }
 
 func TestCreateDropsFrontmatterWithID(t *testing.T) {
@@ -138,9 +115,8 @@ func TestReadPrintsNote(t *testing.T) {
 
 func TestReadUnknown(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("text\n", "slug")
+	id := c.create("text\n")
 	c.refuses("", "read", "nope00")
-	c.refuses("", "read", "slug")
 	c.refuses("", "read", id+" ")
 	c.refuses("", "read", "")
 }
@@ -149,17 +125,16 @@ func TestReadUnknown(t *testing.T) {
 
 func TestUpdate(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("old text\n", "slug")
+	id := c.create("old text\n")
 	equal(t, "output", c.witt("new text\n", "update", id), id+"\n")
 	text := c.read(id)
 	contains(t, text, "new text")
 	lacks(t, text, "old text")
-	equal(t, "slug", c.slug(id), "slug")
 }
 
 func TestUpdateTakesReadOutput(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("text\n\n#a\n", "slug")
+	id := c.create("text\n\n#a\n")
 	changed := strings.Replace(c.read(id), "text", "changed", 1)
 	c.witt(changed, "update", id)
 	equal(t, "note", c.read(id), changed)
@@ -171,40 +146,6 @@ func TestUpdateRefuses(t *testing.T) {
 	c.refuses("x\n", "update", "nope0")
 	c.refuses("", "update", id)
 	c.refuses("x\n", "update", id, "--tags", "a")
-}
-
-// rename
-
-func TestRename(t *testing.T) {
-	c := newCLI(t)
-	id := c.create("text #a\n", "old")
-	before := c.read(id)
-	equal(t, "output", c.witt("", "rename", id, "New Slug"), id+"\n")
-	equal(t, "slug", c.slug(id), "new-slug")
-	equal(t, "note", c.read(id), before)
-}
-
-func TestRenameKeepsSearchOrder(t *testing.T) {
-	c := newCLI(t)
-	one := c.create("# One\n", "one")
-	two := c.create("# Two\n")
-	c.witt("", "rename", one, "first")
-	equal(t, "ids", c.ids(), two+" "+one)
-}
-
-func TestRenameFreesSlug(t *testing.T) {
-	c := newCLI(t)
-	c.witt("", "rename", c.create("one\n", "topic"), "other")
-	c.create("two\n", "topic")
-}
-
-func TestRenameRefuses(t *testing.T) {
-	c := newCLI(t)
-	one := c.create("one\n", "one")
-	two := c.create("two\n", "two")
-	contains(t, c.refuses("", "rename", one, "two"), two)
-	c.refuses("", "rename", one, "!!!")
-	c.refuses("", "rename", "nope00", "slug")
 }
 
 // tags
@@ -285,37 +226,33 @@ func TestSearchEmpty(t *testing.T) {
 
 func TestEveryChangeIsARevision(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("a\n", "slug", "-m", "first")
+	id := c.create("a\n", "-m", "first")
 	c.witt("b\n", "update", id)
 	c.witt("b #x #y\n", "update", id, "-m", " tagged ")
-	c.witt("", "rename", id, "other", "-m", "clearer")
 	equal(t, "revisions", c.revisions(), strings.Join([]string{
-		`1 slug [] a (first)`,
-		`2 slug [] b ()`,
-		`3 slug ["x","y"] b #x #y (tagged)`,
-		`4 other ["x","y"] b #x #y (clearer)`,
+		`1 [] a (first)`,
+		`2 [] b ()`,
+		`3 ["x","y"] b #x #y (tagged)`,
 	}, "\n"))
 }
 
 func TestNoChangeNoRevision(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("text #a\n", "slug")
+	id := c.create("text #a\n")
 	before := c.state()
 	c.witt("text #a\n", "update", id, "-m", "why")
 	c.witt(c.read(id), "update", id)
-	c.witt("", "rename", id, "Slug")
 	equal(t, "state", c.state(), before)
 }
 
 func TestHistory(t *testing.T) {
 	c := newCLI(t)
-	id := c.create("a\n", "slug")
+	id := c.create("a\n")
 	c.witt("b\n", "update", id, "-m", "new\tfacts")
-	c.witt("", "rename", id, "other", "-m", "clearer")
 	c.create("another note\n", "-m", "not here")
 	output := c.witt("", "history", id)
 	times := regexp.MustCompile(`\t\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\t`)
-	equal(t, "output", times.ReplaceAllString(output, " TIME "), "3 TIME clearer\n2 TIME new facts\n1 TIME \n")
+	equal(t, "output", times.ReplaceAllString(output, " TIME "), "2 TIME new facts\n1 TIME \n")
 	c.refuses("", "history", "nope00")
 	c.refuses("", "history")
 }
@@ -339,7 +276,7 @@ func TestRestoreRevision(t *testing.T) {
 	c.witt("new\n", "update", id)
 	c.witt(c.witt("", "read", id, "--rev", "1"), "update", id, "-m", "back")
 	contains(t, c.read(id), "old")
-	equal(t, "revisions", c.revisions(), "1  [\"a\"] old #a ()\n2  [] new ()\n3  [\"a\"] old #a (back)")
+	equal(t, "revisions", c.revisions(), "1 [\"a\"] old #a ()\n2 [] new ()\n3 [\"a\"] old #a (back)")
 }
 
 // storage
@@ -357,8 +294,8 @@ func TestHomeMayHaveAnyName(t *testing.T) {
 	c := newCLI(t)
 	c.wittHome = filepath.Join(c.home, "my notes?a=1&b#c%20 заметки")
 	c.setenv("WITT_HOME", c.wittHome)
-	id := c.create("text\n", "slug")
-	equal(t, "slug", c.slug(id), "slug")
+	id := c.create("text\n")
+	equal(t, "content", c.query("SELECT content FROM notes WHERE short_id = ?", id), "text")
 }
 
 func TestCommandsWaitForEachOther(t *testing.T) {
@@ -506,23 +443,17 @@ func (c *cli) tags() string {
 	return notes[0].tags
 }
 
-// slug returns the slug of a note, which no command prints.
-func (c *cli) slug(id string) string {
-	c.t.Helper()
-	return c.query("SELECT coalesce(slug, '') FROM notes WHERE short_id = ?", id)
-}
-
 // revisions returns all revisions, the oldest first.
 func (c *cli) revisions() string {
 	c.t.Helper()
-	return c.query(`SELECT revision || ' ' || coalesce(slug, '') || ' ' || tags || ' ' || content || ' (' || coalesce(reason, '') || ')'
+	return c.query(`SELECT revision || ' ' || tags || ' ' || content || ' (' || coalesce(reason, '') || ')'
 		FROM revisions ORDER BY note_id, revision`)
 }
 
 // state returns all that the database has about the notes.
 func (c *cli) state() string {
 	c.t.Helper()
-	notes := c.query(`SELECT json_array(id, short_id, revision, slug, tags, content, updated_at) FROM notes ORDER BY id`)
+	notes := c.query(`SELECT json_array(id, short_id, revision, tags, content, updated_at) FROM notes ORDER BY id`)
 	return notes + "\n" + c.revisions()
 }
 

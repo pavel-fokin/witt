@@ -59,7 +59,7 @@ func (n notes) create(r *http.Request) (int, any, error) {
 	if body.Tags != nil {
 		return 0, nil, errOldPage
 	}
-	note, err := n.app.Create(r.Context(), body.Content, "", body.Reason)
+	note, err := n.app.Create(r.Context(), body.Content, body.Reason)
 	if err != nil {
 		return 0, nil, err
 	}

@@ -7,11 +7,10 @@ implementation.
 ## Commands
 
 ```
-witt create [slug] [-m reason] < content                # prints the new id
+witt create [-m reason] < content                       # prints the new id
 witt read <id> [--rev n]                                # prints the note
 witt history <id>                                       # revision, time, reason
 witt update <id> [-m reason] < content                  # prints the id
-witt rename <id> <slug> [-m reason]                     # prints the id
 witt search [--tags a,b] [query]                        # id, title, tags
 witt serve [--addr host:port]                           # notes in a browser
 witt help | -h | --help
@@ -32,11 +31,6 @@ arguments are errors. So is `witt` alone, which shows the usage.
 - A new id is 6 random characters of `0-9` and `a-z` without `i`, `l`,
   `o` and `u`, not used by another note. An id is found only exactly as
   it is written.
-- A slug is lowercase a-z, 0-9 and `-`, at most 40 characters. Any other
-  run of characters becomes one `-`, with none at the ends. A note may
-  have no slug.
-- No two notes have the same slug. `create` and `rename` refuse a taken
-  one and give the id of the note that has it.
 - Commands that run at the same time wait for each other.
 - The first command of a new witt brings an old database up to date. From
   version 2, which kept tags apart from the content, it writes them as the
@@ -86,12 +80,6 @@ id: 7k3mx9
 - Tags are lowercased and kept once each, in the order of the content. To
   change them, change the content.
 
-## Rename
-
-`rename` changes the slug, not the id or the content, and does not move
-the note in the `search` order. It is an error if the slug comes out
-empty or another note has it.
-
 ## Search
 
 - Prints one line per note: id, title and tags, separated by tabs, tags
@@ -106,9 +94,9 @@ empty or another note has it.
 
 ## Revisions
 
-- Every create, update and rename records a revision of the note: its
-  whole content, slug and tags, the time, and the reason given by `-m`.
-  A command that changes nothing records none.
+- Every create and update records a revision of the note: its whole
+  content and tags, the time, and the reason given by `-m`. A command
+  that changes nothing records none.
 - Revisions of a note are numbered from 1. They never change, except that
   the tags of old ones were moved into their content. A revision
   also records its `source`: `cli`, `web`, `api` (a program with the

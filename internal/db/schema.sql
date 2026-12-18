@@ -10,10 +10,10 @@ CREATE TABLE notes (
     short_id    TEXT    NOT NULL UNIQUE,       -- the id people and agents use
     user_id     TEXT    NOT NULL REFERENCES users (id),
     revision    INTEGER NOT NULL,
-    slug        TEXT,
+    slug        TEXT,                          -- no longer written or read
     tags        TEXT    NOT NULL DEFAULT '[]', -- JSON, the tags found in the content
     content     TEXT    NOT NULL,
-    updated_at  TEXT    NOT NULL,              -- a new slug does not count
+    updated_at  TEXT    NOT NULL,
     UNIQUE (user_id, slug)
 ) STRICT;
 
@@ -21,7 +21,7 @@ CREATE TABLE notes (
 CREATE TABLE revisions (
     note_id     TEXT    NOT NULL REFERENCES notes (id),
     revision    INTEGER NOT NULL,
-    slug        TEXT,
+    slug        TEXT,                  -- as in notes
     tags        TEXT    NOT NULL,      -- as in notes
     content     TEXT    NOT NULL,
     reason      TEXT,

@@ -70,7 +70,7 @@ func TestCreateTriesAnotherIDWhenTaken(t *testing.T) {
 		}
 		return nil
 	}
-	note, err := a.Create(t.Context(), "text", "", "")
+	note, err := a.Create(t.Context(), "text", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,34 +85,31 @@ func TestCreateTriesAnotherIDWhenTaken(t *testing.T) {
 // A note must not change without a revision that tells so.
 func TestNothingChangesWithoutRevision(t *testing.T) {
 	a, store := newApp(t)
-	note, err := a.Create(t.Context(), "text", "slug", "")
+	note, err := a.Create(t.Context(), "text", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	failure := errors.New("failure")
 	store.createRevision = func() error { return failure }
 
-	if _, err := a.Create(t.Context(), "new", "", ""); !errors.Is(err, failure) {
+	if _, err := a.Create(t.Context(), "new", ""); !errors.Is(err, failure) {
 		t.Errorf("create: %v, want %v", err, failure)
 	}
 	if _, err := a.Update(t.Context(), note.ShortID, 0, "new", ""); !errors.Is(err, failure) {
 		t.Errorf("update: %v, want %v", err, failure)
 	}
-	if err := a.Rename(t.Context(), note.ShortID, "new", ""); !errors.Is(err, failure) {
-		t.Errorf("rename: %v, want %v", err, failure)
-	}
 	notes, err := a.Search(t.Context(), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(notes) != 1 || notes[0].Revision != 1 || notes[0].Content != "text" || notes[0].Slug != "slug" || !reflect.DeepEqual(notes[0].UpdatedAt, note.UpdatedAt) {
+	if len(notes) != 1 || notes[0].Revision != 1 || notes[0].Content != "text" || !reflect.DeepEqual(notes[0].UpdatedAt, note.UpdatedAt) {
 		t.Errorf("notes = %v, want only %v", notes, note)
 	}
 }
 
 func TestUpdateChecksTheRevisionItStartedFrom(t *testing.T) {
 	a, _ := newApp(t)
-	note, err := a.Create(t.Context(), "one", "", "")
+	note, err := a.Create(t.Context(), "one", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +132,7 @@ func TestRevisionsHaveTheSourceOfTheApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	note, err := a.Create(t.Context(), "one", "", "")
+	note, err := a.Create(t.Context(), "one", "")
 	if err != nil {
 		t.Fatal(err)
 	}

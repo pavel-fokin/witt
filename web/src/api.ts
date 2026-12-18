@@ -1,6 +1,5 @@
 export type NoteSummary = {
   id: string;
-  slug: string;
   title: string;
   tags: string[];
   revision: number;
@@ -19,7 +18,7 @@ export type RevisionSummary = {
   length: number;
 };
 
-export type Revision = RevisionSummary & { slug: string; title: string; tags: string[]; content: string };
+export type Revision = RevisionSummary & { title: string; tags: string[]; content: string };
 
 /** The server finds the tags in the content. */
 export type NoteInput = { content: string; reason?: string };

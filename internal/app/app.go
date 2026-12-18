@@ -61,17 +61,14 @@ func (a *App) WithSource(source string) *App {
 // User returns the local user.
 func (a *App) User() core.User { return a.user }
 
-// Create makes a note. The slug may be any text, or "" for none.
-func (a *App) Create(ctx context.Context, content, slug, reason string) (core.Note, error) {
+// Create makes a note.
+func (a *App) Create(ctx context.Context, content, reason string) (core.Note, error) {
 	now := now()
-	note, err := core.NewNote(a.user.ID, content, slug, now)
+	note, err := core.NewNote(a.user.ID, content, now)
 	if err != nil {
 		return core.Note{}, err
 	}
 	err = a.store.InTx(ctx, func(s core.Store) error {
-		if err := checkSlugIsFree(ctx, s, note); err != nil {
-			return err
-		}
 		err := s.CreateNote(ctx, note)
 		for errors.Is(err, core.ErrShortIDTaken) {
 			note.ShortID = core.NewShortID()
@@ -124,14 +121,6 @@ func (a *App) Update(ctx context.Context, id string, revision int, content, reas
 	})
 }
 
-// Rename changes the slug of a note.
-func (a *App) Rename(ctx context.Context, id, slug, reason string) error {
-	_, err := a.change(ctx, id, reason, func(note *core.Note, _ time.Time) (bool, error) {
-		return note.Rename(slug)
-	})
-	return err
-}
-
 // change saves what edit does to a note, together with a revision, if edit
 // reports that the note has changed. It returns the note as it is after that.
 func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Note, time.Time) (bool, error)) (core.Note, error) {
@@ -145,9 +134,6 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 		changed, err := edit(&note, now)
 		result = note
 		if err != nil || !changed {
-			return err
-		}
-		if err := checkSlugIsFree(ctx, s, note); err != nil {
 			return err
 		}
 		if err := s.UpdateNote(ctx, note); err != nil {
@@ -186,25 +172,6 @@ func (a *App) note(ctx context.Context, s core.Store, id string) (core.Note, err
 		return core.Note{}, core.Errorf(core.NotFound, "no note %q", id)
 	}
 	return note, err
-}
-
-// checkSlugIsFree returns an error if another note has the slug. The error gives
-// the id of that note, so that it can be read.
-func checkSlugIsFree(ctx context.Context, s core.Store, note core.Note) error {
-	if note.Slug == "" {
-		return nil
-	}
-	owner, err := s.NoteBySlug(ctx, note.UserID, note.Slug)
-	if errors.Is(err, core.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if owner.ID != note.ID {
-		return core.Errorf(core.Conflict, "the slug %q is taken by the note %q", note.Slug, owner.ShortID)
-	}
-	return nil
 }
 
 // now is cut to the millisecond, which is what the store keeps.
