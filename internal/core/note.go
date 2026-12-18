@@ -34,6 +34,7 @@ type Note struct {
 const (
 	SourceCLI = "cli"
 	SourceWeb = "web"
+	SourceAPI = "api" // a program with the API token
 )
 
 // Revision is a state that a note has had.

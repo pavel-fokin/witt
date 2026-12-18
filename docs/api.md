@@ -1,0 +1,157 @@
+# witt HTTP API
+
+The JSON API that `witt serve` gives under `/api`. The web page uses it,
+and so can a program, such as an agent's adapter. `internal/server`
+tests check it.
+
+## Access
+
+A local server, one without the settings below, needs no credentials.
+Its default address is loopback, which only this computer can reach. A
+request is refused with 403 unless its `Host` is `localhost` or an IP
+address.
+
+A hosted server has these environment variables:
+
+| Variable              | What it is                                              |
+| --------------------- | ------------------------------------------------------- |
+| `WITT_PUBLIC_HOST`    | The domain name it serves, such as `witt.example.com`   |
+| `WITT_LOGIN_USER`     | The username of the web sign-in                         |
+| `WITT_LOGIN_PASSWORD` | The password, at least 15 characters                    |
+| `WITT_API_TOKEN`      | Optional: the token for programs, at least 32 printable ASCII characters without spaces |
+
+The first three go together. The token needs them too. Make the token
+random, such as with `openssl rand -hex 32`: wrong tokens are not
+counted, so only its length keeps it from being guessed. If the settings
+are incomplete or invalid, `witt serve` does not start.
+
+A hosted server answers only requests whose `Host` is
+`WITT_PUBLIC_HOST`, and refuses any other with 403. The page signs in
+with a form and keeps a session in a cookie. A program sends the token
+in every request instead:
+
+```
+Authorization: Bearer <WITT_API_TOKEN>
+```
+
+- A request with an `Authorization` header is judged by that header
+  alone, even if it has a session cookie too. If the header is not
+  `Bearer` with the token, or no token is set, the answer is 401 with
+  `WWW-Authenticate: Bearer realm="witt"`.
+- A request with neither the header nor a session gets 401.
+- The token works only under `/api`, not for the page.
+- Revisions made with the token have the source `api`. Those made
+  through the page have `web`.
+- A write request whose `Origin` or `Sec-Fetch-Site` header says it
+  comes from another site gets 403. A program should send neither.
+- Answers have `Cache-Control: no-store`.
+
+## Conventions
+
+- Bodies are JSON. A request with a body must have
+  `Content-Type: application/json`, or it gets 415.
+- An error is answered with its status and `{"error": "<message>"}`. The
+  message is for a person.
+
+| Status | When                                                        |
+| ------ | ----------------------------------------------------------- |
+| 400    | The input is invalid: no content, a bad tag, bad JSON       |
+| 401    | No credentials, or wrong ones                               |
+| 403    | A host or an origin that is not allowed                     |
+| 404    | No such note or revision, or no such path                   |
+| 405    | A method that the path does not have                        |
+| 409    | The note was changed after the revision the edit started from |
+| 415    | A body that is not `application/json`                       |
+| 500    | Something failed on the server                              |
+| 503    | The session could not be checked (sign-in only)             |
+
+- A note id is the 6-character id, such as `7k3mx9`, exactly as written.
+- Times are UTC in the form `2026-12-16T10:15:30.000Z`.
+- Tags are lowercase, without `#`. They are written in the content as
+  `#tag`, and the server finds them there: no request sends them apart.
+- A note's title is the first non-blank line of its content, without its
+  leading `#`s.
+
+## Objects
+
+`NoteSummary`:
+
+```json
+{
+  "id": "7k3mx9",
+  "slug": "some-slug",
+  "title": "Title",
+  "tags": ["idea", "witt"],
+  "revision": 3,
+  "updatedAt": "2026-12-16T10:15:30.000Z"
+}
+```
+
+`slug` is `""` for a note without one. `revision` is the number of the
+latest revision.
+
+`Note` is a `NoteSummary` with `"content": "<markdown>"`.
+
+`RevisionSummary`:
+
+```json
+{
+  "number": 2,
+  "reason": "why it changed",
+  "source": "api",
+  "createdAt": "2026-12-16T10:15:30.000Z",
+  "length": 120
+}
+```
+
+`reason` is `""` if none was given. `source` is `cli`, `web`, `api`, or
+`""` for revisions made before it was recorded. `length` is that of the
+content, in characters.
+
+`Revision` is a `RevisionSummary` with the note as it was in it:
+`slug`, `title`, `tags` and `content`.
+
+## Endpoints
+
+### `GET /api/notes?q=<text>&tags=<a,b>`
+
+Searches the notes and returns an array of `NoteSummary`, the most
+recently updated first. Both parameters are optional; without them, all
+notes are returned.
+
+- `q` keeps the notes whose text has it, in any case. It is plain text,
+  not a pattern.
+- `tags` is a comma-separated list, without `#`, and keeps the notes that
+  have all of them. A value that cannot be a tag is a 400.
+
+### `POST /api/notes`
+
+Makes a note. The body is `{"content": "<markdown>", "reason": "<why>"}`;
+`reason` is optional. Answers 201 with the `Note`. The note has no slug.
+
+### `GET /api/notes/{id}`
+
+Returns the `Note`.
+
+### `PUT /api/notes/{id}`
+
+Replaces the whole content. The body is
+`{"content": "<markdown>", "reason": "<why>", "revision": <n>}`, where
+`revision` is the one the edit started from, as `GET` gave it, and is
+required. If the note has another revision by now, nothing changes and
+the answer is 409: read it again and redo the edit. Answers 200 with the
+`Note` as it is after the update. Content that does not differ makes no
+revision.
+
+### `GET /api/notes/{id}/revisions`
+
+Returns an array of `RevisionSummary`, the newest first.
+
+### `GET /api/notes/{id}/revisions/{number}`
+
+Returns the `Revision` with that number. To bring it back, `PUT` its
+content.
+
+### `GET /api/user`
+
+Returns `{"username": "local"}`, the owner of the notes.

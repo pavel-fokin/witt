@@ -13,7 +13,7 @@ export type RevisionSummary = {
   number: number;
   reason: string;
   /** "" for revisions made before the field existed. */
-  source: "web" | "cli" | "";
+  source: "web" | "cli" | "api" | "";
   createdAt: string;
   /** Of the content, in characters. */
   length: number;

@@ -25,7 +25,7 @@ func serve(ctx context.Context, a *app.App, store *db.DB, args []string) error {
 		return err
 	}
 	publicHost := os.Getenv("WITT_PUBLIC_HOST")
-	login, err := server.NewLogin(publicHost, os.Getenv("WITT_LOGIN_USER"), os.Getenv("WITT_LOGIN_PASSWORD"), store)
+	login, err := server.NewLogin(publicHost, os.Getenv("WITT_LOGIN_USER"), os.Getenv("WITT_LOGIN_PASSWORD"), os.Getenv("WITT_API_TOKEN"), store)
 	if err != nil {
 		return err
 	}

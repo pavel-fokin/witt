@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,10 +14,10 @@ const (
 	loginPassword = "example password +&"
 )
 
-func hostedClient(t *testing.T, path, password string) (*client, *Login) {
+func hostedClient(t *testing.T, path, password, token string) (*client, *Login) {
 	t.Helper()
 	c := newClientAt(t, built, path)
-	login, err := NewLogin(loginHost, "owner", password, c.db)
+	login, err := NewLogin(loginHost, "owner", password, token, c.db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +27,7 @@ func hostedClient(t *testing.T, path, password string) (*client, *Login) {
 
 func TestHostedSignIn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
-	c, _ := hostedClient(t, path, loginPassword)
+	c, _ := hostedClient(t, path, loginPassword, "")
 	host := []string{"Host", loginHost}
 	c.refused(c.send("GET", "/", "", "Host", "localhost"), 403)
 	c.refused(c.send("GET", "/login", "", "Host", "other.up.railway.app"), 403)
@@ -74,11 +75,11 @@ func TestHostedSignIn(t *testing.T) {
 	c.is(res, 503)
 	equal(t, "cookie on failed session write", res.header.Get("Set-Cookie"), "")
 
-	c, _ = hostedClient(t, path, loginPassword)
+	c, _ = hostedClient(t, path, loginPassword, "")
 	c.is(c.send("GET", "/", "", signedIn...), 200)
 	c.is(c.send("GET", "/api/notes", "", signedIn...), 200)
 
-	c, login := hostedClient(t, path, "a different password")
+	c, login := hostedClient(t, path, "a different password", "")
 	c.refused(c.send("GET", "/api/notes", "", signedIn...), 401)
 
 	now := time.Now()
@@ -89,7 +90,7 @@ func TestHostedSignIn(t *testing.T) {
 }
 
 func TestHostedSignInLimitsAttempts(t *testing.T) {
-	c, login := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword)
+	c, login := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, "")
 	post := []string{"Host", loginHost, "Content-Type", "application/x-www-form-urlencoded"}
 	for i := 0; i < loginLimit; i++ {
 		res := c.send("POST", "/login", "username=owner&password=incorrect", post...)
@@ -104,11 +105,66 @@ func TestHostedSignInLimitsAttempts(t *testing.T) {
 
 func TestHostedSignInRequiresCompleteConfig(t *testing.T) {
 	for _, host := range []string{"", "https://" + loginHost, "127.0.0.1", loginHost + ":443"} {
-		if _, err := NewLogin(host, "owner", loginPassword, nil); err == nil {
+		if _, err := NewLogin(host, "owner", loginPassword, "", nil); err == nil {
 			t.Errorf("host %q unexpectedly accepted", host)
 		}
 	}
-	if _, err := NewLogin(loginHost, "", "", nil); err == nil {
+	if _, err := NewLogin(loginHost, "", "", "", nil); err == nil {
 		t.Fatal("public host accepted without credentials")
+	}
+}
+
+const testToken = "0123456789abcdef0123456789abcdef-token"
+
+func TestAPIToken(t *testing.T) {
+	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, testToken)
+	bearer := func(header string) []string { return []string{"Host", loginHost, "Authorization", header} }
+	valid := bearer("Bearer " + testToken)
+
+	created := c.is(c.send("POST", "/api/notes", `{"content":"from a program"}`, valid...), 201)
+	id := created["id"].(string)
+	c.is(c.send("GET", "/api/notes", "", valid...), 200)
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"changed","revision":1}`, bearer("bearer "+testToken)...), 200)
+	revisions := c.list(c.send("GET", "/api/notes/"+id+"/revisions", "", valid...), 200)
+	equal(t, "source", revisions[0]["source"], any("api"))
+	equal(t, "token API cache control", c.send("GET", "/api/notes", "", valid...).header.Get("Cache-Control"), "no-store")
+
+	for _, header := range []string{"", "Bearer", "Bearer ", "Bearer wrong", "Bearer " + testToken + "x", "Basic " + testToken, testToken} {
+		res := c.send("GET", "/api/notes/"+id, "", bearer(header)...)
+		c.refused(res, 401)
+		equal(t, "challenge", res.header.Get("WWW-Authenticate"), `Bearer realm="witt"`)
+		if strings.Contains(res.body, testToken) {
+			t.Errorf("token in the answer to %q", header)
+		}
+	}
+	c.refused(c.send("POST", "/api/notes", `{"content":"blocked"}`, bearer("Bearer wrong")...), 401)
+	c.refused(c.send("GET", "/api/notes", "", "Host", loginHost), 401)
+	c.refused(c.send("GET", "/api/notes", "", "Host", "localhost", "Authorization", "Bearer "+testToken), 403)
+	c.is(c.send("GET", "/", "", valid...), 303)
+
+	body := url.Values{"username": {"owner"}, "password": {loginPassword}}.Encode()
+	res := c.send("POST", "/login", body, "Host", loginHost, "Content-Type", "application/x-www-form-urlencoded")
+	cookie, err := http.ParseSetCookie(res.header.Get("Set-Cookie"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := []string{"Host", loginHost, "Cookie", cookie.Name + "=" + cookie.Value}
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"by hand","revision":2}`, session...), 200)
+	revisions = c.list(c.send("GET", "/api/notes/"+id+"/revisions", "", session...), 200)
+	equal(t, "session source", revisions[0]["source"], any("web"))
+	c.refused(c.send("GET", "/api/notes", "", append(session, "Authorization", "Bearer wrong")...), 401)
+}
+
+func TestAPITokenNeedsConfig(t *testing.T) {
+	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, "")
+	c.refused(c.send("GET", "/api/notes", "", "Host", loginHost, "Authorization", "Bearer "), 401)
+
+	for _, token := range []string{"too short", strings.Repeat("a", 31), strings.Repeat("a", 32) + " b", strings.Repeat("a", 32) + "é"} {
+		if _, err := NewLogin(loginHost, "owner", loginPassword, token, nil); err == nil {
+			t.Errorf("token %q unexpectedly accepted", token)
+		}
+	}
+	if _, err := NewLogin("", "", "", testToken, nil); err == nil {
+		t.Error("token accepted without hosted sign-in")
 	}
 }

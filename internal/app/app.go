@@ -50,6 +50,14 @@ func createUser(ctx context.Context, store core.Store) (core.User, error) {
 	return user, err
 }
 
+// WithSource returns an App on the same notes whose revisions have another
+// source.
+func (a *App) WithSource(source string) *App {
+	other := *a
+	other.source = source
+	return &other
+}
+
 // User returns the local user.
 func (a *App) User() core.User { return a.user }
 

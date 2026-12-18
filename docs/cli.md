@@ -111,8 +111,9 @@ empty or another note has it.
   A command that changes nothing records none.
 - Revisions of a note are numbered from 1. They never change, except that
   the tags of old ones were moved into their content. A revision
-  also records its `source`: `cli`, `web`, or unknown for revisions made
-  before it was recorded. `history` does not print it.
+  also records its `source`: `cli`, `web`, `api` (a program with the
+  API token, see `api.md`), or unknown for revisions made before it was
+  recorded. `history` does not print it.
 - `history` prints one line per revision: its number, the time in UTC
   such as `2026-12-16T10:15:30Z`, and the reason, separated by tabs. The
   newest comes first. The reason is empty if there was none.
@@ -138,3 +139,5 @@ the address to open, and runs until interrupted with Ctrl-C or SIGTERM.
   This keeps a page of another site from using the server through a name
   that it controls. Writes from another origin are refused too.
 - Revisions made through the page have the source `web`.
+- `docs/api.md` describes the API, and the settings for hosting with a
+  sign-in and an API token.

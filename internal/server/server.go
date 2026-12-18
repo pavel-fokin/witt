@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/core"
 )
 
 // New returns a handler that serves the API under /api and the files of
@@ -19,20 +20,22 @@ import (
 // page work.
 //
 // By default the handler only allows local names and IP addresses. With login
-// configured, it serves the configured public host and requires a session.
+// configured, it serves the configured public host and requires a session, or
+// for the API the token. Revisions made with the token have the source api.
 func New(a *app.App, frontend fs.FS, login *Login) http.Handler {
 	r := chi.NewRouter()
-	var notes chi.Router = r
+	notes, pages := api(a), http.Handler(page(frontend))
 	var publicHost string
 	if login != nil {
 		publicHost = login.host
 		r.Use(hostedHeaders)
 		r.Get("/login", login.show)
 		r.Post("/login", login.signIn)
-		notes = r.With(login.protect)
+		notes = login.protectAPI(notes, api(a.WithSource(core.SourceAPI)))
+		pages = login.protect(pages)
 	}
-	notes.Mount("/api", api(a))
-	notes.Get("/*", page(frontend))
+	r.Mount("/api", notes)
+	r.Method(http.MethodGet, "/*", pages)
 
 	protection := http.NewCrossOriginProtection()
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -26,6 +26,7 @@ const (
 	loginLimit         = 10
 	loginWindow        = time.Minute
 	loginBodySize      = 4096
+	minTokenLength     = 32
 	sessionUnavailable = "Could not access your session. Try again."
 )
 
@@ -36,11 +37,17 @@ var loginPage = template.Must(template.New("login").Parse(loginHTML))
 
 var publicHostname = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
-// Login holds the credentials and sessions for a single hosted account.
+// tokenChars matches an API token: printable ASCII without spaces, so that
+// it fits in a header as it is.
+var tokenChars = regexp.MustCompile(`^[\x21-\x7e]+$`)
+
+// Login holds the credentials and sessions for a single hosted account, and
+// the token with which a program may use the API.
 type Login struct {
 	host     string
 	username [sha256.Size]byte
 	password [sha256.Size]byte
+	apiToken []byte // its SHA-256, nil without one
 	store    *db.DB
 
 	mu           sync.Mutex
@@ -48,13 +55,14 @@ type Login struct {
 	failuresTill time.Time
 }
 
-// NewLogin enables hosted sign-in only when all three settings are supplied.
-func NewLogin(host, username, password string, store *db.DB) (*Login, error) {
-	if host == "" && username == "" && password == "" {
+// NewLogin enables hosted sign-in only when the host, username and password
+// are all supplied. The API token is optional, and only works with them.
+func NewLogin(host, username, password, token string, store *db.DB) (*Login, error) {
+	if host == "" && username == "" && password == "" && token == "" {
 		return nil, nil
 	}
 	if strings.TrimSpace(username) == "" || password == "" || host == "" {
-		return nil, errors.New("set WITT_PUBLIC_HOST, WITT_LOGIN_USER and WITT_LOGIN_PASSWORD together")
+		return nil, errors.New("set WITT_PUBLIC_HOST, WITT_LOGIN_USER and WITT_LOGIN_PASSWORD together; WITT_API_TOKEN needs them too")
 	}
 	if len(host) > 253 || !publicHostname.MatchString(host) || allowedHost(host) {
 		return nil, errors.New("WITT_PUBLIC_HOST must be a domain name without a scheme, port or path")
@@ -66,12 +74,50 @@ func NewLogin(host, username, password string, store *db.DB) (*Login, error) {
 	if strings.ContainsAny(username, "\r\n") || strings.ContainsAny(password, "\r\n") || len(form.Encode()) > loginBodySize {
 		return nil, errors.New("the hosted username and password must fit in a single-line input and a 4 KB form")
 	}
-	return &Login{
+	login := &Login{
 		host:     host,
 		username: sha256.Sum256([]byte(username)),
 		password: sha256.Sum256([]byte(password)),
 		store:    store,
-	}, nil
+	}
+	if token != "" {
+		if len(token) < minTokenLength || !tokenChars.MatchString(token) {
+			return nil, errors.New("WITT_API_TOKEN must be at least 32 characters, printable and without spaces")
+		}
+		hash := sha256.Sum256([]byte(token))
+		login.apiToken = hash[:]
+	}
+	return login, nil
+}
+
+// protectAPI serves a request that has the API token with byToken, and leaves
+// one without an Authorization header to protect, which serves it with
+// bySession if it has a session. A request with the header is judged by it
+// alone.
+func (l *Login) protectAPI(bySession, byToken http.Handler) http.Handler {
+	bySession = l.protect(bySession)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, found := r.Header["Authorization"]; !found {
+			bySession.ServeHTTP(w, r)
+			return
+		}
+		if l.hasToken(r.Header.Get("Authorization")) {
+			byToken.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Bearer realm="witt"`)
+		write(w, http.StatusUnauthorized, errorJSON{"The API token is missing or incorrect."})
+	})
+}
+
+// hasToken reports whether an Authorization header carries the API token.
+func (l *Login) hasToken(header string) bool {
+	scheme, token, found := strings.Cut(header, " ")
+	if l.apiToken == nil || !found || !strings.EqualFold(scheme, "Bearer") {
+		return false
+	}
+	hash := sha256.Sum256([]byte(token))
+	return subtle.ConstantTimeCompare(hash[:], l.apiToken) == 1
 }
 
 func (l *Login) protect(next http.Handler) http.Handler {
