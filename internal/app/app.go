@@ -173,7 +173,7 @@ func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.N
 func (a *App) note(ctx context.Context, s core.Store, id string) (core.Note, error) {
 	note, err := s.Note(ctx, a.user.ID, id)
 	if errors.Is(err, core.ErrNotFound) {
-		return core.Note{}, core.Errorf(core.NotFound, "no note %q", id)
+		return core.Note{}, core.Errorf(core.NotFound, "no note with id %q", id)
 	}
 	return note, err
 }
