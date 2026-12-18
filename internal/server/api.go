@@ -30,7 +30,7 @@ func api(a *app.App) http.Handler {
 	return r
 }
 
-var errOldPage = core.Errorf(core.Invalid, "This page is from an older witt. Reload it: your text is kept in this browser.")
+var errTagsField = core.Errorf(core.Invalid, "Leave out tags: they are read from the content, where they are written as #tag.")
 
 // notes has the handlers of the API.
 type notes struct{ app *app.App }
@@ -57,7 +57,7 @@ func (n notes) create(r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	if body.Tags != nil {
-		return 0, nil, errOldPage
+		return 0, nil, errTagsField
 	}
 	note, err := n.app.Create(r.Context(), body.Content, body.Reason)
 	if err != nil {
@@ -83,7 +83,7 @@ func (n notes) update(r *http.Request) (int, any, error) {
 		return 0, nil, core.Errorf(core.Invalid, "The revision that the edit started from is missing.")
 	}
 	if body.Tags != nil {
-		return 0, nil, errOldPage
+		return 0, nil, errTagsField
 	}
 	note, err := n.app.Update(r.Context(), chi.URLParam(r, "id"), body.Revision, body.Content, body.Reason)
 	if err != nil {

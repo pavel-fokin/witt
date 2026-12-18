@@ -125,7 +125,9 @@ notes are returned.
 ### `POST /api/notes`
 
 Makes a note. The body is `{"content": "<markdown>", "reason": "<why>"}`;
-`reason` is optional. Answers 201 with the `Note`.
+`reason` is optional. Leave `tags` out of the body, even empty: tags are
+written in the content as `#tag`, and a body with them gets 400. Answers
+201 with the `Note`.
 
 ### `GET /api/notes/{id}`
 
@@ -136,11 +138,12 @@ Returns the `Note`.
 Replaces the whole content. The body is
 `{"content": "<markdown>", "reason": "<why>", "revision": <n>}`, where
 `revision` is the one the edit started from, as `GET` gave it, and is
-required. If the note has another revision by now, nothing changes and
-the answer is 409: read it again and redo the edit. Answers 200 with the
-`Note` as it is after the update. Content that does not differ makes no
-revision. If the content is already what is sent, the answer is 200
-whatever the revision, so a repeated request is safe.
+required. A body with `tags` gets 400, as for `POST`. If the note has
+another revision by now, nothing changes and the answer is 409: read it
+again and redo the edit. Answers 200 with the `Note` as it is after the
+update. Content that does not differ makes no revision. If the content is
+already what is sent, the answer is 200 whatever the revision, so a
+repeated request is safe.
 
 ### `GET /api/notes/{id}/revisions`
 

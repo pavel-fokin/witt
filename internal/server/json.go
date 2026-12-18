@@ -44,7 +44,7 @@ type revisionJSON struct {
 type newNoteJSON struct {
 	Content string          `json:"content"`
 	Reason  string          `json:"reason"`
-	Tags    json.RawMessage `json:"tags"` // only a page from before tags were in the content sends them
+	Tags    json.RawMessage `json:"tags"` // refused in any form: tags are written in the content
 }
 
 // editJSON is what a client sends to change a note.

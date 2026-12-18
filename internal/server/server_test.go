@@ -171,17 +171,21 @@ func TestNoteWithoutTagsHasEmptyList(t *testing.T) {
 	}
 }
 
+const tagsMessage = "Leave out tags: they are read from the content, where they are written as #tag."
+
 func TestCreateRefuses(t *testing.T) {
 	c := newClient(t, built)
 	for _, body := range []string{
 		`{"content":"  \n"}`,
-		`{"content":"x","tags":[]}`, // from an old page
+		`{"content":"x","tags":[]}`,
+		`{"content":"x","tags":null}`,
 		`{not json`,
 		``,
 	} {
 		c.refused(c.send("POST", "/api/notes", body, "Content-Type", "application/json"), 400)
 	}
 	equal(t, "message", c.refused(c.send("POST", "/api/notes", `{"content":""}`), 400), "no content")
+	equal(t, "tags message", c.refused(c.send("POST", "/api/notes", `{"content":"x","tags":["a"]}`), 400), tagsMessage)
 	equal(t, "notes", len(c.list(c.send("GET", "/api/notes", ""), 200)), 0)
 }
 
@@ -260,7 +264,9 @@ func TestUpdateRefuses(t *testing.T) {
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two"}`), 400)
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":0}`), 400)
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"  ","revision":1}`), 400)
-	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":[],"revision":1}`), 400) // from an old page
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":[],"revision":1}`), 400)
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":null,"revision":1}`), 400)
+	equal(t, "tags message", c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","tags":["a"],"revision":1}`), 400), tagsMessage)
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":`), 400)
 	c.refused(c.send("PUT", "/api/notes/nope", `{"content":"two","revision":1}`), 404)
 	equal(t, "content", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["content"], any("one"))
