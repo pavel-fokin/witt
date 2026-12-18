@@ -31,6 +31,16 @@ it. Cleanup rewrites code, so a review before it checks code that will
 be gone and misses what the cleanup broke. If the user asks for the
 other order, say so before starting.
 
+Run each step in a subagent, so it sees the change without the reasoning
+that produced it. The main agent applies the fixes it agrees with and
+skips any that would change agreed behaviour. Where the agent has a
+built-in command for a step, use it: in Claude Code `/simplify`, then
+`/code-review`; in Codex, a subagent given the simplify rules below,
+then `/review`. A pass over the diff in the main conversation counts as
+neither step. If subagents are not available, say so before doing the
+step in the main conversation. Report what each step found and what was
+fixed or skipped.
+
 Writing and simplifying are separate steps: first make it work, then
 make it simple, before the next piece of work builds on it. Do not
 simplify in the middle of fixing a bug, or if nothing has changed since
