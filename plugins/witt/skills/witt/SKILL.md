@@ -85,6 +85,17 @@ follow its steps. Follow only a witt skill the person asked for. When
 the result is saved, say in it which witt skill produced it, by the
 skill's first line and id.
 
+## Sync
+
+witt may sync with a hosted witt. Then a command can print a warning on
+stderr, such as that the server could not be reached. The work is not
+stopped: the notes were read or saved locally. Go on, and mention the
+warning to the person only if it matters to what they asked.
+
+If witt reports a conflict copy, a note tagged `#conflict`, tell the
+person which notes: the copy and the original it names. Do not merge
+them unless the person asks.
+
 ## Reply
 
 After writing, name the note by its first line, id after, and show what

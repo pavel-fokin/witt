@@ -110,6 +110,37 @@ id: 7k3mx9
 - To bring an old revision back, pass it to `update`. That makes a new
   revision.
 
+## Remote
+
+A remote is a hosted witt that the notes are synced with. It is set in
+the file `$WITT_HOME/remote`, made by hand: lines `key = value`, with the
+keys `url` and `token`. Blank lines and lines starting with `#` are
+skipped. A missing `url` or `token`, or another key, is an error.
+
+- Without the file a command makes no network request and prints nothing
+  about sync.
+- If group or others have any access to the file, a command does not sync. It
+  prints a warning on stderr that names the file and its permissions, and
+  does the rest of its work.
+- `read`, `search` and `history` sync before they run. `create` and
+  `update` sync after they have saved and printed their result. `help`
+  and `serve` do not sync.
+- A sync is limited to about two seconds. If the server cannot be
+  reached, answers with an error or the time runs out, the command still
+  does its work and prints its usual output. It prints a warning on
+  stderr. Its exit status is that of the command itself, so a failed sync
+  alone does not make it non-zero. A write is saved locally whether or not
+  the sync works.
+- A note keeps its id and all its revisions on both sides. A revision
+  made by the CLI keeps the source `cli` on the server.
+- A note changed on both sides becomes the server's version. The local
+  text is saved as a new note tagged `conflict`, which names the original
+  id, and stderr names both ids. A note with the same id on both sides
+  but a different first revision is left as it is on both, and stderr
+  names the id.
+- Warnings go to stderr only. stdout is the same with and without a
+  remote.
+
 ## Serve
 
 `witt serve [--addr host:port]` shows the notes in a web page and gives

@@ -1,0 +1,206 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/core"
+	"github.com/pavel-fokin/witt/internal/db"
+	"github.com/pavel-fokin/witt/internal/server"
+)
+
+// These tests run witt against a real hosted server in this process.
+
+const syncToken = "0123456789abcdef0123456789abcdef0123"
+
+// hosted starts the server and returns its notes and its address.
+func hosted(t *testing.T) (*app.App, *httptest.Server) {
+	t.Helper()
+	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	a, err := app.New(t.Context(), d, core.SourceWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := server.NewLogin("witt.example.com", "owner", "example password +&", syncToken, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := server.New(a, fstest.MapFS{"index.html": {Data: []byte("x")}}, login)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = "witt.example.com"
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	return a, ts
+}
+
+// remoteFile writes $WITT_HOME/remote with the mode.
+func (c *cli) remoteFile(url string, mode os.FileMode) {
+	c.t.Helper()
+	if err := os.MkdirAll(c.wittHome, 0o700); err != nil {
+		c.t.Fatal(err)
+	}
+	path := filepath.Join(c.wittHome, "remote")
+	if err := os.WriteFile(path, []byte("url = "+url+"\ntoken = "+syncToken+"\n"), mode); err != nil {
+		c.t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// deadServer returns the address of a server that is not running.
+func deadServer(t *testing.T) string {
+	ts := httptest.NewServer(http.NotFoundHandler())
+	ts.Close()
+	return ts.URL
+}
+
+func TestSyncCreateReachesTheServer(t *testing.T) {
+	server, ts := hosted(t)
+	c := newCLI(t)
+	c.remoteFile(ts.URL, 0o600)
+	id := c.create("# Made here\n")
+	note, err := server.Read(t.Context(), id)
+	if err != nil || note.Content != "# Made here" {
+		t.Fatalf("server note = %+v, %v", note, err)
+	}
+	equal(t, "source on the server", firstSource(t, server, id), core.SourceCLI)
+}
+
+func firstSource(t *testing.T, a *app.App, id string) string {
+	t.Helper()
+	revisions, err := a.History(t.Context(), id)
+	if err != nil || len(revisions) == 0 {
+		t.Fatalf("history = %v, %v", revisions, err)
+	}
+	return revisions[0].Source
+}
+
+func TestSyncReadSeesTheServer(t *testing.T) {
+	server, ts := hosted(t)
+	c := newCLI(t)
+	c.remoteFile(ts.URL, 0o600)
+	id := c.create("one\n")
+	if _, err := server.Update(t.Context(), id, 1, "two", "web edit"); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, c.read(id), "two")
+	contains(t, c.witt("", "history", id), "web edit")
+}
+
+func TestSyncSearchSeesTheServer(t *testing.T) {
+	server, ts := hosted(t)
+	c := newCLI(t)
+	c.remoteFile(ts.URL, 0o600)
+	n, err := server.Create(t.Context(), "from the server", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "ids", c.ids(), n.ShortID)
+}
+
+func TestSyncUpdateReachesTheServer(t *testing.T) {
+	server, ts := hosted(t)
+	c := newCLI(t)
+	c.remoteFile(ts.URL, 0o600)
+	id := c.create("one\n")
+	c.witt("two\n", "update", "-m", "later", id)
+	note, err := server.Read(t.Context(), id)
+	if err != nil || note.Content != "two" {
+		t.Fatalf("server note = %+v, %v", note, err)
+	}
+}
+
+func TestSyncServerDown(t *testing.T) {
+	c := newCLI(t)
+	c.remoteFile(deadServer(t), 0o600)
+
+	stdout, stderr, err := c.run("saved anyway\n", "create")
+	if err != nil {
+		t.Fatalf("create: %v: %s", err, stderr)
+	}
+	id := strings.TrimSpace(stdout)
+	contains(t, stderr, "witt: warning: ")
+	equal(t, "ids", c.ids(), id)
+
+	stdout, stderr, err = c.run("", "search")
+	if err != nil {
+		t.Fatalf("search: %v: %s", err, stderr)
+	}
+	contains(t, stdout, id)
+	contains(t, stderr, "witt: warning: ")
+}
+
+func TestSyncHangingServerEndsAtTheDeadline(t *testing.T) {
+	release := make(chan struct{})
+	hang := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	t.Cleanup(hang.Close)
+	t.Cleanup(func() { close(release) })
+
+	c := newCLI(t)
+	c.setenv("WITT_TEST_SYNC_TIMEOUT", "300ms")
+	c.remoteFile(hang.URL, 0o600)
+
+	start := time.Now()
+	stdout, stderr, err := c.run("text\n", "create")
+	if err != nil {
+		t.Fatalf("create: %v: %s", err, stderr)
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("create took %v", took)
+	}
+	contains(t, stderr, "witt: warning: ")
+	equal(t, "ids", c.ids(), strings.TrimSpace(stdout))
+}
+
+func TestSyncRefusesAWorldReadableFile(t *testing.T) {
+	server, ts := hosted(t)
+	c := newCLI(t)
+	c.remoteFile(ts.URL, 0o644)
+	id := c.create("text\n")
+	_, stderr, err := c.run("", "read", id)
+	if err != nil {
+		t.Fatalf("read: %v: %s", err, stderr)
+	}
+	contains(t, stderr, "witt: warning: ")
+	contains(t, stderr, "remote")
+	if notes, _ := server.Search(t.Context(), "", nil); len(notes) != 0 {
+		t.Errorf("the server has %d notes, want none", len(notes))
+	}
+}
+
+func TestNoRemoteNoWarning(t *testing.T) {
+	c := newCLI(t)
+	for _, args := range [][]string{{"create"}, {"search"}, {"help"}} {
+		_, stderr, err := c.run("text\n", args...)
+		if err != nil {
+			t.Fatalf("%v: %v: %s", args, err, stderr)
+		}
+		equal(t, "stderr", stderr, "")
+	}
+}
+
+func TestHelpAndServeDoNotSync(t *testing.T) {
+	c := newCLI(t)
+	c.remoteFile(deadServer(t), 0o600)
+	_, stderr, err := c.run("", "help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "stderr", stderr, "")
+	s := c.serve("--addr", "127.0.0.1:0")
+	s.stop(t, os.Interrupt)
+	equal(t, "serve stderr", s.stderr.String(), "")
+}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -26,6 +27,8 @@ func api(a *app.App) http.Handler {
 	r.Get("/notes/{id}", handle(s.read))
 	r.Put("/notes/{id}", handle(s.update))
 	r.Get("/notes/{id}/revisions", handle(s.history))
+	r.Get("/notes/{id}/history", handle(s.fullHistory))
+	r.Post("/notes/{id}/revisions", handle(s.append))
 	r.Get("/notes/{id}/revisions/{number}", handle(s.revision))
 	return r
 }
@@ -98,6 +101,40 @@ func (n notes) history(r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	return http.StatusOK, each(revisions, toRevisionSummary), nil
+}
+
+// fullHistory returns the revisions with their content, the oldest first. It
+// is what another witt reads to sync.
+func (n notes) fullHistory(r *http.Request) (int, any, error) {
+	revisions, err := n.app.History(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	slices.Reverse(revisions)
+	return http.StatusOK, each(revisions, toFullRevision), nil
+}
+
+// append adds revisions that another witt made. It is what that witt does
+// to sync. The revisions keep their source, so the token does not turn them
+// into "api".
+func (n notes) append(r *http.Request) (int, any, error) {
+	var body appendJSON
+	if err := read(r, &body); err != nil {
+		return 0, nil, err
+	}
+	revisions, err := toRevisions(body.Revisions)
+	if err != nil {
+		return 0, nil, err
+	}
+	note, err := n.app.Append(r.Context(), chi.URLParam(r, "id"), body.After, revisions)
+	if err != nil {
+		return 0, nil, err
+	}
+	status := http.StatusOK
+	if body.After == 0 {
+		status = http.StatusCreated
+	}
+	return status, toNote(note), nil
 }
 
 func (n notes) revision(r *http.Request) (int, any, error) {

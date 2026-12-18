@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // These tests check the witt command against docs/cli.md. They run it as a
@@ -24,6 +25,11 @@ const runMain = "WITT_TEST_RUN_MAIN"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(runMain) != "" {
+		// The sync deadline has no flag or variable of its own, so the
+		// tests shorten it here, in the subprocess only.
+		if d, err := time.ParseDuration(os.Getenv("WITT_TEST_SYNC_TIMEOUT")); err == nil {
+			syncTimeout = d
+		}
 		main()
 		return
 	}
@@ -35,7 +41,9 @@ func TestMain(m *testing.M) {
 func TestHelp(t *testing.T) {
 	c := newCLI(t)
 	for _, command := range []string{"help", "-h", "--help"} {
-		contains(t, c.witt("", command), "search")
+		out := c.witt("", command)
+		contains(t, out, "search")
+		contains(t, out, "$WITT_HOME/remote")
 	}
 }
 

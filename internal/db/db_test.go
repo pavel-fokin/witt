@@ -304,3 +304,67 @@ func TestOldDatabaseIsMigratedByProcessesAtOnce(t *testing.T) {
 		t.Errorf("the copy has version %d and %q, want 2 and the old text", version, content)
 	}
 }
+
+func TestSetNoteSkipsTheRevisionCheck(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	note := addNote(t, d, user)
+	note.Revision, note.Content, note.Tags = 5, "other #c", []string{"c"}
+	note.UpdatedAt = now.Add(time.Hour)
+	if err := d.SetNote(t.Context(), note); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
+		t.Errorf("note = %v, %v, want %v", got, err, note)
+	}
+	note.Revision = 2 // going back is fine too
+	if err := d.SetNote(t.Context(), note); err != nil {
+		t.Errorf("going back: %v", err)
+	}
+}
+
+func TestSetNoteOfMissingNote(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	note, err := core.NewNote(addUser(t, d, "one").ID, "text", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetNote(t.Context(), note); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("got %v, want %v", err, core.ErrNotFound)
+	}
+}
+
+func TestDeleteRevisionsAfter(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	note := addNote(t, d, user)
+	other := addNote(t, d, user)
+	for _, n := range []core.Note{note, other} {
+		for i := 1; i <= 4; i++ {
+			rev := core.Revision{NoteID: n.ID, Number: i, Content: "text", CreatedAt: now}
+			if err := d.CreateRevision(t.Context(), rev); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := d.DeleteRevisionsAfter(t.Context(), note.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	numbers := func(n core.Note) []int {
+		revisions, err := d.Revisions(t.Context(), n.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for _, r := range revisions {
+			got = append(got, r.Number)
+		}
+		return got
+	}
+	if got := numbers(note); !reflect.DeepEqual(got, []int{2, 1}) {
+		t.Errorf("revisions = %v, want [2 1]", got)
+	}
+	if got := numbers(other); !reflect.DeepEqual(got, []int{4, 3, 2, 1}) {
+		t.Errorf("revisions of the other note = %v, want all four", got)
+	}
+}

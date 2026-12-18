@@ -82,11 +82,13 @@ Authorization: Bearer <WITT_API_TOKEN>
   "title": "Title",
   "tags": ["idea", "witt"],
   "revision": 3,
+  "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
   "updatedAt": "2026-12-16T10:15:30.000Z"
 }
 ```
 
-`revision` is the number of the latest revision.
+`revision` is the number of the latest revision. `hash` is the SHA-256 of
+the content, in lowercase hex.
 
 `Note` is a `NoteSummary` with `"content": "<markdown>"`.
 
@@ -148,6 +150,28 @@ repeated request is safe.
 ### `GET /api/notes/{id}/revisions`
 
 Returns an array of `RevisionSummary`, the newest first.
+
+### `GET /api/notes/{id}/history`
+
+Returns all revisions with their content, the oldest first, as an array of
+`{"number": 1, "content": "<markdown>", "reason": "", "source": "cli",
+"createdAt": "2026-12-16T10:15:30.000Z"}`. One witt reads it from another
+to sync. Answers 404 for an unknown note.
+
+### `POST /api/notes/{id}/revisions`
+
+Adds revisions that another witt made, as it reads them from `GET
+/api/notes/{id}/history`. The body is `{"after": <m>, "revisions": [{"number":
+<m+1>, "content": "<markdown>", "reason": "", "source": "cli", "createdAt":
+"2026-12-16T10:15:30.000Z"}, ...]}`. The revisions keep their content
+exactly as sent, and their reason, source and time, and are numbered `m+1`, `m+2` and so on. `after` is the
+revision that the note has now. If `after` is 0, the note is made, with
+`id` as its id, which must be a short id. Answers 201 with the `Note` when
+it made the note, 200 when it added to one. The answer is 400 for an id
+that is not a short id, no revisions, numbers that do not follow `after`,
+an unknown `source`, a `createdAt` that is not a date in this form, or
+blank content, and 409 if the note is not at revision `after` (a
+missing note is at 0) or the id is taken by another note.
 
 ### `GET /api/notes/{id}/revisions/{number}`
 

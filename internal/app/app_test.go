@@ -5,7 +5,9 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/db"
@@ -165,4 +167,291 @@ func TestRevisionsHaveTheSourceOfTheApp(t *testing.T) {
 	if err != nil || len(revisions) != 2 || revisions[0].Source != core.SourceWeb || revisions[1].Source != core.SourceCLI {
 		t.Errorf("revisions = %+v, %v, want one from the web after one from the CLI", revisions, err)
 	}
+}
+
+// at returns a time of the test day, as another witt would have kept it.
+func at(minute int) time.Time { return time.Date(2026, 12, 16, 10, minute, 30, 0, time.UTC) }
+
+// sameNote reports whether two notes are the same, whether the store or the
+// code gave them: a store gives no tags as an empty list.
+func sameNote(a, b core.Note) bool {
+	return a.ID == b.ID && a.ShortID == b.ShortID && a.Revision == b.Revision && a.Content == b.Content &&
+		slices.Equal(a.Tags, b.Tags) && a.UpdatedAt.Equal(b.UpdatedAt)
+}
+
+func isKind(err error, kind core.Kind) bool {
+	e, ok := errors.AsType[core.Error](err)
+	return ok && e.Kind == kind
+}
+
+// checkHistory fails unless the note has revisions with these contents, sources
+// and times, the oldest first.
+func checkHistory(t *testing.T, a *App, id string, want ...core.Revision) {
+	t.Helper()
+	history, err := a.History(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(history)
+	if len(history) != len(want) {
+		t.Fatalf("history of %s has %d revisions, want %d: %+v", id, len(history), len(want), history)
+	}
+	for i, got := range history {
+		w := want[i]
+		if got.Number != i+1 || got.Content != w.Content || got.Reason != w.Reason || got.Source != w.Source || !w.CreatedAt.IsZero() && !got.CreatedAt.Equal(w.CreatedAt) {
+			t.Errorf("revision %d = %+v, want %+v", i+1, got, w)
+		}
+	}
+}
+
+func TestAppendToANote(t *testing.T) {
+	a, _ := newApp(t)
+	note, err := a.Create(t.Context(), "one", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs := []core.Revision{
+		{Number: 2, Content: "two #work", Reason: "in the browser", Source: core.SourceWeb, CreatedAt: at(1)},
+		{Number: 3, Content: "three", Reason: "by ChatGPT", Source: core.SourceAPI, CreatedAt: at(2)},
+	}
+	got, err := a.Append(t.Context(), note.ShortID, 1, theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ShortID != note.ShortID || got.Revision != 3 || got.Content != "three" || !got.UpdatedAt.Equal(at(2)) {
+		t.Errorf("note = %+v, want revision 3 of %s from %v", got, note.ShortID, at(2))
+	}
+	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, theirs[0], theirs[1])
+	if _, revision, err := a.Revision(t.Context(), note.ShortID, 2); err != nil || !slices.Equal(revision.Tags, []string{"work"}) {
+		t.Errorf("revision 2 = %+v, %v, want the tag from its content", revision, err)
+	}
+	if read, err := a.Read(t.Context(), note.ShortID); err != nil || !sameNote(read, got) {
+		t.Errorf("read = %+v, %v, want %+v", read, err, got)
+	}
+}
+
+func TestAppendCreatesTheNoteWithTheID(t *testing.T) {
+	a, _ := newApp(t)
+	theirs := []core.Revision{
+		{Number: 1, Content: "---\nid: x7k2m9\n---\n\none", Source: core.SourceAPI, CreatedAt: at(1)},
+		{Number: 2, Content: "two", Reason: "why", Source: "", CreatedAt: at(2)},
+	}
+	got, err := a.Append(t.Context(), "x7k2m9", 0, theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ShortID != "x7k2m9" || got.Revision != 2 || got.Content != "two" {
+		t.Errorf("note = %+v, want x7k2m9 at revision 2", got)
+	}
+	// kept as it was made, frontmatter and all
+	checkHistory(t, a, "x7k2m9", theirs...)
+}
+
+func TestAppendRefusesBadInput(t *testing.T) {
+	a, _ := newApp(t)
+	note, err := a.Create(t.Context(), "one", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two := core.Revision{Number: 2, Content: "two", CreatedAt: at(1)}
+	for name, c := range map[string]struct {
+		id        string
+		after     int
+		revisions []core.Revision
+	}{
+		"not an id":          {"NOT-AN-ID", 0, []core.Revision{{Number: 1, Content: "one"}}},
+		"no revisions":       {note.ShortID, 1, nil},
+		"negative after":     {note.ShortID, -1, []core.Revision{two}},
+		"not after+1":        {note.ShortID, 1, []core.Revision{{Number: 3, Content: "three"}}},
+		"not consecutive":    {note.ShortID, 1, []core.Revision{two, {Number: 4, Content: "four"}}},
+		"unknown source":     {note.ShortID, 1, []core.Revision{two, {Number: 3, Content: "three", Source: "mobile"}}},
+		"no content":         {note.ShortID, 1, []core.Revision{two, {Number: 3, Content: "\n \n"}}},
+		"new without number": {"x7k2m9", 0, []core.Revision{{Content: "one"}}},
+	} {
+		if _, err := a.Append(t.Context(), c.id, c.after, c.revisions); !isKind(err, core.Invalid) {
+			t.Errorf("%s: %v, want invalid", name, err)
+		}
+	}
+	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI})
+	if notes, err := a.Search(t.Context(), "", nil); err != nil || len(notes) != 1 {
+		t.Errorf("notes = %v, %v, want only %s", notes, err, note.ShortID)
+	}
+}
+
+func TestAppendToAMovedNoteIsAConflict(t *testing.T) {
+	a, _ := newApp(t)
+	note, err := a.Create(t.Context(), "one", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Update(t.Context(), note.ShortID, 0, "two", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, after := range []int{0, 1, 3} {
+		revision := core.Revision{Number: after + 1, Content: "other", CreatedAt: at(1)}
+		if _, err := a.Append(t.Context(), note.ShortID, after, []core.Revision{revision}); !isKind(err, core.Conflict) {
+			t.Errorf("after %d: %v, want a conflict", after, err)
+		}
+	}
+	// A missing note is at revision 0.
+	if _, err := a.Append(t.Context(), "x7k2m9", 1, []core.Revision{{Number: 2, Content: "two"}}); !isKind(err, core.Conflict) {
+		t.Errorf("missing note: %v, want a conflict", err)
+	}
+	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, core.Revision{Content: "two", Source: core.SourceCLI})
+}
+
+func TestAppendWithATakenIDIsAConflict(t *testing.T) {
+	a, store := newApp(t)
+	// The note of another user has the id, so the local user has no note with it.
+	other := core.NewUser("other", at(0))
+	if err := store.CreateUser(t.Context(), other); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := core.NewNote(other.ID, "theirs", at(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs.ShortID = "x7k2m9"
+	if err := store.CreateNote(t.Context(), theirs); err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.Append(t.Context(), "x7k2m9", 0, []core.Revision{{Number: 1, Content: "mine", CreatedAt: at(1)}})
+	if e, ok := errors.AsType[core.Error](err); !ok || e.Kind != core.Conflict || e.Message != `the id "x7k2m9" is taken by another note` {
+		t.Errorf("append: %v, want a conflict", err)
+	}
+	if notes, err := a.Search(t.Context(), "", nil); err != nil || len(notes) != 0 {
+		t.Errorf("notes = %v, %v, want none", notes, err)
+	}
+}
+
+func TestAppendFailingInTheMiddleChangesNothing(t *testing.T) {
+	a, store := newApp(t)
+	note, err := a.Create(t.Context(), "one", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("failure")
+	calls := 0
+	store.createRevision = func() error {
+		if calls++; calls == 2 {
+			return failure
+		}
+		return nil
+	}
+	theirs := []core.Revision{{Number: 2, Content: "two", CreatedAt: at(1)}, {Number: 3, Content: "three", CreatedAt: at(2)}}
+	if _, err := a.Append(t.Context(), note.ShortID, 1, theirs); !errors.Is(err, failure) {
+		t.Errorf("append: %v, want %v", err, failure)
+	}
+	calls = 0
+	theirs = []core.Revision{{Number: 1, Content: "one", CreatedAt: at(1)}, {Number: 2, Content: "two", CreatedAt: at(2)}}
+	if _, err := a.Append(t.Context(), "x7k2m9", 0, theirs); !errors.Is(err, failure) {
+		t.Errorf("create: %v, want %v", err, failure)
+	}
+	notes, err := a.Search(t.Context(), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 || !sameNote(notes[0], note) {
+		t.Errorf("notes = %+v, want only %+v", notes, note)
+	}
+	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI})
+}
+
+// conflicted returns a note at revision 3 here, whose revisions 2 and 3 were
+// made differently elsewhere, and those revisions.
+func conflicted(t *testing.T, a *App) (core.Note, []core.Revision) {
+	t.Helper()
+	note, err := a.Create(t.Context(), "one", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, content := range []string{"two here", "three here #mine"} {
+		if note, err = a.Update(t.Context(), note.ShortID, 0, content, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return note, []core.Revision{
+		{Number: 2, Content: "two there", Reason: "by ChatGPT", Source: core.SourceAPI, CreatedAt: at(1)},
+		{Number: 3, Content: "three there #theirs", Source: core.SourceWeb, CreatedAt: at(2)},
+	}
+}
+
+func TestResolveConflict(t *testing.T) {
+	a, _ := newApp(t)
+	note, theirs := conflicted(t, a)
+
+	kept, err := a.ResolveConflict(t.Context(), note.ShortID, 1, theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := "three here #mine\n\nConflict copy of " + note.ShortID + ", changed here and on the server. #conflict"
+	if kept.ShortID == note.ShortID || kept.Revision != 1 || kept.Content != text || !slices.Equal(kept.Tags, []string{"mine", "conflict"}) {
+		t.Errorf("copy = %+v, want a new note with the local text and the conflict line", kept)
+	}
+	checkHistory(t, a, kept.ShortID, core.Revision{Content: text, Reason: "sync: conflict with " + note.ShortID, Source: core.SourceCLI})
+
+	got, err := a.Read(t.Context(), note.ShortID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != 3 || got.Content != "three there #theirs" || !slices.Equal(got.Tags, []string{"theirs"}) || !got.UpdatedAt.Equal(at(2)) {
+		t.Errorf("note = %+v, want revision 3 as made there", got)
+	}
+	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, theirs[0], theirs[1])
+}
+
+func TestResolveConflictReplacesALongerLocalHistory(t *testing.T) {
+	a, _ := newApp(t)
+	note, theirs := conflicted(t, a)
+	got, err := a.ResolveConflict(t.Context(), note.ShortID, 1, theirs[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read, err := a.Read(t.Context(), note.ShortID); err != nil || read.Revision != 2 || read.Content != "two there" {
+		t.Errorf("note = %+v, %v, want revision 2 as made there; copy %s", read, err, got.ShortID)
+	}
+	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, theirs[0])
+}
+
+func TestResolveConflictRefusedOrFailingChangesNothing(t *testing.T) {
+	a, store := newApp(t)
+	note, theirs := conflicted(t, a)
+	for name, c := range map[string]struct {
+		id     string
+		common int
+		theirs []core.Revision
+		kind   core.Kind
+	}{
+		"no revisions":    {note.ShortID, 1, nil, core.Invalid},
+		"misnumbered":     {note.ShortID, 1, theirs[1:], core.Invalid},
+		"common 0":        {note.ShortID, 0, theirs, core.Invalid},
+		"common too high": {note.ShortID, 4, theirs, core.Invalid},
+		"unknown note":    {"x7k2m9", 1, theirs, core.NotFound},
+	} {
+		if _, err := a.ResolveConflict(t.Context(), c.id, c.common, c.theirs); !isKind(err, c.kind) {
+			t.Errorf("%s: %v, want kind %d", name, err, c.kind)
+		}
+	}
+	failure := errors.New("failure")
+	calls := 0
+	store.createRevision = func() error {
+		if calls++; calls == 3 { // after the copy's and the first of theirs
+			return failure
+		}
+		return nil
+	}
+	if _, err := a.ResolveConflict(t.Context(), note.ShortID, 1, theirs); !errors.Is(err, failure) {
+		t.Errorf("failing: %v, want %v", err, failure)
+	}
+	notes, err := a.Search(t.Context(), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 || !sameNote(notes[0], note) {
+		t.Errorf("notes = %+v, want only %+v", notes, note)
+	}
+	checkHistory(t, a, note.ShortID,
+		core.Revision{Content: "one", Source: core.SourceCLI},
+		core.Revision{Content: "two here", Source: core.SourceCLI},
+		core.Revision{Content: "three here #mine", Source: core.SourceCLI})
 }

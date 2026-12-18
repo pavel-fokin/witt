@@ -8,12 +8,27 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/pflag"
 
 	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/db"
+	"github.com/pavel-fokin/witt/internal/remote"
+)
+
+// syncTimeout limits the whole sync of one command. It is a variable so that
+// the tests, which run witt as a subprocess, can shorten it.
+var syncTimeout = 2 * time.Second
+
+// syncWhen is when a command syncs with the remote: before it runs, so it
+// works on fresh notes, or after it has saved and printed.
+type syncWhen int
+
+const (
+	syncBefore syncWhen = iota
+	syncAfter
 )
 
 const usage = `witt keeps markdown notes and every revision of them.
@@ -29,6 +44,8 @@ Usage:
 
 A #word in a note is a tag, and search --tags finds the notes that have it.
 The notes are in $WITT_HOME/witt.db. WITT_HOME is ~/.witt by default.
+If $WITT_HOME/remote names a server (url, token), every command except help
+and serve syncs the notes with it, and a failed sync only prints a warning.
 `
 
 func main() {
@@ -50,15 +67,15 @@ func run(args []string) error {
 	command, args := args[0], args[1:]
 	switch command {
 	case "create":
-		return withApp(create, args)
+		return withApp(create, syncAfter, args)
 	case "read":
-		return withApp(read, args)
+		return withApp(read, syncBefore, args)
 	case "history":
-		return withApp(history, args)
+		return withApp(history, syncBefore, args)
 	case "update":
-		return withApp(update, args)
+		return withApp(update, syncAfter, args)
 	case "search":
-		return withApp(search, args)
+		return withApp(search, syncBefore, args)
 	case "serve":
 		return withSource(core.SourceWeb, serve, args)
 	case "help", "-h", "--help":
@@ -68,11 +85,59 @@ func run(args []string) error {
 	}
 }
 
-// withApp runs a command of the CLI that needs the notes.
-func withApp(command func(context.Context, *app.App, []string) error, args []string) error {
+// withApp runs a command of the CLI that needs the notes, and syncs them with
+// the remote when there is one. A write that failed is not synced.
+func withApp(command func(context.Context, *app.App, []string) error, when syncWhen, args []string) error {
 	return withSource(core.SourceCLI, func(ctx context.Context, a *app.App, _ *db.DB, args []string) error {
-		return command(ctx, a, args)
+		client := remoteClient()
+		if client != nil && when == syncBefore {
+			syncNotes(ctx, a, client)
+		}
+		if err := command(ctx, a, args); err != nil {
+			return err
+		}
+		if client != nil && when == syncAfter {
+			syncNotes(ctx, a, client)
+		}
+		return nil
 	}, args)
+}
+
+// remoteClient returns the client of the remote in $WITT_HOME, or nil if
+// there is none or its file cannot be used. That is a warning, not an error:
+// the command still does its work.
+func remoteClient() *remote.Client {
+	home, err := wittHome()
+	if err != nil {
+		return nil
+	}
+	r, err := remote.Load(home)
+	if err != nil {
+		warn(err)
+		return nil
+	}
+	if r == nil {
+		return nil
+	}
+	return remote.NewClient(*r, nil)
+}
+
+// syncNotes syncs within syncTimeout. Whatever goes wrong is a warning, so
+// the output and the exit status of the command stay its own.
+func syncNotes(ctx context.Context, a *app.App, c *remote.Client) {
+	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
+	defer cancel()
+	warnings, err := remote.Sync(ctx, a, c)
+	for _, w := range warnings {
+		warn(w)
+	}
+	if err != nil {
+		warn(err)
+	}
+}
+
+func warn(text any) {
+	fmt.Fprintf(os.Stderr, "witt: warning: %v\n", text)
 }
 
 // withSource runs a command that needs the notes. The revisions it makes have

@@ -17,6 +17,7 @@ type noteSummaryJSON struct {
 	Title     string   `json:"title"`
 	Tags      []string `json:"tags"`
 	Revision  int      `json:"revision"`
+	Hash      string   `json:"hash"` // SHA-256 of the content, in lowercase hex
 	UpdatedAt string   `json:"updatedAt"`
 }
 
@@ -53,12 +54,28 @@ type editJSON struct {
 	Revision int `json:"revision"`
 }
 
+// fullRevisionJSON is a revision with its content, as one witt sends it to
+// another.
+type fullRevisionJSON struct {
+	Number    int    `json:"number"`
+	Content   string `json:"content"`
+	Reason    string `json:"reason"`
+	Source    string `json:"source"`
+	CreatedAt string `json:"createdAt"`
+}
+
+// appendJSON is what another witt sends to add revisions to a note.
+type appendJSON struct {
+	After     int                `json:"after"`
+	Revisions []fullRevisionJSON `json:"revisions"`
+}
+
 type errorJSON struct {
 	Error string `json:"error"`
 }
 
 func toNoteSummary(n core.Note) noteSummaryJSON {
-	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, timestamp(n.UpdatedAt)}
+	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, core.ContentHash(n.Content), timestamp(n.UpdatedAt)}
 }
 
 func toNote(n core.Note) noteJSON {
@@ -67,6 +84,23 @@ func toNote(n core.Note) noteJSON {
 
 func toRevisionSummary(r core.Revision) revisionSummaryJSON {
 	return revisionSummaryJSON{r.Number, r.Reason, r.Source, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
+}
+
+func toFullRevision(r core.Revision) fullRevisionJSON {
+	return fullRevisionJSON{r.Number, r.Content, r.Reason, r.Source, timestamp(r.CreatedAt)}
+}
+
+// toRevisions reads the revisions that another witt sent.
+func toRevisions(in []fullRevisionJSON) ([]core.Revision, error) {
+	out := make([]core.Revision, len(in))
+	for i, r := range in {
+		created, err := time.Parse(time.RFC3339, r.CreatedAt)
+		if err != nil {
+			return nil, core.Errorf(core.Invalid, "The time of revision %d is not a date like 2026-12-16T10:15:30.000Z.", r.Number)
+		}
+		out[i] = core.Revision{Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, CreatedAt: created}
+	}
+	return out, nil
 }
 
 // toRevision takes a revision and the note as it was in it.

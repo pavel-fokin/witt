@@ -4,6 +4,8 @@ package core
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strings"
 	"time"
@@ -84,6 +86,32 @@ func (n *Note) Edit(content string, now time.Time) (changed bool, err error) {
 	return true, nil
 }
 
+// EmptyNote returns a note with a given short id and no revisions yet, for
+// Append to fill with revisions made elsewhere.
+func EmptyNote(userID uuid.UUID, shortID string) Note {
+	return Note{ID: newID(), ShortID: shortID, UserID: userID}
+}
+
+// Append makes the note the revision that follows its own, as another witt
+// made it: with its content, reason, source and time, and tags from the
+// content. It returns that revision as this note's.
+func (n *Note) Append(revision Revision) (Revision, error) {
+	if revision.Number != n.Revision+1 {
+		return Revision{}, Errorf(Invalid, "revision %d does not follow revision %d", revision.Number, n.Revision)
+	}
+	if !ValidSource(revision.Source) {
+		return Revision{}, Errorf(Invalid, "revision %d has an unknown source %q", revision.Number, revision.Source)
+	}
+	// The content is kept as it is: it was cleaned where it was made, and
+	// cleaning it again could change it, such as drop a second frontmatter.
+	content := revision.Content
+	if strings.TrimSpace(content) == "" {
+		return Revision{}, Errorf(Invalid, "revision %d has no content", revision.Number)
+	}
+	n.Revision, n.Content, n.Tags, n.UpdatedAt = revision.Number, content, FindTags(content), revision.CreatedAt
+	return n.Snapshot(revision.Reason, revision.Source, revision.CreatedAt), nil
+}
+
 // Snapshot returns the current state of the note as a revision.
 func (n Note) Snapshot(reason, source string, now time.Time) Revision {
 	return Revision{
@@ -116,14 +144,36 @@ func (n Note) HasTags(tags []string) bool {
 	return !slices.ContainsFunc(tags, func(tag string) bool { return !slices.Contains(n.Tags, tag) })
 }
 
+const shortIDAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
+
+// ValidShortID reports whether id looks like what NewShortID returns.
+func ValidShortID(id string) bool {
+	return len(id) == 6 && !strings.ContainsFunc(id, func(r rune) bool { return !strings.ContainsRune(shortIDAlphabet, r) })
+}
+
+// ValidSource reports whether source is a Source constant or "" for unknown.
+func ValidSource(source string) bool {
+	switch source {
+	case SourceCLI, SourceWeb, SourceAPI, "":
+		return true
+	}
+	return false
+}
+
+// ContentHash returns the SHA-256 of content in lowercase hex. The API gives
+// it for a note's head, so that sync can compare it.
+func ContentHash(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
 // NewShortID returns a random id in lowercase Crockford Base32, which has no
 // letters that look like digits.
 func NewShortID() string {
-	const alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
 	var id [6]byte
 	rand.Read(id[:]) // never fails
 	for i := range id {
-		id[i] = alphabet[id[i]%32]
+		id[i] = shortIDAlphabet[id[i]%32]
 	}
 	return string(id[:])
 }

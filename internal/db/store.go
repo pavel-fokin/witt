@@ -66,6 +66,19 @@ func (s store) UpdateNote(ctx context.Context, note core.Note) error {
 	return changedRow(result, err, core.ErrRevisionConflict)
 }
 
+func (s store) SetNote(ctx context.Context, note core.Note) error {
+	result, err := s.q.ExecContext(ctx, `
+		UPDATE notes SET revision = ?, tags = ?, content = ?, updated_at = ?
+		WHERE id = ?`,
+		note.Revision, encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt), note.ID)
+	return changedRow(result, err, core.ErrNotFound)
+}
+
+func (s store) DeleteRevisionsAfter(ctx context.Context, noteID uuid.UUID, number int) error {
+	_, err := s.q.ExecContext(ctx, `DELETE FROM revisions WHERE note_id = ? AND revision > ?`, noteID, number)
+	return err
+}
+
 func (s store) CreateRevision(ctx context.Context, revision core.Revision) error {
 	_, err := s.q.ExecContext(ctx, `
 		INSERT INTO revisions (note_id, revision, tags, content, reason, source, created_at)

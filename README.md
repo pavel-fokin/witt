@@ -77,6 +77,38 @@ Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
 of them. To back them up, copy that file. Set `WITT_HOME` to use another
 folder.
 
+## Sync with a hosted witt
+
+witt can keep the notes of this computer and a hosted witt the same, in
+both directions. It is off until you make the file `~/.witt/remote`,
+by hand:
+
+```
+url = https://your-witt.example.com
+token = <the server's WITT_API_TOKEN>
+```
+
+Run `chmod 600 ~/.witt/remote`. If group or others have any access to the file,
+witt does not sync and says so on stderr. Without the file witt never
+touches the network.
+
+- `read`, `search` and `history` sync before they run. `create` and
+  `update` sync after they have saved and printed.
+- A sync has a short deadline, about two seconds. If the server cannot
+  be reached, the command still works on the local notes, exits as it
+  would have and prints a warning on stderr.
+- A note keeps its id and every revision on both sides.
+- If a note was changed on both sides, the server's version stays in
+  the note. Your local text is saved as a new note tagged `#conflict`,
+  which names the original id. witt does not merge them.
+- If two different notes have the same id, witt skips that note and
+  says so on stderr.
+
+Back up `~/.witt/witt.db` and the server's database before the first
+sync. The first sync adds the notes each side lacks to the other.
+
+A backup of the whole `~/.witt` folder includes the token.
+
 ## Develop
 
 Building needs Go, Node and [just](https://just.systems). `just install`

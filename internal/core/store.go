@@ -30,9 +30,17 @@ type Store interface {
 	// ErrRevisionConflict if the note in the store is not one revision behind.
 	UpdateNote(ctx context.Context, note Note) error
 
+	// SetNote overwrites the revision, tags, content and time of the note with
+	// note.ID, without the check that UpdateNote makes. It returns ErrNotFound
+	// if there is no such note.
+	SetNote(ctx context.Context, note Note) error
+
 	CreateRevision(ctx context.Context, revision Revision) error
 	// Revisions returns the revisions of a note, the newest first.
 	Revisions(ctx context.Context, noteID uuid.UUID) ([]Revision, error)
+	// DeleteRevisionsAfter deletes the revisions of a note with a number
+	// greater than number.
+	DeleteRevisionsAfter(ctx context.Context, noteID uuid.UUID, number int) error
 	// Revision returns ErrNotFound if the note has no revision with the number.
 	Revision(ctx context.Context, noteID uuid.UUID, number int) (Revision, error)
 

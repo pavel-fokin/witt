@@ -69,17 +69,131 @@ func (a *App) Create(ctx context.Context, content, reason string) (core.Note, er
 		return core.Note{}, err
 	}
 	err = a.store.InTx(ctx, func(s core.Store) error {
-		err := s.CreateNote(ctx, note)
-		for errors.Is(err, core.ErrShortIDTaken) {
-			note.ShortID = core.NewShortID()
-			err = s.CreateNote(ctx, note)
+		return a.create(ctx, s, &note, reason, now)
+	})
+	return note, err
+}
+
+// create saves a new note with its first revision. If the short id is taken,
+// the note gets another.
+func (a *App) create(ctx context.Context, s core.Store, note *core.Note, reason string, now time.Time) error {
+	err := s.CreateNote(ctx, *note)
+	for errors.Is(err, core.ErrShortIDTaken) {
+		note.ShortID = core.NewShortID()
+		err = s.CreateNote(ctx, *note)
+	}
+	if err != nil {
+		return err
+	}
+	return s.CreateRevision(ctx, note.Snapshot(reason, a.source, now))
+}
+
+// Append adds revisions that another witt made to a note, numbered from
+// after+1, with their content, reason, source and time. After 0 creates the
+// note with the id. If the note is not at revision after, nothing changes.
+func (a *App) Append(ctx context.Context, id string, after int, revisions []core.Revision) (core.Note, error) {
+	if !core.ValidShortID(id) {
+		return core.Note{}, core.Errorf(core.Invalid, "%q is not a note id", id)
+	}
+	if after < 0 {
+		return core.Note{}, core.Errorf(core.Invalid, "there is no revision %d to append after", after)
+	}
+	var result core.Note
+	err := a.store.InTx(ctx, func(s core.Store) error {
+		note, err := s.Note(ctx, a.user.ID, id)
+		if errors.Is(err, core.ErrNotFound) {
+			note, err = core.EmptyNote(a.user.ID, id), nil
 		}
 		if err != nil {
 			return err
 		}
-		return s.CreateRevision(ctx, note.Snapshot(reason, a.source, now))
+		if note.Revision != after {
+			return core.Errorf(core.Conflict, "the note %q is at revision %d, not %d", id, note.Revision, after)
+		}
+		save := s.SetNote
+		if after == 0 {
+			save = s.CreateNote
+		}
+		result, err = appendRevisions(ctx, s, note, revisions, save)
+		return err
 	})
-	return note, err
+	if err != nil {
+		return core.Note{}, clash(err, id)
+	}
+	return result, nil
+}
+
+// ResolveConflict is for a note changed both here and elsewhere since revision
+// common. It keeps the note's text in a new note, which it returns, and makes
+// the revisions after common the ones made elsewhere, as Append does.
+func (a *App) ResolveConflict(ctx context.Context, id string, common int, theirs []core.Revision) (core.Note, error) {
+	var kept core.Note
+	err := a.store.InTx(ctx, func(s core.Store) error {
+		note, err := a.note(ctx, s, id)
+		if err != nil {
+			return err
+		}
+		if common < 1 || common > note.Revision {
+			return core.Errorf(core.Invalid, "the note %q has no revision %d to keep, the last is %d", id, common, note.Revision)
+		}
+		now := now()
+		text := note.Content + "\n\nConflict copy of " + id + ", changed here and on the server. #conflict"
+		if kept, err = core.NewNote(a.user.ID, text, now); err != nil {
+			return err
+		}
+		if err := a.create(ctx, s, &kept, "sync: conflict with "+id, now); err != nil {
+			return err
+		}
+		base, err := s.Revision(ctx, note.ID, common)
+		if err != nil {
+			return err
+		}
+		if err := s.DeleteRevisionsAfter(ctx, note.ID, common); err != nil {
+			return err
+		}
+		_, err = appendRevisions(ctx, s, note.At(base), theirs, s.SetNote)
+		return err
+	})
+	if err != nil {
+		return core.Note{}, clash(err, id)
+	}
+	return kept, nil
+}
+
+// appendRevisions saves revisions made elsewhere that follow the note's own.
+// save writes the note as it is after them, before the revisions are written.
+func appendRevisions(ctx context.Context, s core.Store, note core.Note, revisions []core.Revision, save func(context.Context, core.Note) error) (core.Note, error) {
+	if len(revisions) == 0 {
+		return core.Note{}, core.Errorf(core.Invalid, "no revisions to append")
+	}
+	own := make([]core.Revision, len(revisions))
+	for i, revision := range revisions {
+		var err error
+		if own[i], err = note.Append(revision); err != nil {
+			return core.Note{}, err
+		}
+	}
+	if err := save(ctx, note); err != nil {
+		return core.Note{}, err
+	}
+	for _, revision := range own {
+		if err := s.CreateRevision(ctx, revision); err != nil {
+			return core.Note{}, err
+		}
+	}
+	return note, nil
+}
+
+// clash turns what the store says when a note was changed or created at the
+// same time into an error for the person.
+func clash(err error, id string) error {
+	switch {
+	case errors.Is(err, core.ErrShortIDTaken):
+		return core.Errorf(core.Conflict, "the id %q is taken by another note", id)
+	case errors.Is(err, core.ErrRevisionConflict), errors.Is(err, core.ErrNotFound):
+		return core.Errorf(core.Conflict, "the note %q was changed meanwhile", id)
+	}
+	return err
 }
 
 // Read returns a note.

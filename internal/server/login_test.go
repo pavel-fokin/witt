@@ -155,6 +155,14 @@ func TestAPIToken(t *testing.T) {
 	c.refused(c.send("GET", "/api/notes", "", append(session, "Authorization", "Bearer wrong")...), 401)
 }
 
+func TestAPITokenAppendKeepsSource(t *testing.T) {
+	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, testToken)
+	valid := []string{"Host", loginHost, "Authorization", "Bearer " + testToken}
+	c.is(c.send("POST", "/api/notes/abc234/revisions", revisionsBody(0, "from the CLI"), valid...), 201)
+	history := c.list(c.send("GET", "/api/notes/abc234/history", "", valid...), 200)
+	equal(t, "source", history[0]["source"], any("cli"))
+}
+
 func TestAPITokenNeedsConfig(t *testing.T) {
 	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, "")
 	c.refused(c.send("GET", "/api/notes", "", "Host", loginHost, "Authorization", "Bearer "), 401)

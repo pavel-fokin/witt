@@ -3,6 +3,7 @@ export type NoteSummary = {
   title: string;
   tags: string[];
   revision: number;
+  hash: string;
   updatedAt: string;
 };
 

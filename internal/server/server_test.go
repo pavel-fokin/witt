@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -309,6 +311,105 @@ func TestHistoryAndRevisions(t *testing.T) {
 	equal(t, "reason", first["reason"], any("r"))
 	equal(t, "source", first["source"], any("web"))
 	equal(t, "createdAt", first["createdAt"] != nil, true)
+}
+
+func TestNoteHash(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("# Один 🙂\n\n#a")
+	note := c.is(c.send("GET", "/api/notes/"+id, ""), 200)
+	sum := sha256.Sum256([]byte(note["content"].(string)))
+	want := hex.EncodeToString(sum[:])
+	equal(t, "note hash", note["hash"], any(want))
+	list := c.list(c.send("GET", "/api/notes", ""), 200)
+	equal(t, "summary hash", list[0]["hash"], any(want))
+}
+
+func TestFullHistory(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","reason":"second","revision":1}`), 200)
+
+	history := c.list(c.send("GET", "/api/notes/"+id+"/history", ""), 200)
+	equal(t, "count", len(history), 2)
+	equal(t, "first number", history[0]["number"], any(1.0))
+	equal(t, "first content", history[0]["content"], any("one"))
+	equal(t, "first reason", history[0]["reason"], any("r"))
+	equal(t, "first source", history[0]["source"], any("web"))
+	equal(t, "second number", history[1]["number"], any(2.0))
+	equal(t, "second content", history[1]["content"], any("two"))
+	equal(t, "second reason", history[1]["reason"], any("second"))
+	equal(t, "createdAt", history[1]["createdAt"] != nil, true)
+	equal(t, "fields", len(history[1]), 5)
+}
+
+func TestFullHistoryNotFound(t *testing.T) {
+	c := newClient(t, built)
+	c.refused(c.send("GET", "/api/notes/nope/history", ""), 404)
+}
+
+// revisionsBody is a body for POST /api/notes/{id}/revisions. Each revision is
+// a number and a content; the other fields are the same in all of them.
+func revisionsBody(after int, items ...string) string {
+	var revisions []map[string]any
+	for i, content := range items {
+		revisions = append(revisions, map[string]any{
+			"number": after + 1 + i, "content": content, "reason": "why",
+			"source": "cli", "createdAt": "2026-12-16T10:15:30.000Z",
+		})
+	}
+	body, _ := json.Marshal(map[string]any{"after": after, "revisions": revisions})
+	return string(body)
+}
+
+func TestAppendRevisions(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+
+	note := c.is(c.send("POST", "/api/notes/"+id+"/revisions", revisionsBody(1, "two", "three")), 200)
+	equal(t, "revision", note["revision"], any(3.0))
+	equal(t, "content", note["content"], any("three"))
+	equal(t, "updatedAt", note["updatedAt"], any("2026-12-16T10:15:30.000Z"))
+
+	history := c.list(c.send("GET", "/api/notes/"+id+"/history", ""), 200)
+	equal(t, "count", len(history), 3)
+	equal(t, "number", history[2]["number"], any(3.0))
+	equal(t, "reason", history[2]["reason"], any("why"))
+	equal(t, "source", history[2]["source"], any("cli"))
+	equal(t, "createdAt", history[2]["createdAt"], any("2026-12-16T10:15:30.000Z"))
+}
+
+func TestAppendRevisionsCreatesNote(t *testing.T) {
+	c := newClient(t, built)
+	note := c.is(c.send("POST", "/api/notes/abc234/revisions", revisionsBody(0, "first #tag", "second #tag")), 201)
+	equal(t, "id", note["id"], any("abc234"))
+	equal(t, "revision", note["revision"], any(2.0))
+	equal(t, "tags", strings.Join(toStrings(note["tags"]), ","), "tag")
+	c.is(c.send("GET", "/api/notes/abc234", ""), 200)
+}
+
+func TestAppendRevisionsRefuses(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	taken := "/api/notes/" + id + "/revisions"
+	for name, tc := range map[string]struct {
+		target, body string
+		status       int
+	}{
+		"id taken":        {taken, revisionsBody(0, "x"), 409},
+		"after is behind": {taken, revisionsBody(0, "x"), 409},
+		"after is ahead":  {taken, revisionsBody(2, "x"), 409},
+		"missing note":    {"/api/notes/abc234/revisions", revisionsBody(1, "x"), 409},
+		"invalid id":      {"/api/notes/nope/revisions", revisionsBody(0, "x"), 400},
+		"no revisions":    {"/api/notes/abc234/revisions", `{"after":0,"revisions":[]}`, 400},
+		"numbers skip":    {"/api/notes/abc234/revisions", `{"after":0,"revisions":[{"number":2,"content":"x","source":"cli","createdAt":"2026-12-16T10:15:30.000Z"}]}`, 400},
+		"unknown source":  {"/api/notes/abc234/revisions", strings.Replace(revisionsBody(0, "x"), `"cli"`, `"fax"`, 1), 400},
+		"bad time":        {"/api/notes/abc234/revisions", strings.Replace(revisionsBody(0, "x"), "2026-12-16T10:15:30.000Z", "yesterday", 1), 400},
+		"not JSON":        {"/api/notes/abc234/revisions", `{"after":`, 400},
+	} {
+		t.Run(name, func(t *testing.T) { c.refused(c.send("POST", tc.target, tc.body), tc.status) })
+	}
+	equal(t, "note untouched", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["revision"], any(1.0))
+	c.refused(c.send("GET", "/api/notes/abc234", ""), 404)
 }
 
 func TestNotFound(t *testing.T) {
