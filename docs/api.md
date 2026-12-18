@@ -90,6 +90,10 @@ Authorization: Bearer <WITT_API_TOKEN>
 `revision` is the number of the latest revision. `hash` is the SHA-256 of
 the content, in lowercase hex.
 
+A summary in the trash, or in the list that includes deleted notes, has
+one more field, `"deletedAt": "2026-12-16T10:15:30.000Z"`: when the note
+was deleted, or `null` for a live note.
+
 `Note` is a `NoteSummary` with `"content": "<markdown>"`.
 
 `RevisionSummary`:
@@ -123,6 +127,13 @@ notes are returned.
   not a pattern.
 - `tags` is a comma-separated list, without `#`, and keeps the notes that
   have all of them. A value that cannot be a tag is a 400.
+- `deleted=include` lists the notes in the trash too, each summary with
+  `deletedAt` (`null` for a live note). It is what another witt reads to
+  sync. Without it, deleted notes are left out and summaries have no
+  `deletedAt`. Any other value of `deleted` is a 400.
+
+A deleted note is left out of every list and search. Reading it, its
+history or a revision, and updating it, answer 404 as for an unknown id.
 
 ### `POST /api/notes`
 
@@ -180,4 +191,31 @@ content.
 
 ### `GET /api/user`
 
-Returns `{"username": "local"}`, the owner of the notes.
+Returns `{"username": "local", "trash": false}`, the owner of the notes.
+`trash` tells whether this API deletes and restores notes: see below.
+
+## Trash
+
+Only the API for a signed-in session on a hosted server has these
+endpoints. With the API token, and on a local server, they do not
+exist: `DELETE /api/notes/{id}` is a 405, the others a 404, and `trash`
+in `GET /api/user` is `false`.
+
+A deleted note keeps its id, text and revisions. Nothing is erased when
+the 30 days of the trash pass.
+
+### `DELETE /api/notes/{id}`
+
+Puts the note in the trash. Answers 204 with no body, or 404 if there is
+no such note, or it is deleted already.
+
+### `GET /api/trash`
+
+Returns the notes deleted in the last 30 days as an array of
+`NoteSummary` with `deletedAt`, the most recently deleted first.
+
+### `POST /api/trash/{id}/restore`
+
+Takes the note out of the trash, whether or not it is still listed there.
+Answers 200 with the `Note`, or 404 if there is no deleted note with the
+id.

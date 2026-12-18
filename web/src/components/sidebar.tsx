@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
 import { useRoot } from "../loaders";
 import { Icon, plus } from "./icon";
+import { TrashLink } from "./trash-link";
 import { NoteList } from "./note-list";
 import { buttonClass } from "./ui/button";
 import { UserMenu } from "./user-menu";
@@ -34,6 +35,7 @@ export function Sidebar() {
         <NoteList />
       </nav>
 
+      <TrashLink />
       <UserMenu username={username} />
     </div>
   );

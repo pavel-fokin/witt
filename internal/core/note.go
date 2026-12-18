@@ -29,6 +29,7 @@ type Note struct {
 	Tags      []string // as FindTags finds them in the content
 	Content   string   // without blank lines around it
 	UpdatedAt time.Time
+	DeletedAt time.Time // when the note was put in the trash, zero for a live note
 }
 
 // Where a change came from.
@@ -132,6 +133,9 @@ func (n Note) At(revision Revision) Note {
 	n.UpdatedAt = revision.CreatedAt
 	return n
 }
+
+// Deleted reports whether the note is in the trash.
+func (n Note) Deleted() bool { return !n.DeletedAt.IsZero() }
 
 // Title returns the first non-blank line of the content without leading #s.
 func (n Note) Title() string {

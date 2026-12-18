@@ -38,15 +38,37 @@ func (s store) CreateUser(ctx context.Context, user core.User) error {
 	return err
 }
 
-const selectNotes = `SELECT id, short_id, user_id, revision, tags, content, updated_at FROM notes `
+const selectNotes = `SELECT id, short_id, user_id, revision, tags, content, updated_at, deleted_at FROM notes `
 
 func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
+	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC`, userID)
+	return scanAll(rows, err, scanNote)
+}
+
+func (s store) AllNotes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
 	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? ORDER BY updated_at DESC, id DESC`, userID)
 	return scanAll(rows, err, scanNote)
 }
 
+func (s store) DeletedNotes(ctx context.Context, userID uuid.UUID, since time.Time) ([]core.Note, error) {
+	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND deleted_at >= ? ORDER BY deleted_at DESC, id DESC`, userID, formatTime(since))
+	return scanAll(rows, err, scanNote)
+}
+
 func (s store) Note(ctx context.Context, userID uuid.UUID, shortID string) (core.Note, error) {
-	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ?`, userID, shortID))
+	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ? AND deleted_at IS NULL`, userID, shortID))
+}
+
+func (s store) SetDeletedAt(ctx context.Context, userID uuid.UUID, shortID string, at time.Time) error {
+	result, err := s.q.ExecContext(ctx, `UPDATE notes SET deleted_at = ? WHERE user_id = ? AND short_id = ? AND deleted_at IS NULL`,
+		formatTime(at), userID, shortID)
+	return changedRow(result, err, core.ErrNotFound)
+}
+
+func (s store) ClearDeletedAt(ctx context.Context, userID uuid.UUID, shortID string) error {
+	result, err := s.q.ExecContext(ctx, `UPDATE notes SET deleted_at = NULL WHERE user_id = ? AND short_id = ? AND deleted_at IS NOT NULL`,
+		userID, shortID)
+	return changedRow(result, err, core.ErrNotFound)
 }
 
 func (s store) CreateNote(ctx context.Context, note core.Note) error {
@@ -103,7 +125,7 @@ type row interface{ Scan(dest ...any) error }
 
 func scanNote(r row) (core.Note, error) {
 	var note core.Note
-	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, &note.Content, timeColumn{&note.UpdatedAt})
+	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, &note.Content, timeColumn{&note.UpdatedAt}, optionalTimeColumn{&note.DeletedAt})
 	return note, notFound(err)
 }
 
@@ -198,6 +220,17 @@ func (c timeColumn) Scan(value any) error {
 	t, err := time.Parse(timeFormat, text)
 	*c.time = t
 	return err
+}
+
+// optionalTimeColumn reads a time, with the zero time for NULL.
+type optionalTimeColumn struct{ time *time.Time }
+
+func (c optionalTimeColumn) Scan(value any) error {
+	if value == nil {
+		*c.time = time.Time{}
+		return nil
+	}
+	return timeColumn(c).Scan(value)
 }
 
 func formatTime(t time.Time) string { return t.UTC().Format(timeFormat) }

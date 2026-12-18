@@ -1,0 +1,66 @@
+import { useState } from "react";
+import { useLoaderData, useRevalidator } from "react-router";
+import { HttpError, restoreNote } from "../api";
+import { column, PageHeader, PageTitle } from "../components/page-header";
+import { Button } from "../components/ui/button";
+import type { loadTrash } from "../loaders";
+import { formatDateTime } from "../time";
+
+/** The notes deleted in the last 30 days, each with the time it was deleted and a way to restore it. */
+export function Trash() {
+  const notes = useLoaderData<Awaited<ReturnType<typeof loadTrash>>>();
+  const revalidator = useRevalidator();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState<string>();
+
+  const restore = async (id: string) => {
+    setBusy(id);
+    setError(undefined);
+
+    try {
+      await restoreNote(id);
+      await revalidator.revalidate();
+    } catch (failure) {
+      setError(failure instanceof HttpError ? failure.message : "Cannot reach the server. Nothing was restored.");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader title="Trash" />
+      <div className={`${column} flex flex-col gap-3`}>
+        <PageTitle>Trash</PageTitle>
+        <p className="text-sm text-faint">Notes deleted in the last 30 days.</p>
+        {error && (
+          <p role="alert" className="text-sm text-accent">
+            {error}
+          </p>
+        )}
+        {notes.length === 0 ? (
+          <p className="text-muted">The trash is empty.</p>
+        ) : (
+          <ul>
+            {notes.map((note) => (
+              <li key={note.id} className="flex items-center gap-3 border-b border-border py-2 last:border-0">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{note.title}</p>
+                  <p className="text-xs text-faint">Deleted {formatDateTime(note.deletedAt)}</p>
+                </div>
+                <Button
+                  variant="secondary"
+                  disabled={busy === note.id}
+                  onClick={() => restore(note.id)}
+                  aria-label={`Restore ${note.title}`}
+                >
+                  Restore
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
+  );
+}

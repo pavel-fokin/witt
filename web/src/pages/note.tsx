@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } f
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
 import { caretAt, firstSeen, scrollToPlace, selectedIn, type Caret } from "../caret";
+import { DeleteDialog } from "../components/delete-note";
 import { CopyToast, type CopyResult } from "../components/copy-toast";
 import { Editor } from "../components/editor";
 import { ellipsis, Icon } from "../components/icon";
@@ -14,7 +15,7 @@ import { copyText } from "../copy";
 import { readDraft } from "../drafts";
 import { useWide } from "../hooks/use-desktop";
 import { useArrival, useHandOver } from "../hooks/use-handover";
-import type { loadNote } from "../loaders";
+import { useRoot, type loadNote } from "../loaders";
 import { markSeen } from "../seen";
 
 export function Note() {
@@ -71,9 +72,11 @@ type ReadingProps = {
 /** A press on the text starts editing at that place, and so does selecting a part of it with a mouse. `place` is where the last edit ended, or where the history was left. */
 function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const wide = useWide();
+  const { trash } = useRoot();
   const handOver = useHandOver();
   const article = useRef<HTMLElement>(null);
   const actionsId = useId();
+  const deleteDialog = useRef<HTMLDialogElement>(null);
   const copyAttempt = useRef(0);
   const [copyResult, setCopyResult] = useState<CopyResult>();
 
@@ -176,7 +179,19 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
               <Link to={history} onClick={openHistory} className={`${buttonClass("ghost")} w-full justify-start`}>
                 History
               </Link>
+              {trash && (
+                <button
+                  type="button"
+                  popoverTarget={actionsId}
+                  popoverTargetAction="hide"
+                  className={`${buttonClass("ghost")} w-full justify-start`}
+                  onClick={() => deleteDialog.current?.showModal()}
+                >
+                  Delete
+                </button>
+              )}
             </div>
+            {trash && <DeleteDialog id={note.id} ref={deleteDialog} />}
           </>
         }
       />

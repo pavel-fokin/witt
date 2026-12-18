@@ -368,3 +368,120 @@ func TestDeleteRevisionsAfter(t *testing.T) {
 		t.Errorf("revisions of the other note = %v, want all four", got)
 	}
 }
+
+func TestVersion4DatabaseIsMigratedAndKeepsItsNotes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v4.db")
+	d := open(t, path)
+	user := addUser(t, d, "one")
+	note := addNote(t, d, user)
+	for _, query := range []string{"ALTER TABLE notes DROP COLUMN deleted_at", "PRAGMA user_version = 4"} {
+		if _, err := d.conn.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Close()
+
+	d = open(t, path)
+	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
+		t.Errorf("note = %v, %v, want %v", got, err, note)
+	}
+	if version, err := d.version(t.Context()); err != nil || version != 5 {
+		t.Errorf("version = %d, %v, want 5", version, err)
+	}
+}
+
+func TestDeletedNoteIsLeftOutOfNotesAndNote(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	gone, kept := addNote(t, d, user), addNote(t, d, user)
+	if err := d.SetDeletedAt(t.Context(), user.ID, gone.ShortID, now); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := d.Note(t.Context(), user.ID, gone.ShortID); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("Note of a deleted note: error = %v, want ErrNotFound", err)
+	}
+	if got, err := d.Notes(t.Context(), user.ID); err != nil || len(got) != 1 || got[0].ShortID != kept.ShortID {
+		t.Errorf("Notes = %v, %v, want only the live note", got, err)
+	}
+	all, err := d.AllNotes(t.Context(), user.ID)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("AllNotes = %v, %v, want both notes", all, err)
+	}
+	for _, n := range all {
+		if n.Deleted() != (n.ShortID == gone.ShortID) || n.Deleted() && !n.DeletedAt.Equal(now) {
+			t.Errorf("note %s: DeletedAt = %v", n.ShortID, n.DeletedAt)
+		}
+	}
+	// The short id stays taken.
+	if err := d.CreateNote(t.Context(), gone); !errors.Is(err, core.ErrShortIDTaken) {
+		t.Errorf("CreateNote with the id of a deleted note: error = %v, want ErrShortIDTaken", err)
+	}
+}
+
+func TestSetAndClearDeletedAt(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	note := addNote(t, d, user)
+	ctx := t.Context()
+
+	if err := d.ClearDeletedAt(ctx, user.ID, note.ShortID); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("clear of a live note: error = %v, want ErrNotFound", err)
+	}
+	if err := d.SetDeletedAt(ctx, user.ID, note.ShortID, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetDeletedAt(ctx, user.ID, note.ShortID, now.Add(time.Hour)); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("second delete: error = %v, want ErrNotFound", err)
+	}
+	if err := d.SetDeletedAt(ctx, user.ID, "zzzzzz", now); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("delete of a missing note: error = %v, want ErrNotFound", err)
+	}
+	if err := d.ClearDeletedAt(ctx, user.ID, note.ShortID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Note(ctx, user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
+		t.Errorf("restored note = %v, %v, want %v", got, err, note)
+	}
+}
+
+func TestDeletedNotesSince(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	other := addUser(t, d, "two")
+	old, recent, newest, foreign := addNote(t, d, user), addNote(t, d, user), addNote(t, d, user), addNote(t, d, other)
+	addNote(t, d, user) // a live one
+	times := []time.Time{now.Add(-48 * time.Hour), now.Add(-time.Hour), now}
+	for i, note := range []core.Note{old, recent, newest} {
+		if err := d.SetDeletedAt(t.Context(), user.ID, note.ShortID, times[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.SetDeletedAt(t.Context(), other.ID, foreign.ShortID, now); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := d.DeletedNotes(t.Context(), user.ID, now.Add(-24*time.Hour))
+	if err != nil || len(got) != 2 || got[0].ShortID != newest.ShortID || got[1].ShortID != recent.ShortID {
+		t.Errorf("DeletedNotes = %v, %v, want the newest and then the recent note", got, err)
+	}
+}
+
+func TestDeletingKeepsTextAndRevisions(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	note := addNote(t, d, user)
+	if err := d.CreateRevision(t.Context(), note.Snapshot("", "", now)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetDeletedAt(t.Context(), user.ID, note.ShortID, now); err != nil {
+		t.Fatal(err)
+	}
+	if revisions, err := d.Revisions(t.Context(), note.ID); err != nil || len(revisions) != 1 {
+		t.Errorf("revisions = %v, %v, want the one it had", revisions, err)
+	}
+	all, _ := d.AllNotes(t.Context(), user.ID)
+	if len(all) != 1 || all[0].Content != note.Content || all[0].Revision != note.Revision {
+		t.Errorf("deleted note = %+v, want its text and revision unchanged", all)
+	}
+}

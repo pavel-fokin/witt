@@ -9,6 +9,9 @@ export type NoteSummary = {
 
 export type Note = NoteSummary & { content: string };
 
+/** A note in the trash. */
+export type DeletedNote = NoteSummary & { deletedAt: string };
+
 export type RevisionSummary = {
   number: number;
   reason: string;
@@ -57,7 +60,8 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 
 const get = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal);
 
-export const getUser = (signal?: AbortSignal) => get<{ username: string }>("/user", signal);
+/** `trash` is true only where the person may delete and restore notes: the hosted web page. */
+export const getUser = (signal?: AbortSignal) => get<{ username: string; trash: boolean }>("/user", signal);
 
 /** `tags` are joined by commas; a note must have them all. */
 export function getNotes(filter: { q: string; tags: string }, signal?: AbortSignal) {
@@ -81,3 +85,10 @@ export const createNote = (input: NoteInput) => request<Note>("POST", "/notes", 
 /** `revision` is the revision the edit started from; the server answers 409 if the note has moved on. */
 export const updateNote = (id: string, input: NoteInput & { revision: number }) =>
   request<Note>("PUT", `/notes/${encodeURIComponent(id)}`, input);
+
+export const deleteNote = (id: string) => request<null>("DELETE", `/notes/${encodeURIComponent(id)}`);
+
+/** The notes deleted in the last 30 days, the most recently deleted first. */
+export const getTrash = (signal?: AbortSignal) => get<DeletedNote[]>("/trash", signal);
+
+export const restoreNote = (id: string) => request<Note>("POST", `/trash/${encodeURIComponent(id)}/restore`);

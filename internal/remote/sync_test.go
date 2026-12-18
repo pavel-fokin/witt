@@ -356,3 +356,108 @@ func TestSyncStopsAtDeadline(t *testing.T) {
 	syncTwice(t, local, srv, c)
 	same(t, local, srv)
 }
+
+// deletedIDs returns the ids of the notes an App has in the trash.
+func deletedIDs(t *testing.T, a *app.App) []string {
+	t.Helper()
+	all, err := a.SearchAll(t.Context(), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, n := range all {
+		if n.Deleted() {
+			ids = append(ids, n.ShortID)
+		}
+	}
+	return ids
+}
+
+func TestSyncCarriesDeletionAndRestoreFromTheServer(t *testing.T) {
+	local := openApp(t, core.SourceCLI)
+	srv, c := hosted(t, nil)
+	n := create(t, local, "Проверка sync", "second")
+	syncTwice(t, local, srv, c)
+
+	if err := srv.Delete(t.Context(), n.ShortID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if w := syncTwice(t, local, srv, c); len(w) != 0 {
+		t.Fatalf("warnings %q", w)
+	}
+	if _, err := local.Read(t.Context(), n.ShortID); !isKind(err, core.NotFound) {
+		t.Errorf("local read after the deletion = %v, want not found", err)
+	}
+	if found, _ := local.Search(t.Context(), "", nil); len(found) != 0 {
+		t.Errorf("local search = %v, want nothing", found)
+	}
+	// Still deleted on the server, not created again, with its history.
+	if got := deletedIDs(t, srv); !slices.Equal(got, []string{n.ShortID}) {
+		t.Errorf("deleted on the server = %v", got)
+	}
+	if got := deletedIDs(t, local); !slices.Equal(got, []string{n.ShortID}) {
+		t.Errorf("deleted locally = %v", got)
+	}
+
+	if _, err := srv.Restore(t.Context(), n.ShortID); err != nil {
+		t.Fatal(err)
+	}
+	syncTwice(t, local, srv, c)
+	same(t, local, srv)
+	if got, err := local.Read(t.Context(), n.ShortID); err != nil || got.Content != "second" {
+		t.Errorf("local read after the restore = %+v, %v", got, err)
+	}
+}
+
+func TestSyncDoesNotPullOrPushDeletedNotes(t *testing.T) {
+	local := openApp(t, core.SourceCLI)
+	srv, c := hosted(t, nil)
+	onServer := create(t, srv, "deleted on the server")
+	if err := srv.Delete(t.Context(), onServer.ShortID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	onlyLocal := create(t, local, "deleted here")
+	if err := local.Delete(t.Context(), onlyLocal.ShortID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	syncTwice(t, local, srv, c)
+
+	if got := deletedIDs(t, local); !slices.Equal(got, []string{onlyLocal.ShortID}) {
+		t.Errorf("local trash = %v, want only the note deleted here", got)
+	}
+	if got := deletedIDs(t, srv); !slices.Equal(got, []string{onServer.ShortID}) {
+		t.Errorf("server trash = %v, want only its own", got)
+	}
+	if _, err := srv.Read(t.Context(), onlyLocal.ShortID); !isKind(err, core.NotFound) {
+		t.Errorf("a locally deleted note reached the server: %v", err)
+	}
+}
+
+func TestSyncKeepsALocalEditThatTheDeletionOvertook(t *testing.T) {
+	local := openApp(t, core.SourceCLI)
+	srv, c := hosted(t, nil)
+	n := create(t, local, "one", "two")
+	syncTwice(t, local, srv, c)
+
+	update(t, local, n.ShortID, "three, local")
+	if err := srv.Delete(t.Context(), n.ShortID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	syncTwice(t, local, srv, c)
+	if h := notes(t, srv)[n.ShortID]; len(h) != 0 {
+		t.Fatalf("server history %+v, want the deleted note out of the list", h)
+	}
+	// The local revision is kept, not pushed, until the note is restored.
+	if _, err := srv.Restore(t.Context(), n.ShortID); err != nil {
+		t.Fatal(err)
+	}
+	if h := notes(t, srv)[n.ShortID]; len(h) != 2 {
+		t.Fatalf("server history %+v, want 2 revisions while the local one waits", h)
+	}
+
+	syncTwice(t, local, srv, c)
+	same(t, local, srv)
+	if h := notes(t, srv)[n.ShortID]; len(h) != 3 || h[2].Content != "three, local" {
+		t.Fatalf("server history %+v, want the local revision pushed", h)
+	}
+}

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -20,9 +21,16 @@ type Store interface {
 	User(ctx context.Context, username string) (User, error)
 	CreateUser(ctx context.Context, user User) error
 
-	// Notes returns the user's notes, the most recently updated first.
+	// Notes returns the user's notes that are not deleted, the most recently
+	// updated first.
 	Notes(ctx context.Context, userID uuid.UUID) ([]Note, error)
-	// Note returns ErrNotFound if the user has no note with the short id.
+	// AllNotes is Notes with the deleted notes too, which have DeletedAt.
+	AllNotes(ctx context.Context, userID uuid.UUID) ([]Note, error)
+	// DeletedNotes returns the user's notes deleted at or after since, the most
+	// recently deleted first.
+	DeletedNotes(ctx context.Context, userID uuid.UUID, since time.Time) ([]Note, error)
+	// Note returns ErrNotFound if the user has no note with the short id, or
+	// the note is deleted.
 	Note(ctx context.Context, userID uuid.UUID, shortID string) (Note, error)
 	// CreateNote returns ErrShortIDTaken if a note of any user has the short id.
 	CreateNote(ctx context.Context, note Note) error
@@ -34,6 +42,14 @@ type Store interface {
 	// note.ID, without the check that UpdateNote makes. It returns ErrNotFound
 	// if there is no such note.
 	SetNote(ctx context.Context, note Note) error
+
+	// SetDeletedAt marks the user's note with the short id as deleted at the
+	// time. It returns ErrNotFound if the user has no such note, or it is
+	// deleted already.
+	SetDeletedAt(ctx context.Context, userID uuid.UUID, shortID string, at time.Time) error
+	// ClearDeletedAt makes a deleted note live again. It returns ErrNotFound if
+	// the user has no such note, or it is not deleted.
+	ClearDeletedAt(ctx context.Context, userID uuid.UUID, shortID string) error
 
 	CreateRevision(ctx context.Context, revision Revision) error
 	// Revisions returns the revisions of a note, the newest first.

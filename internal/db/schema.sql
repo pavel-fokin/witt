@@ -14,6 +14,7 @@ CREATE TABLE notes (
     tags        TEXT    NOT NULL DEFAULT '[]', -- JSON, the tags found in the content
     content     TEXT    NOT NULL,
     updated_at  TEXT    NOT NULL,
+    deleted_at  TEXT,                          -- when the note went to the trash, NULL if live
     UNIQUE (user_id, slug)
 ) STRICT;
 

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -11,9 +12,11 @@ import (
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
-// api returns the handler of the JSON API, to be mounted at /api.
-func api(a *app.App) http.Handler {
-	s := notes{a}
+// api returns the handler of the JSON API, to be mounted at /api. Only with
+// trash does it let a note be deleted and restored: that is for the signed-in
+// person alone.
+func api(a *app.App, trash bool) http.Handler {
+	s := notes{a, trash}
 	r := chi.NewRouter()
 	r.NotFound(handle(func(*http.Request) (int, any, error) {
 		return 0, nil, core.Errorf(core.NotFound, "There is nothing here.")
@@ -26,6 +29,11 @@ func api(a *app.App) http.Handler {
 	r.Post("/notes", handle(s.create))
 	r.Get("/notes/{id}", handle(s.read))
 	r.Put("/notes/{id}", handle(s.update))
+	if trash {
+		r.Delete("/notes/{id}", handle(s.delete))
+		r.Get("/trash", handle(s.listTrash))
+		r.Post("/trash/{id}/restore", handle(s.restore))
+	}
 	r.Get("/notes/{id}/revisions", handle(s.history))
 	r.Get("/notes/{id}/history", handle(s.fullHistory))
 	r.Post("/notes/{id}/revisions", handle(s.append))
@@ -36,10 +44,36 @@ func api(a *app.App) http.Handler {
 var errTagsField = core.Errorf(core.Invalid, "Leave out tags: they are read from the content, where they are written as #tag.")
 
 // notes has the handlers of the API.
-type notes struct{ app *app.App }
+type notes struct {
+	app   *app.App
+	trash bool // whether the API deletes and restores notes
+}
 
 func (n notes) user(*http.Request) (int, any, error) {
-	return http.StatusOK, userJSON{n.app.User().Username}, nil
+	return http.StatusOK, userJSON{n.app.User().Username, n.trash}, nil
+}
+
+func (n notes) delete(r *http.Request) (int, any, error) {
+	if err := n.app.Delete(r.Context(), chi.URLParam(r, "id"), time.Now()); err != nil {
+		return 0, nil, err
+	}
+	return http.StatusNoContent, nil, nil
+}
+
+func (n notes) listTrash(r *http.Request) (int, any, error) {
+	deleted, err := n.app.Trash(r.Context())
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, each(deleted, toDeletedSummary), nil
+}
+
+func (n notes) restore(r *http.Request) (int, any, error) {
+	note, err := n.app.Restore(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, toNote(note), nil
 }
 
 func (n notes) search(r *http.Request) (int, any, error) {
@@ -47,11 +81,28 @@ func (n notes) search(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	switch r.URL.Query().Get("deleted") {
+	case "":
+	case "include":
+		return n.searchAll(r, tags)
+	default:
+		return 0, nil, core.Errorf(core.Invalid, "The only value of deleted is include.")
+	}
 	found, err := n.app.Search(r.Context(), r.URL.Query().Get("q"), tags)
 	if err != nil {
 		return 0, nil, err
 	}
 	return http.StatusOK, each(found, toNoteSummary), nil
+}
+
+// searchAll lists the deleted notes with the others, each with when it was
+// deleted. It is what another witt reads to sync.
+func (n notes) searchAll(r *http.Request, tags []string) (int, any, error) {
+	all, err := n.app.SearchAll(r.Context(), r.URL.Query().Get("q"), tags)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, each(all, toDeletedSummary), nil
 }
 
 func (n notes) create(r *http.Request) (int, any, error) {

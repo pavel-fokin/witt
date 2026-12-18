@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import App, { RootError } from "./app";
 import { NotesLayout } from "./components/layout";
-import { alwaysRevalidate, historyId, loadHistory, loadNote, loadRevision, loadRoot, rootId } from "./loaders";
+import { alwaysRevalidate, historyId, loadHistory, loadNote, loadRevision, loadRoot, loadTrash, rootId } from "./loaders";
 import { History, HistoryLayout } from "./pages/history";
 import { Home } from "./pages/home";
 import { NewNote } from "./pages/new-note";
@@ -11,6 +11,7 @@ import { Note } from "./pages/note";
 import { NotFound } from "./pages/not-found";
 import { PageError } from "./pages/page-error";
 import { Revision } from "./pages/revision";
+import { Trash } from "./pages/trash";
 import "./index.css";
 
 const router = createBrowserRouter([
@@ -47,6 +48,7 @@ const router = createBrowserRouter([
                   },
                 ],
               },
+              { path: "trash", Component: Trash, loader: loadTrash },
               { path: "*", Component: NotFound },
             ],
           },

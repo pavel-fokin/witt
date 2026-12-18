@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 4
+const schemaVersion = 5
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -72,6 +72,7 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 		{1, 2, func(s store) error { return s.exec(ctx, "ALTER TABLE revisions ADD COLUMN source TEXT") }},
 		{2, 3, func(s store) error { return s.moveTags(ctx, path) }},
 		{3, 4, func(s store) error { return s.exec(ctx, sessionsSchema) }},
+		{4, 5, func(s store) error { return s.exec(ctx, "ALTER TABLE notes ADD COLUMN deleted_at TEXT") }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err

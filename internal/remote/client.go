@@ -30,6 +30,7 @@ type Summary struct {
 	Revision  int
 	Hash      string // SHA-256 of the head's content, in lowercase hex
 	UpdatedAt time.Time
+	DeletedAt time.Time // when the note was deleted, zero for a live note
 }
 
 // Client is the API of one witt server.
@@ -48,10 +49,11 @@ func NewClient(r Remote, hc *http.Client) *Client {
 }
 
 type summaryJSON struct {
-	ID        string `json:"id"`
-	Revision  int    `json:"revision"`
-	Hash      string `json:"hash"`
-	UpdatedAt string `json:"updatedAt"`
+	ID        string  `json:"id"`
+	Revision  int     `json:"revision"`
+	Hash      string  `json:"hash"`
+	UpdatedAt string  `json:"updatedAt"`
+	DeletedAt *string `json:"deletedAt"`
 }
 
 type revisionJSON struct {
@@ -62,10 +64,10 @@ type revisionJSON struct {
 	CreatedAt string `json:"createdAt"`
 }
 
-// Notes lists the notes on the server.
+// Notes lists the notes on the server, the deleted ones too.
 func (c *Client) Notes(ctx context.Context) ([]Summary, error) {
 	var list []summaryJSON
-	if err := c.do(ctx, http.MethodGet, "/api/notes", nil, &list); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/notes?deleted=include", nil, &list); err != nil {
 		return nil, err
 	}
 	notes := make([]Summary, len(list))
@@ -74,7 +76,12 @@ func (c *Client) Notes(ctx context.Context) ([]Summary, error) {
 		if err != nil {
 			return nil, fmt.Errorf("note %s: bad time %q", n.ID, n.UpdatedAt)
 		}
-		notes[i] = Summary{n.ID, n.Revision, n.Hash, t}
+		notes[i] = Summary{ID: n.ID, Revision: n.Revision, Hash: n.Hash, UpdatedAt: t}
+		if n.DeletedAt != nil {
+			if notes[i].DeletedAt, err = time.Parse(timeFormat, *n.DeletedAt); err != nil {
+				return nil, fmt.Errorf("note %s: bad time %q", n.ID, *n.DeletedAt)
+			}
+		}
 	}
 	return notes, nil
 }

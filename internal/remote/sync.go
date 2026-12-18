@@ -29,7 +29,7 @@ func Sync(ctx context.Context, a *app.App, c *Client) (warnings []string, err er
 	if err != nil {
 		return nil, fmt.Errorf("sync with the server failed: %w", err)
 	}
-	local, err := a.Search(ctx, "", nil)
+	local, err := a.SearchAll(ctx, "", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +94,20 @@ func (p *pair) updatedAt() time.Time {
 // sync brings the note to the same revisions on both sides. It returns a
 // warning for the person, or "".
 func (p *pair) sync(ctx context.Context, a *app.App, c *Client) (string, error) {
+	// The server decides deletion. A deleted note keeps its revisions on the
+	// side that has them until it is restored, so none is lost.
+	serverDeleted := p.server != nil && !p.server.DeletedAt.IsZero()
+	localDeleted := p.local != nil && p.local.Deleted()
+	switch {
+	case serverDeleted && p.local != nil && !localDeleted:
+		return "", a.Delete(ctx, p.id, p.server.DeletedAt)
+	case serverDeleted, localDeleted && p.server == nil:
+		return "", nil
+	case localDeleted:
+		if _, err := a.Restore(ctx, p.id); err != nil {
+			return "", err
+		}
+	}
 	if p.server == nil {
 		mine, err := localHistory(ctx, a, p.id)
 		if err != nil {

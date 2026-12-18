@@ -3,6 +3,7 @@ import { Icon, plus } from "../components/icon";
 import { NoteList } from "../components/note-list";
 import { column, PageHeader, PageTitle } from "../components/page-header";
 import { SearchButton } from "../components/search";
+import { TrashLink } from "../components/trash-link";
 import { buttonClass } from "../components/ui/button";
 import { UserMenu } from "../components/user-menu";
 import { useDesktop } from "../hooks/use-desktop";
@@ -50,6 +51,7 @@ export function Home() {
         </div>
       )}
       <div className="px-1 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
+        <TrashLink />
         <UserMenu username={username} />
       </div>
     </>

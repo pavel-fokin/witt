@@ -455,3 +455,101 @@ func TestResolveConflictRefusedOrFailingChangesNothing(t *testing.T) {
 		core.Revision{Content: "two here", Source: core.SourceCLI},
 		core.Revision{Content: "three here #mine", Source: core.SourceCLI})
 }
+
+func TestDeletedNoteIsNotFoundEverywhere(t *testing.T) {
+	a, _ := newApp(t)
+	ctx := t.Context()
+	note, err := a.Create(ctx, "test note", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Delete(ctx, note.ShortID, now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if found, err := a.Search(ctx, "", nil); err != nil || len(found) != 0 {
+		t.Errorf("search = %v, %v, want nothing", found, err)
+	}
+	checks := map[string]error{}
+	_, checks["read"] = a.Read(ctx, note.ShortID)
+	_, checks["history"] = a.History(ctx, note.ShortID)
+	_, _, checks["revision"] = a.Revision(ctx, note.ShortID, 1)
+	_, checks["update"] = a.Update(ctx, note.ShortID, 1, "new text", "")
+	checks["delete"] = a.Delete(ctx, note.ShortID, now())
+	for name, err := range checks {
+		if !isKind(err, core.NotFound) {
+			t.Errorf("%s: error = %v, want not found", name, err)
+		}
+	}
+}
+
+func TestRestoredNoteIsAsItWas(t *testing.T) {
+	a, _ := newApp(t)
+	ctx := t.Context()
+	note, err := a.Create(ctx, "one", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"two", "three"} {
+		if note, err = a.Update(ctx, note.ShortID, 0, text, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.Delete(ctx, note.ShortID, now()); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := a.Restore(ctx, note.ShortID)
+	if err != nil || !sameNote(restored, note) {
+		t.Fatalf("restored = %+v, %v, want %+v", restored, err, note)
+	}
+	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, core.Revision{Content: "two", Source: core.SourceCLI}, core.Revision{Content: "three", Source: core.SourceCLI})
+	if found, err := a.Search(ctx, "", nil); err != nil || len(found) != 1 {
+		t.Errorf("search = %v, %v, want the note", found, err)
+	}
+	if _, err := a.Restore(ctx, note.ShortID); !isKind(err, core.NotFound) {
+		t.Errorf("restore of a live note: error = %v, want not found", err)
+	}
+}
+
+func TestTrashListsTheLast30Days(t *testing.T) {
+	a, _ := newApp(t)
+	ctx := t.Context()
+	var ids []string
+	for _, text := range []string{"long ago", "two days", "just now", "live"} {
+		note, err := a.Create(ctx, text, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, note.ShortID)
+	}
+	for i, ago := range []time.Duration{31 * 24 * time.Hour, 48 * time.Hour, 0} {
+		if err := a.Delete(ctx, ids[i], now().Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	trash, err := a.Trash(ctx)
+	if err != nil || len(trash) != 2 || trash[0].ShortID != ids[2] || trash[1].ShortID != ids[1] {
+		t.Fatalf("trash = %v, %v, want the notes of two days ago and just now, the newest first", trash, err)
+	}
+	// A note out of the trash window is still in the database and restorable.
+	if note, err := a.Restore(ctx, ids[0]); err != nil || note.Content != "long ago" {
+		t.Errorf("restore of an old one = %v, %v", note, err)
+	}
+}
+
+func TestAppendToADeletedNoteIsAConflict(t *testing.T) {
+	a, _ := newApp(t)
+	note, err := a.Create(t.Context(), "text", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Delete(t.Context(), note.ShortID, now()); err != nil {
+		t.Fatal(err)
+	}
+	// The id is taken: no other note gets it.
+	_, err = a.Append(t.Context(), note.ShortID, 0, []core.Revision{{Number: 1, Content: "other", CreatedAt: at(1)}})
+	if !isKind(err, core.Conflict) {
+		t.Errorf("error = %v, want a conflict", err)
+	}
+}

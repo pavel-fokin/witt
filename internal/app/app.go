@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
@@ -268,6 +270,16 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 // Search returns the notes that have the query somewhere in their text, in any
 // case, and all of the tags. The most recently updated come first.
 func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.Note, error) {
+	return a.search(ctx, a.store.Notes, query, tags)
+}
+
+// SearchAll is Search that includes the deleted notes, which have DeletedAt.
+// It is for sync, which must know the notes that are in the trash.
+func (a *App) SearchAll(ctx context.Context, query string, tags []string) ([]core.Note, error) {
+	return a.search(ctx, a.store.AllNotes, query, tags)
+}
+
+func (a *App) search(ctx context.Context, list func(context.Context, uuid.UUID) ([]core.Note, error), query string, tags []string) ([]core.Note, error) {
 	// Unlike LIKE in SQLite, (?i) ignores case in all alphabets. Unlike comparing
 	// lowercased text, it also matches letters with several lowercase forms, such
 	// as the Greek sigma.
@@ -275,13 +287,49 @@ func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.N
 	if err != nil {
 		return nil, fmt.Errorf("bad query: %w", err)
 	}
-	notes, err := a.store.Notes(ctx, a.user.ID)
+	notes, err := list(ctx, a.user.ID)
 	if err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(notes, func(note core.Note) bool {
 		return !note.HasTags(tags) || query != "" && !pattern.MatchString(note.Text())
 	}), nil
+}
+
+// trashDays is how long a deleted note is listed in the trash.
+const trashDays = 30
+
+// Delete puts a note in the trash, as deleted at the time. Its text and
+// revisions stay.
+func (a *App) Delete(ctx context.Context, id string, at time.Time) error {
+	err := a.store.SetDeletedAt(ctx, a.user.ID, id, at)
+	if errors.Is(err, core.ErrNotFound) {
+		return core.Errorf(core.NotFound, "no note with id %q", id)
+	}
+	return err
+}
+
+// Restore takes a note out of the trash and returns it.
+func (a *App) Restore(ctx context.Context, id string) (core.Note, error) {
+	var note core.Note
+	err := a.store.InTx(ctx, func(s core.Store) error {
+		err := s.ClearDeletedAt(ctx, a.user.ID, id)
+		if errors.Is(err, core.ErrNotFound) {
+			return core.Errorf(core.NotFound, "no deleted note with id %q", id)
+		}
+		if err != nil {
+			return err
+		}
+		note, err = s.Note(ctx, a.user.ID, id)
+		return err
+	})
+	return note, err
+}
+
+// Trash returns the notes deleted in the last 30 days, the most recently
+// deleted first. Older ones stay in the store, and Restore still finds them.
+func (a *App) Trash(ctx context.Context) ([]core.Note, error) {
+	return a.store.DeletedNotes(ctx, a.user.ID, now().AddDate(0, 0, -trashDays))
 }
 
 func (a *App) note(ctx context.Context, s core.Store, id string) (core.Note, error) {

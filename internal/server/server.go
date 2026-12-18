@@ -24,14 +24,14 @@ import (
 // for the API the token. Revisions made with the token have the source api.
 func New(a *app.App, frontend fs.FS, login *Login) http.Handler {
 	r := chi.NewRouter()
-	notes, pages := api(a), http.Handler(page(frontend))
+	notes, pages := api(a, false), http.Handler(page(frontend))
 	var publicHost string
 	if login != nil {
 		publicHost = login.host
 		r.Use(hostedHeaders)
 		r.Get("/login", login.show)
 		r.Post("/login", login.signIn)
-		notes = login.protectAPI(notes, api(a.WithSource(core.SourceAPI)))
+		notes = login.protectAPI(api(a, true), api(a.WithSource(core.SourceAPI), false))
 		pages = login.protect(pages)
 	}
 	r.Mount("/api", notes)
