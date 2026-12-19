@@ -1,6 +1,7 @@
 import { Outlet, ScrollRestoration, useRouteError } from "react-router";
 import { LoadError } from "./components/load-error";
 import { SearchProvider } from "./components/search";
+import { FilterProvider } from "./components/tag-filter";
 import { useAutoRevalidate } from "./hooks/use-auto-revalidate";
 
 export default function App() {
@@ -9,7 +10,9 @@ export default function App() {
 
   return (
     <SearchProvider>
-      <Outlet />
+      <FilterProvider>
+        <Outlet />
+      </FilterProvider>
       {/* The list on a phone is at one place however the person comes back to it. */}
       <ScrollRestoration getKey={({ pathname, key }) => (pathname === "/" ? pathname : key)} />
     </SearchProvider>
