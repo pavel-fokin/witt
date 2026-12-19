@@ -9,7 +9,8 @@ install: web
     go build -trimpath -o ~/.local/bin/witt.new ./cmd/witt
     mv -f ~/.local/bin/witt.new ~/.local/bin/witt
 
-# Runs the server and the page together, at http://localhost:5173. The notes are in .dev, not the real ones.
+# Runs the server and the page together, at http://localhost and, for anyone on the local network, at this computer's IP.
+# The notes are in .dev, not the real ones.
 [parallel]
 dev: dev-server dev-web
 
