@@ -1,0 +1,164 @@
+//go:build darwin
+
+package main
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/core"
+	"github.com/pavel-fokin/witt/internal/local"
+	"github.com/pavel-fokin/witt/internal/server"
+	"github.com/pavel-fokin/witt/web"
+)
+
+func TestTarget(t *testing.T) {
+	for _, c := range []struct {
+		link, path string
+		external   bool
+	}{
+		{"https://example.com/a?b#c", "", true},
+		{"HTTP://example.com", "", true},
+		{"mailto:a@example.com", "", true},
+		{"wails://localhost/notes/7k3mx9/revisions", "/notes/7k3mx9/revisions", false},
+		{"wails://example.com/notes", "", false},
+		{"wails:https://example.com/", "", false},
+		{"file:///etc/passwd", "", false},
+		{"other-app://run", "", false},
+		{"javascript:alert(1)", "", false},
+		{"%", "", false},
+	} {
+		if path, external := target(c.link); path != c.path || external != c.external {
+			t.Errorf("target(%q) = %q, %v", c.link, path, external)
+		}
+	}
+}
+
+func TestAfterWaitsForTheSave(t *testing.T) {
+	var s saves
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	handler := s.track(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(started)
+		<-release
+	}), func() {})
+	go func() {
+		s.after(func() {
+			go handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PUT", "/", nil))
+		})
+		close(done)
+	}()
+	<-started
+	select {
+	case <-done:
+		t.Fatal("did not wait for the save")
+	default:
+	}
+	close(release)
+	<-done
+}
+
+func TestAfterWithNothingToSave(t *testing.T) {
+	var s saves
+	begin := time.Now()
+	s.after(func() {})
+	if took := time.Since(begin); took >= saveEnd {
+		t.Errorf("waited %v", took)
+	}
+}
+
+func TestSyncer(t *testing.T) {
+	ctx := context.Background()
+	hosted, _ := open(t)
+	srv := httptest.NewServer(server.New(hosted, web.Dist, nil))
+	defer srv.Close()
+	notes, home := open(t)
+	s := newSyncer(notes, home)
+
+	theirs, err := hosted.Create(ctx, "from the server", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reported []bool
+	s.report = func(ok bool) { reported = append(reported, ok) }
+	s.sync(ctx, syncTimeout) // there is no remote yet
+	if _, err := notes.Read(ctx, theirs.ShortID); err == nil {
+		t.Fatal("synced without a remote")
+	}
+	for _, url := range []string{"http://127.0.0.1:1", srv.URL} {
+		if err := os.WriteFile(filepath.Join(home, "remote"), []byte("url = "+url+"\ntoken = t\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s.sync(ctx, syncTimeout)
+	}
+	if want := []bool{true, false, true}; !slices.Equal(reported, want) {
+		t.Errorf("reported %v, want %v", reported, want)
+	}
+	if _, err := notes.Read(ctx, theirs.ShortID); err != nil {
+		t.Error("the server's note did not arrive:", err)
+	}
+
+	mine, err := notes.Create(ctx, "from here", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.noteSaved()
+	s.finish()
+	if _, err := hosted.Read(ctx, mine.ShortID); err != nil {
+		t.Error("the last note was not synced on quitting:", err)
+	}
+	if s.pending.Load() {
+		t.Error("still pending after a sync")
+	}
+}
+
+func TestFinishDuringASync(t *testing.T) {
+	ctx := context.Background()
+	hosted, _ := open(t)
+	handler := server.New(hosted, web.Dist, nil)
+	asked := make(chan struct{})
+	var first atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if first.CompareAndSwap(false, true) {
+			close(asked)
+			<-r.Context().Done() // until finish stops this sync
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	notes, home := open(t)
+	if err := os.WriteFile(filepath.Join(home, "remote"), []byte("url = "+srv.URL+"\ntoken = t\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := notes.Create(ctx, "from here", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newSyncer(notes, home)
+	s.noteSaved()
+	go s.run()
+	<-asked
+	s.finish()
+	if _, err := hosted.Read(ctx, mine.ShortID); err != nil {
+		t.Error("the note was not synced:", err)
+	}
+}
+
+func open(t *testing.T) (*app.App, string) {
+	t.Helper()
+	home := t.TempDir()
+	notes, store, err := local.Open(context.Background(), home, core.SourceWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	return notes, home
+}

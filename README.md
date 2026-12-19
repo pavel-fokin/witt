@@ -77,6 +77,17 @@ Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
 of them. To back them up, copy that file. Set `WITT_HOME` to use another
 folder.
 
+## Mac app
+
+witt.app shows the same notes in a window of its own, without a running
+`witt serve`. It is not in the releases yet: `just install` builds it into
+`~/Applications`, together with the CLI. Update both at once, since they
+share the database. The app opens `~/.witt`: a `WITT_HOME` set in the
+shell does not reach an app started from the Dock.
+
+Closing the window saves the edit and leaves the app in the Dock. Cmd+Q
+quits it.
+
 ## Sync with a hosted witt
 
 witt can keep the notes of this computer and a hosted witt the same, in
@@ -94,9 +105,12 @@ touches the network.
 
 - `read`, `search` and `history` sync before they run. `create` and
   `update` sync after they have saved and printed.
-- A sync has a short deadline, about two seconds. If the server cannot
-  be reached, the command still works on the local notes, exits as it
-  would have and prints a warning on stderr.
+- The Mac app syncs when it starts, after every save and once a minute.
+  Its title says `not synced` after a sync that failed; run `witt search`
+  to see why.
+- A sync of a command has a short deadline, about two seconds. If the
+  server cannot be reached, the command still works on the local notes,
+  exits as it would have and prints a warning on stderr.
 - A note keeps its id and every revision on both sides.
 - If a note was changed on both sides, the server's version stays in
   the note. Your local text is saved as a new note tagged `#conflict`,
@@ -112,6 +126,7 @@ A backup of the whole `~/.witt` folder includes the token.
 ## Develop
 
 Building needs Go, Node and [just](https://just.systems). `just install`
-builds this checkout into `~/.local/bin`. `just dev` runs the server and
-the web page with reload, on notes of its own in `.dev`; it also needs
-`watchexec`. `just test` runs the tests.
+builds this checkout into `~/.local/bin`, and on a Mac the app into
+`~/Applications`, which needs the Xcode command line tools. `just dev`
+runs the server and the web page with reload, on notes of its own in
+`.dev`; it also needs `watchexec`. `just test` runs the tests.

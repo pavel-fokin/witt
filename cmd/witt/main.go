@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/spf13/pflag"
@@ -15,6 +14,7 @@ import (
 	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/db"
+	"github.com/pavel-fokin/witt/internal/local"
 	"github.com/pavel-fokin/witt/internal/remote"
 )
 
@@ -107,7 +107,7 @@ func withApp(command func(context.Context, *app.App, []string) error, when syncW
 // there is none or its file cannot be used. That is a warning, not an error:
 // the command still does its work.
 func remoteClient() *remote.Client {
-	home, err := wittHome()
+	home, err := local.Home()
 	if err != nil {
 		return nil
 	}
@@ -143,29 +143,14 @@ func warn(text any) {
 // withSource runs a command that needs the notes. The revisions it makes have
 // the source.
 func withSource(source string, command func(context.Context, *app.App, *db.DB, []string) error, args []string) error {
-	home, err := wittHome()
+	home, err := local.Home()
 	if err != nil {
 		return err
 	}
 	ctx := context.Background()
-	store, err := db.Open(ctx, filepath.Join(home, "witt.db"))
+	a, store, err := local.Open(ctx, home, source)
 	if err != nil {
 		return err
 	}
-	a, err := app.New(ctx, store, source)
-	if err == nil {
-		err = command(ctx, a, store, args)
-	}
-	return errors.Join(err, store.Close())
-}
-
-func wittHome() (string, error) {
-	if home := os.Getenv("WITT_HOME"); home != "" {
-		return home, nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".witt"), nil
+	return errors.Join(command(ctx, a, store, args), store.Close())
 }

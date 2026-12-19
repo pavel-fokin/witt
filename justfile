@@ -1,13 +1,38 @@
+# The oldest macOS that Go supports, as in Info.plist. Without it the linker warns about every file of the app.
+export CGO_CFLAGS := if os() == "macos" { "-O2 -g -mmacosx-version-min=13.0" } else { "-O2 -g" }
+export CGO_LDFLAGS := CGO_CFLAGS
+
 # Builds the page into web/dist, from where Go embeds it.
 web:
     cd web && npm install && npm run build
 
-# Installs this checkout into ~/.local/bin, where install.sh puts releases. Restart a running `witt serve` to load it.
+# Installs this checkout: the CLI into ~/.local/bin, where install.sh puts releases, and on a Mac the app into
+# ~/Applications. They share the database, so they are installed together, the app first, as its build needs more.
+# Restart a running app or `witt serve` to load it.
+install: web install-app install-cli
+
 # A copy renamed over the old binary, since overwriting a running one in place can get it killed on macOS.
-install: web
+[private]
+install-cli:
     mkdir -p ~/.local/bin
     go build -trimpath -o ~/.local/bin/witt.new ./cmd/witt
     mv -f ~/.local/bin/witt.new ~/.local/bin/witt
+
+[private]
+[macos]
+install-app:
+    rm -rf ~/Applications/.witt.app.new
+    mkdir -p ~/Applications/.witt.app.new/Contents/MacOS ~/Applications/.witt.app.new/Contents/Resources
+    go build -tags production -trimpath -o ~/Applications/.witt.app.new/Contents/MacOS/witt-desktop ./cmd/witt-desktop
+    cp cmd/witt-desktop/Info.plist ~/Applications/.witt.app.new/Contents/
+    cp cmd/witt-desktop/icon.icns ~/Applications/.witt.app.new/Contents/Resources/
+    codesign --force --sign - ~/Applications/.witt.app.new
+    rm -rf ~/Applications/witt.app
+    mv ~/Applications/.witt.app.new ~/Applications/witt.app
+
+[private]
+[linux]
+install-app:
 
 # Runs the server and the page together, at http://localhost and, for anyone on the local network, at this computer's IP.
 # The notes are in .dev, not the real ones.
