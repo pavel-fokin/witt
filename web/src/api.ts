@@ -82,8 +82,11 @@ export const getRevision = (id: string, number: string, signal?: AbortSignal) =>
 
 export const createNote = (input: NoteInput) => request<Note>("POST", "/notes", input);
 
-/** `revision` is the revision the edit started from; the server answers 409 if the note has moved on. */
-export const updateNote = (id: string, input: NoteInput & { revision: number }) =>
+/**
+ * `revision` and `hash` are those of the note the edit started from; the server answers 409 if the note has moved on. The
+ * number alone does not tell: a sync that resolves a conflict can put another text under it.
+ */
+export const updateNote = (id: string, input: NoteInput & { revision: number; hash?: string }) =>
   request<Note>("PUT", `/notes/${encodeURIComponent(id)}`, input);
 
 export const deleteNote = (id: string) => request<null>("DELETE", `/notes/${encodeURIComponent(id)}`);

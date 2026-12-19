@@ -10,9 +10,11 @@ import { BackToNotes, column, PageHeader } from "./page-header";
 import { TagMenu } from "./tag-menu";
 import { Button, buttonClass } from "./ui/button";
 
-/** Edits a note in the place where it is read, or a new one. `onDone` gets the caret, and the note if it was saved. */
-export function Editor({ note, caret, onDone }: { note?: Note; caret?: Caret; onDone: (caret: Caret, saved?: Note) => void }) {
-  const { text, id, saved, problem, change, save } = useSaving(note);
+type EditorProps = { note?: Note; caret?: Caret; onSaved?: (saved: Note) => void; onDone: (caret: Caret, saved?: Note) => void };
+
+/** Edits a note in the place where it is read, or a new one. `onSaved` gets the note after every save, `onDone` the caret, and the note if it was saved. */
+export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
+  const { text, id, saved, problem, change, save } = useSaving(note, onSaved);
   const [finishing, setFinishing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);

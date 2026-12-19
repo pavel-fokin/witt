@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -133,7 +134,7 @@ func update(t *testing.T, a *app.App, id string, contents ...string) core.Note {
 		t.Fatal(err)
 	}
 	for i, content := range contents {
-		if n, err = a.Update(t.Context(), id, n.Revision, content, "edit "+string(rune('a'+i))); err != nil {
+		if n, err = a.Update(t.Context(), id, app.Base{Revision: n.Revision}, content, "edit "+string(rune('a'+i))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -246,6 +247,42 @@ func TestSyncEditedOnBothSides(t *testing.T) {
 				t.Fatalf("warnings %q", w)
 			}
 		})
+	}
+}
+
+// The app and the CLI may sync the same notes at once.
+func TestSyncsAtOnceMakeOneConflictCopy(t *testing.T) {
+	local := openApp(t, core.SourceCLI)
+	// Both syncs have read both sides before either resolves the conflict.
+	var read sync.WaitGroup
+	read.Add(2)
+	srv, c := hosted(t, func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h.ServeHTTP(w, r)
+			if strings.HasSuffix(r.URL.Path, "/history") {
+				read.Done()
+				read.Wait()
+			}
+		})
+	})
+	n := create(t, local, "1")
+	syncTwice(t, local, srv, c)
+	update(t, local, n.ShortID, "local 2")
+	update(t, srv, n.ShortID, "server 2")
+
+	var syncs sync.WaitGroup
+	for range 2 {
+		syncs.Go(func() {
+			if _, err := Sync(t.Context(), local, c); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	syncs.Wait()
+	syncTwice(t, local, srv, c)
+	same(t, local, srv)
+	if all := notes(t, local); len(all) != 2 {
+		t.Errorf("notes %v, want the note and one copy", all)
 	}
 }
 

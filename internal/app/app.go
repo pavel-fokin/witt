@@ -127,7 +127,8 @@ func (a *App) Append(ctx context.Context, id string, after int, revisions []core
 
 // ResolveConflict is for a note changed both here and elsewhere since revision
 // common. It keeps the note's text in a new note, which it returns, and makes
-// the revisions after common the ones made elsewhere, as Append does.
+// the revisions after common the ones made elsewhere, as Append does. If
+// another sync has done that already, nothing changes.
 func (a *App) ResolveConflict(ctx context.Context, id string, common int, theirs []core.Revision) (core.Note, error) {
 	var kept core.Note
 	err := a.store.InTx(ctx, func(s core.Store) error {
@@ -137,6 +138,15 @@ func (a *App) ResolveConflict(ctx context.Context, id string, common int, theirs
 		}
 		if common < 1 || common > note.Revision {
 			return core.Errorf(core.Invalid, "the note %q has no revision %d to keep, the last is %d", id, common, note.Revision)
+		}
+		if len(theirs) > 0 {
+			next, err := s.Revision(ctx, note.ID, common+1)
+			if err != nil {
+				return err
+			}
+			if next.Content == theirs[0].Content {
+				return core.Errorf(core.Conflict, "the conflict in the note %q is already resolved", id)
+			}
 		}
 		now := now()
 		text := note.Content + "\n\nConflict copy of " + id + ", changed here and on the server. #conflict"
@@ -225,17 +235,28 @@ func (a *App) History(ctx context.Context, id string) ([]core.Revision, error) {
 	return a.store.Revisions(ctx, note.ID)
 }
 
-// Update replaces the content of a note. The revision is the one the edit
-// started from, or 0 to not check: if the note has another revision by now,
+// Base is the state of a note that an edit started from. A zero field is not
+// checked.
+type Base struct {
+	Revision int
+	// Hash is the core.ContentHash of the content. A sync that resolves a
+	// conflict can put another text under the same revision number.
+	Hash string
+}
+
+// Update replaces the content of a note. If the note is not as in base by now,
 // nothing is changed. It returns the note as it is after the update.
-func (a *App) Update(ctx context.Context, id string, revision int, content, reason string) (core.Note, error) {
+func (a *App) Update(ctx context.Context, id string, base Base, content, reason string) (core.Note, error) {
 	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
-		at := note.Revision
+		at, before := note.Revision, note.Content
 		changed, err := note.Edit(content, now)
 		// Checked after the edit: the same content is not a conflict, so a
 		// repeated request is safe.
-		if changed && revision != 0 && revision != at {
-			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: it is at revision %d, the edit started from %d", at, revision)
+		if changed && base.Revision != 0 && base.Revision != at {
+			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: it is at revision %d, the edit started from %d", at, base.Revision)
+		}
+		if changed && base.Hash != "" && base.Hash != core.ContentHash(before) {
+			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: revision %d has another text than the edit started from", at)
 		}
 		return changed, err
 	})

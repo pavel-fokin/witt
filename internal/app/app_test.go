@@ -97,7 +97,7 @@ func TestNothingChangesWithoutRevision(t *testing.T) {
 	if _, err := a.Create(t.Context(), "new", ""); !errors.Is(err, failure) {
 		t.Errorf("create: %v, want %v", err, failure)
 	}
-	if _, err := a.Update(t.Context(), note.ShortID, 0, "new", ""); !errors.Is(err, failure) {
+	if _, err := a.Update(t.Context(), note.ShortID, Base{}, "new", ""); !errors.Is(err, failure) {
 		t.Errorf("update: %v, want %v", err, failure)
 	}
 	notes, err := a.Search(t.Context(), "", nil)
@@ -115,16 +115,37 @@ func TestUpdateChecksTheRevisionItStartedFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Update(t.Context(), note.ShortID, 1, "two", ""); err != nil {
+	if _, err := a.Update(t.Context(), note.ShortID, Base{Revision: 1}, "two", ""); err != nil {
 		t.Fatal(err)
 	}
-	_, err = a.Update(t.Context(), note.ShortID, 1, "three", "")
+	_, err = a.Update(t.Context(), note.ShortID, Base{Revision: 1}, "three", "")
 	if e, ok := errors.AsType[core.Error](err); !ok || e.Kind != core.Conflict || e.Message != "the note was changed meanwhile: it is at revision 2, the edit started from 1" {
 		t.Errorf("stale update: %v, want a conflict", err)
 	}
-	got, err := a.Update(t.Context(), note.ShortID, 0, "three", "") // 0 does not check
+	got, err := a.Update(t.Context(), note.ShortID, Base{}, "three", "") // an empty base does not check
 	if err != nil || got.Revision != 3 || got.Content != "three" {
 		t.Errorf("update = %+v, %v, want revision 3", got, err)
+	}
+}
+
+func TestUpdateChecksTheTextItStartedFrom(t *testing.T) {
+	a, _ := newApp(t)
+	note, theirs := conflicted(t, a)
+	mine := Base{note.Revision, core.ContentHash(note.Content)}
+	if _, err := a.ResolveConflict(t.Context(), note.ShortID, 1, theirs); err != nil {
+		t.Fatal(err)
+	}
+	// The sync has put another text under the number that the edit started from.
+	if _, err := a.Update(t.Context(), note.ShortID, mine, "more here", ""); !isKind(err, core.Conflict) {
+		t.Errorf("stale update: %v, want a conflict", err)
+	}
+	got, err := a.Read(t.Context(), note.ShortID)
+	if err != nil || got.Revision != mine.Revision || got.Content != theirs[1].Content {
+		t.Errorf("note = %+v, %v, want it as made there", got, err)
+	}
+	got, err = a.Update(t.Context(), note.ShortID, Base{got.Revision, core.ContentHash(got.Content)}, "more there", "")
+	if err != nil || got.Revision != 4 || got.Content != "more there" {
+		t.Errorf("update = %+v, %v, want revision 4", got, err)
 	}
 }
 
@@ -134,17 +155,17 @@ func TestUpdateRepeatedAfterALostAnswerSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Update(t.Context(), note.ShortID, 1, "two", ""); err != nil {
+	if _, err := a.Update(t.Context(), note.ShortID, Base{Revision: 1}, "two", ""); err != nil {
 		t.Fatal(err)
 	}
-	got, err := a.Update(t.Context(), note.ShortID, 1, "two", "")
+	got, err := a.Update(t.Context(), note.ShortID, Base{Revision: 1}, "two", "")
 	if err != nil || got.Revision != 2 || got.Content != "two" {
 		t.Errorf("repeated update = %+v, %v, want revision 2 unchanged", got, err)
 	}
 	if history, err := a.History(t.Context(), note.ShortID); err != nil || len(history) != 2 {
 		t.Errorf("history = %v, %v, want 2 revisions", history, err)
 	}
-	_, err = a.Update(t.Context(), note.ShortID, 1, "three", "")
+	_, err = a.Update(t.Context(), note.ShortID, Base{Revision: 1}, "three", "")
 	if e, ok := errors.AsType[core.Error](err); !ok || e.Kind != core.Conflict {
 		t.Errorf("stale update with other content: %v, want a conflict", err)
 	}
@@ -160,7 +181,7 @@ func TestRevisionsHaveTheSourceOfTheApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := web.Update(t.Context(), note.ShortID, 0, "two", ""); err != nil {
+	if _, err := web.Update(t.Context(), note.ShortID, Base{}, "two", ""); err != nil {
 		t.Fatal(err)
 	}
 	revisions, err := a.History(t.Context(), note.ShortID)
@@ -284,7 +305,7 @@ func TestAppendToAMovedNoteIsAConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Update(t.Context(), note.ShortID, 0, "two", ""); err != nil {
+	if _, err := a.Update(t.Context(), note.ShortID, Base{}, "two", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, after := range []int{0, 1, 3} {
@@ -366,7 +387,7 @@ func conflicted(t *testing.T, a *App) (core.Note, []core.Revision) {
 		t.Fatal(err)
 	}
 	for _, content := range []string{"two here", "three here #mine"} {
-		if note, err = a.Update(t.Context(), note.ShortID, 0, content, ""); err != nil {
+		if note, err = a.Update(t.Context(), note.ShortID, Base{}, content, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -409,6 +430,22 @@ func TestResolveConflictReplacesALongerLocalHistory(t *testing.T) {
 	}
 	if read, err := a.Read(t.Context(), note.ShortID); err != nil || read.Revision != 2 || read.Content != "two there" {
 		t.Errorf("note = %+v, %v, want revision 2 as made there; copy %s", read, err, got.ShortID)
+	}
+	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, theirs[0])
+}
+
+func TestResolveConflictTwiceMakesOneCopy(t *testing.T) {
+	a, _ := newApp(t)
+	note, theirs := conflicted(t, a)
+	if _, err := a.ResolveConflict(t.Context(), note.ShortID, 1, theirs[:1]); err != nil {
+		t.Fatal(err)
+	}
+	// Another sync found the same conflict, and the note has got a revision there meanwhile.
+	if _, err := a.ResolveConflict(t.Context(), note.ShortID, 1, theirs); !isKind(err, core.Conflict) {
+		t.Errorf("second time: %v, want a conflict", err)
+	}
+	if notes, err := a.Search(t.Context(), "", nil); err != nil || len(notes) != 2 {
+		t.Errorf("notes = %+v, %v, want the note and one copy", notes, err)
 	}
 	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, theirs[0])
 }
@@ -474,7 +511,7 @@ func TestDeletedNoteIsNotFoundEverywhere(t *testing.T) {
 	_, checks["read"] = a.Read(ctx, note.ShortID)
 	_, checks["history"] = a.History(ctx, note.ShortID)
 	_, _, checks["revision"] = a.Revision(ctx, note.ShortID, 1)
-	_, checks["update"] = a.Update(ctx, note.ShortID, 1, "new text", "")
+	_, checks["update"] = a.Update(ctx, note.ShortID, Base{Revision: 1}, "new text", "")
 	checks["delete"] = a.Delete(ctx, note.ShortID, now())
 	for name, err := range checks {
 		if !isKind(err, core.NotFound) {
@@ -491,7 +528,7 @@ func TestRestoredNoteIsAsItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"two", "three"} {
-		if note, err = a.Update(ctx, note.ShortID, 0, text, ""); err != nil {
+		if note, err = a.Update(ctx, note.ShortID, Base{}, text, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

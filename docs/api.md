@@ -149,14 +149,17 @@ Returns the `Note`.
 ### `PUT /api/notes/{id}`
 
 Replaces the whole content. The body is
-`{"content": "<markdown>", "reason": "<why>", "revision": <n>}`, where
-`revision` is the one the edit started from, as `GET` gave it, and is
-required. A body with `tags` gets 400, as for `POST`. If the note has
-another revision by now, nothing changes and the answer is 409: read it
-again and redo the edit. Answers 200 with the `Note` as it is after the
-update. Content that does not differ makes no revision. If the content is
-already what is sent, the answer is 200 whatever the revision, so a
-repeated request is safe.
+`{"content": "<markdown>", "reason": "<why>", "revision": <n>, "hash":
+"<hash>"}`, where `revision` and `hash` are those of the note the edit
+started from, as `GET` gave them. `revision` is required. `hash` is
+optional, but send it to a local witt that syncs: a sync that resolves a
+conflict can put another text under the same revision number. A body with
+`tags` gets 400, as for `POST`. If the note has another revision or text
+by now, nothing changes and the answer is 409: read it again and redo the
+edit. Answers 200 with the `Note` as it is after the update. Content that
+does not differ makes no revision. If the content is already what is
+sent, the answer is 200 whatever the revision and hash, so a repeated
+request is safe.
 
 ### `GET /api/notes/{id}/revisions`
 

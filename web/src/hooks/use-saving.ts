@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { createNote, getNote, HttpError, updateNote, type Note } from "../api";
 import { isChanged, readDraft, removeDraft, writeDraft, type Draft } from "../drafts";
+import { keepLoaded } from "../loaders";
 import { markSeen } from "../seen";
 
 /** Why the last save failed. After a conflict the person has to choose. */
@@ -12,7 +13,7 @@ export type Problem = { conflict: true } | { conflict: false; message: string };
  * the person is done: by `save`, on a move to another page, and on a switch to another window, where an agent may be
  * about to read the note. So the history has one entry for an edit, not one for every pause in the typing.
  */
-export function useSaving(note?: Note) {
+export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
   const [draft, setDraft] = useState<Draft>(() => readDraft(note) ?? { text: { content: note?.content ?? "" }, base: note });
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saved, setSaved] = useState<Note>();
@@ -48,12 +49,14 @@ export function useSaving(note?: Note) {
         result = await createNote({ content: text.content });
         removeDraft();
       } else {
-        const revision = overwrite ? (await getNote(base.id)).revision : base.revision;
-        result = await updateNote(base.id, { content: text.content, revision });
+        const { revision, hash } = overwrite ? await getNote(base.id) : base;
+        result = await updateNote(base.id, { content: text.content, revision, hash });
       }
 
-      keep({ text: live.current.text, base: { id: result.id, revision: result.revision, content: text.content } });
+      keep({ text: live.current.text, base: { ...result, content: text.content } });
       setSaved(result);
+      keepLoaded(result);
+      onSaved?.(result);
       markSeen(result);
       setProblem(null);
       return { ok: true, note: result };

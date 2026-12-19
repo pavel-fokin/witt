@@ -93,7 +93,7 @@ func TestSyncReadSeesTheServer(t *testing.T) {
 	c := newCLI(t)
 	c.remoteFile(ts.URL, 0o600)
 	id := c.create("one\n")
-	if _, err := server.Update(t.Context(), id, 1, "two", "web edit"); err != nil {
+	if _, err := server.Update(t.Context(), id, app.Base{Revision: 1}, "two", "web edit"); err != nil {
 		t.Fatal(err)
 	}
 	contains(t, c.read(id), "two")

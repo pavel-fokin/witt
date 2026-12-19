@@ -53,7 +53,7 @@ func TestNotesAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Update(t.Context(), n.ShortID, 1, "second", "edit"); err != nil {
+	if _, err := a.Update(t.Context(), n.ShortID, app.Base{Revision: 1}, "second", "edit"); err != nil {
 		t.Fatal(err)
 	}
 	notes, err := c.Notes(t.Context())

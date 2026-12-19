@@ -61,6 +61,7 @@ export function Version({ version, previous }: Props) {
         content: version.content,
         reason: `Restored revision ${version.number} (${formatFullDateTime(version.createdAt)})`,
         revision: note.revision,
+        hash: note.hash,
       });
       handOver(`/notes/${note.id}`, { fromHistory: true, place: firstSeen(article.current) });
     } catch (error) {

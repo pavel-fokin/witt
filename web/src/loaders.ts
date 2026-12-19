@@ -1,5 +1,5 @@
 import { useRouteLoaderData, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
-import { getNote, getNotes, getRevision, getTrash, getRevisions, getUser, HttpError, isUnavailable } from "./api";
+import { getNote, getNotes, getRevision, getTrash, getRevisions, getUser, HttpError, isUnavailable, type Note } from "./api";
 
 export const rootId = "root";
 export const historyId = "history";
@@ -21,6 +21,9 @@ async function load<T>(loader: string, path: string, fetch: () => Promise<T>): P
     throw error;
   }
 }
+
+/** If the server goes away right after a save, a poll falls back to the saved note, not to the one before it. */
+export const keepLoaded = (note: Note) => lastGood.set("note", { path: `/notes/${note.id}`, value: note });
 
 const loadPage = <T>(loader: string, request: Request, fetch: () => Promise<T>) => load(loader, new URL(request.url).pathname, fetch);
 

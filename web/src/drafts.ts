@@ -3,8 +3,8 @@ import type { Note } from "./api";
 /** What is in the editor. */
 export type Text = { content: string };
 
-/** The state of the note an edit started from or last saved. The server refuses a save if the note has moved on since. */
-export type Base = Pick<Note, "id" | "revision" | "content">;
+/** The state of the note an edit started from or last saved. The server refuses a save if the note has moved on since. A draft from before the hash was kept has none. */
+export type Base = Pick<Note, "id" | "revision" | "content"> & { hash?: string };
 
 /** An edit that is not saved yet. A new note has no base. */
 export type Draft = { text: Text; base?: Base };

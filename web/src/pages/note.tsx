@@ -27,9 +27,14 @@ export function Note() {
 
 function NotePage({ loaded }: { loaded: NoteData }) {
   const revalidator = useRevalidator();
-  const [saved, setSaved] = useState(loaded);
-  // Just saved, the note is newer here than in the loader.
-  const note = saved.revision > loaded.revision ? saved : loaded;
+  // The last to come, from a save or from the loader, is the newest. The revision does not tell: a sync that resolves a
+  // conflict can make it lower.
+  const [note, setNote] = useState(loaded);
+  const [last, setLast] = useState(loaded);
+  if (last !== loaded) {
+    setLast(loaded);
+    setNote(loaded);
+  }
   // An edit that could not be saved goes on.
   const [editing, setEditing] = useState(() => readDraft(loaded) !== null);
   const { place: left, fromHistory } = useArrival();
@@ -52,8 +57,8 @@ function NotePage({ loaded }: { loaded: NoteData }) {
     <Editor
       note={note}
       caret={place}
-      onDone={(left, result) => {
-        if (result) setSaved(result);
+      onSaved={setNote}
+      onDone={(left) => {
         setPlace(left);
         setEditing(false);
         revalidator.revalidate();

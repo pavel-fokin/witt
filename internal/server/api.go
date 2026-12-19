@@ -139,7 +139,7 @@ func (n notes) update(r *http.Request) (int, any, error) {
 	if body.Tags != nil {
 		return 0, nil, errTagsField
 	}
-	note, err := n.app.Update(r.Context(), chi.URLParam(r, "id"), body.Revision, body.Content, body.Reason)
+	note, err := n.app.Update(r.Context(), chi.URLParam(r, "id"), app.Base{Revision: body.Revision, Hash: body.Hash}, body.Content, body.Reason)
 	if err != nil {
 		return 0, nil, err
 	}

@@ -289,6 +289,18 @@ func TestStaleUpdateIsAConflict(t *testing.T) {
 	equal(t, "revisions", len(c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)), 2)
 }
 
+func TestUpdateFromAnotherTextIsAConflict(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	hash := c.is(c.send("GET", "/api/notes/"+id, ""), 200)["hash"].(string)
+	other := strings.Repeat("0", len(hash))
+
+	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":1,"hash":"`+other+`"}`), 409)
+	equal(t, "content", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["content"], any("one"))
+	updated := c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":1,"hash":"`+hash+`"}`), 200)
+	equal(t, "revision", updated["revision"], any(2.0))
+}
+
 func TestHistoryAndRevisions(t *testing.T) {
 	c := newClient(t, built)
 	id := c.create("# One\n\n#a")

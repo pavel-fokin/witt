@@ -58,7 +58,8 @@ type newNoteJSON struct {
 // editJSON is what a client sends to change a note.
 type editJSON struct {
 	newNoteJSON
-	Revision int `json:"revision"`
+	Revision int    `json:"revision"`
+	Hash     string `json:"hash"` // of the content the edit started from, "" to not check
 }
 
 // fullRevisionJSON is a revision with its content, as one witt sends it to
