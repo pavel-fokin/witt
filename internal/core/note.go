@@ -27,6 +27,7 @@ type Note struct {
 	UserID    uuid.UUID
 	Revision  int      // the number of the current revision, from 1
 	Tags      []string // as FindTags finds them in the content
+	Links     []string // short ids of other notes, as FindLinks finds them in the content
 	Content   string   // without blank lines around it
 	UpdatedAt time.Time
 	DeletedAt time.Time // when the note was put in the trash, zero for a live note
@@ -61,15 +62,21 @@ func NewNote(userID uuid.UUID, content string, now time.Time) (Note, error) {
 	if err != nil {
 		return Note{}, err
 	}
-	return Note{
-		ID:        newID(),
-		ShortID:   NewShortID(),
-		UserID:    userID,
-		Revision:  1,
-		Tags:      FindTags(content),
-		Content:   content,
-		UpdatedAt: now,
-	}, nil
+	note := Note{ID: newID(), ShortID: NewShortID(), UserID: userID, Revision: 1, UpdatedAt: now}
+	note.setContent(content)
+	return note, nil
+}
+
+// ChangeShortID gives the note another short id. Its links leave out its own,
+// so they are found again.
+func (n *Note) ChangeShortID() {
+	n.ShortID = NewShortID()
+	n.Links = FindLinks(n.Content, n.ShortID)
+}
+
+// setContent replaces the content, with the tags and links found in it.
+func (n *Note) setContent(content string) {
+	n.Content, n.Tags, n.Links = content, FindTags(content), FindLinks(content, n.ShortID)
 }
 
 // Edit replaces the content. It reports whether that makes a new revision: the
@@ -82,7 +89,8 @@ func (n *Note) Edit(content string, now time.Time) (changed bool, err error) {
 	if content == n.Content {
 		return false, nil
 	}
-	n.Content, n.Tags, n.UpdatedAt = content, FindTags(content), now
+	n.setContent(content)
+	n.UpdatedAt = now
 	n.Revision++
 	return true, nil
 }
@@ -94,8 +102,8 @@ func EmptyNote(userID uuid.UUID, shortID string) Note {
 }
 
 // Append makes the note the revision that follows its own, as another witt
-// made it: with its content, reason, source and time, and tags from the
-// content. It returns that revision as this note's.
+// made it: with its content, reason, source and time, and tags and links from
+// the content. It returns that revision as this note's.
 func (n *Note) Append(revision Revision) (Revision, error) {
 	if revision.Number != n.Revision+1 {
 		return Revision{}, Errorf(Invalid, "revision %d does not follow revision %d", revision.Number, n.Revision)
@@ -109,7 +117,8 @@ func (n *Note) Append(revision Revision) (Revision, error) {
 	if strings.TrimSpace(content) == "" {
 		return Revision{}, Errorf(Invalid, "revision %d has no content", revision.Number)
 	}
-	n.Revision, n.Content, n.Tags, n.UpdatedAt = revision.Number, content, FindTags(content), revision.CreatedAt
+	n.setContent(content)
+	n.Revision, n.UpdatedAt = revision.Number, revision.CreatedAt
 	return n.Snapshot(revision.Reason, revision.Source, revision.CreatedAt), nil
 }
 
@@ -130,6 +139,7 @@ func (n Note) Snapshot(reason, source string, now time.Time) Revision {
 func (n Note) At(revision Revision) Note {
 	n.Revision = revision.Number
 	n.Tags, n.Content = revision.Tags, revision.Content
+	n.Links = FindLinks(revision.Content, n.ShortID)
 	n.UpdatedAt = revision.CreatedAt
 	return n
 }
