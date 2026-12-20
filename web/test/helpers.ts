@@ -1,0 +1,99 @@
+/** What the tests of the page share: a server and Chrome, with notes in a folder that is thrown away, and what a person does with a note. */
+import assert from "node:assert/strict";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { after, afterEach, before, beforeEach } from "node:test";
+import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
+
+const home = mkdtempSync(join(tmpdir(), "witt-web-"));
+const witt = join(home, "witt");
+// Without the WITT_* of the person, which can make the server a hosted one.
+const env = { PATH: process.env.PATH, HOME: home, WITT_HOME: home };
+
+let server: ChildProcess | undefined;
+export let site: string;
+let browser: Browser | undefined;
+export let page: Page;
+let errors: Error[];
+
+// `after` does not run when the tests are interrupted.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    server?.kill();
+    rmSync(home, { recursive: true, force: true });
+    process.exit(1);
+  });
+}
+
+before(async () => {
+  execFileSync("go", ["build", "-o", witt, "./cmd/witt"], { cwd: join(import.meta.dirname, "../.."), stdio: "inherit" });
+  const started = spawn(witt, ["serve", "--addr", "127.0.0.1:0"], { env, stdio: ["ignore", "pipe", "inherit"] });
+  server = started;
+  const [line] = await Promise.race([
+    once(createInterface(started.stdout), "line"),
+    once(started, "exit").then(([code]) => Promise.reject(new Error(`witt serve exited with ${code}`))),
+  ]);
+  site = line.replace("witt is at ", "");
+  browser = await chromium.launch({ channel: "chrome" });
+});
+
+after(async () => {
+  await browser?.close();
+  if (server && server.exitCode === null) {
+    const exit = once(server, "exit");
+    server.kill();
+    await exit;
+  }
+  rmSync(home, { recursive: true, force: true });
+});
+
+beforeEach(async () => {
+  errors = [];
+  await openPage({ permissions: ["clipboard-read", "clipboard-write"] });
+});
+
+afterEach(async () => {
+  await page.context().close();
+  assert.deepEqual(errors, []);
+});
+
+/** Makes `page` a new one, such as that of a phone. */
+export async function openPage(options: BrowserContextOptions) {
+  await page?.context().close();
+  const context = await browser!.newContext(options);
+  context.setDefaultTimeout(10_000);
+  page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error));
+}
+
+export const cli = (args: string[], input?: string) => execFileSync(witt, args, { env, input, encoding: "utf8" }).trim();
+export const create = (content: string) => cli(["create"], content);
+export const contentOf = (id: string) => cli(["read", id]).replace(/^---\nid: .*\n---\n\n/, "");
+
+export const read = async (id: string) => {
+  await page.goto(`${site}/notes/${id}`);
+  await page.locator("article .note-text").waitFor();
+};
+
+/** Opens the note with the caret at the end of its text. */
+export const edit = async (id: string) => {
+  await read(id);
+  await press("e");
+  await text().waitFor();
+  await toEnd();
+};
+
+export const toEnd = () => press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
+export const type = (typed: string) => page.keyboard.type(typed);
+export const press = (key: string) => page.keyboard.press(key);
+
+export const done = async () => {
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.locator("article .note-text").waitFor();
+};
+
+export const text = () => page.locator("[contenteditable=true]");

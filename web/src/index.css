@@ -16,6 +16,10 @@
   --color-faint: var(--graphite-400);
   /* Draws attention, so it is never decoration: the caret, the focus ring, the way out of an edit, a note changed meanwhile. */
   --color-accent: var(--ink-400);
+  /* What agents changed, in the margin of the text. It stays there, so it does not call: the newest is as the text, and the two revisions before it are a step closer to the background each. */
+  --color-change: var(--color-text);
+  --color-change-1: color-mix(in oklab, var(--color-text) 58%, var(--color-bg));
+  --color-change-2: color-mix(in oklab, var(--color-text) 36%, var(--color-bg));
   /* A tag in the text of a note. A step closer to the text than the accent, so it is seen as a tag but calls for nothing. */
   --color-tag: var(--ink-300);
   --color-border: var(--graphite-800);
@@ -268,6 +272,107 @@ input,
 
     [data-change="removed"] {
       @apply text-faint line-through;
+    }
+  }
+
+  /*
+   * A change of an agent, in the margin of the text. The button is as tall as the block and takes the whole margin. Only a
+   * line of it is seen, by the text. The place of a removal is a triangle.
+   */
+  .change-marker,
+  .change-anchor {
+    --margin: 1rem;
+    position: absolute;
+    left: calc(-1 * var(--margin));
+  }
+
+  .change-anchor {
+    anchor-name: --change;
+  }
+
+  .change-marker {
+    --change: var(--color-change);
+    width: var(--margin);
+    pointer-events: auto;
+    cursor: pointer;
+
+    &[data-level="1"] {
+      --change: var(--color-change-1);
+    }
+
+    &[data-level="2"] {
+      --change: var(--color-change-2);
+    }
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      left: calc(100% - 12px);
+      width: 3px;
+      border-radius: 1.5px;
+      background: var(--change);
+      transform-origin: right;
+    }
+
+    &[data-gap]::before {
+      inset-block: calc(50% - 5px);
+      left: calc(100% - 15px);
+      width: 6px;
+      border-radius: 0;
+      /* It grows to the text: the margin of a phone ends right before it. */
+      transform-origin: left;
+      clip-path: polygon(0 0, 100% 50%, 0 100%);
+    }
+
+    &:hover::before,
+    &[aria-expanded="true"]::before {
+      transform: scaleX(1.7);
+    }
+
+    /* The margin is at the edge of the window. */
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  @media (width >= 48rem) {
+    .change-marker,
+    .change-anchor {
+      --margin: 1.5rem;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .change-marker::before {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
+    .change-marker[data-level="1"]::before {
+      background: LinkText;
+    }
+
+    .change-marker[data-level="2"]::before {
+      background: GrayText;
+    }
+  }
+
+  /* What a marker says, over the text. Without anchors it is at the top. */
+  .change-card {
+    @apply fixed m-0 w-max overflow-y-auto rounded-md border border-border bg-surface p-3 text-text;
+    inset: 5rem 1rem auto;
+    margin-inline: auto;
+    max-width: min(24rem, calc(100vw - 2rem));
+    max-height: min(24rem, 40dvh);
+    overscroll-behavior: contain;
+
+    @supports (position-area: bottom) {
+      inset: auto;
+      margin: 0.375rem;
+      position-anchor: --change;
+      position-area: bottom span-right;
+      position-try-fallbacks: flip-block;
     }
   }
 

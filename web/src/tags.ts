@@ -11,13 +11,22 @@ export const unfinishedTag = new RegExp(`${start}(${word})$`, "u");
 const shown = "highlights" in CSS ? new Highlight() : undefined;
 if (shown) CSS.highlights.set("tag", shown);
 
+/** Those of each text: a card can show another one over the note. */
+const colored = new WeakMap<HTMLElement, Range[]>();
+
+function dropColor(root: HTMLElement) {
+  colored.get(root)?.forEach((range) => shown?.delete(range));
+  colored.delete(root);
+}
+
 /**
- * Colors the tags of the one note on screen, as `::highlight(tag)` says. The elements stay as they are, so the caret
- * keeps its place, and the text looks the same when it is read and when it is edited. Returns what takes the color away.
+ * Colors the tags of a text on screen, as `::highlight(tag)` says. The elements stay as they are, so the caret keeps its
+ * place, and the text looks the same when it is read and when it is edited. Returns what takes the color away.
  */
 export function colorTags(root: HTMLElement) {
-  shown?.clear();
+  dropColor(root);
 
+  const ranges: Range[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (shown && walker.nextNode()) {
     const node = walker.currentNode as Text;
@@ -28,8 +37,10 @@ export function colorTags(root: HTMLElement) {
       range.setStart(node, index);
       range.setEnd(node, index + text.length);
       shown.add(range);
+      ranges.push(range);
     }
   }
 
-  return () => shown?.clear();
+  colored.set(root, ranges);
+  return () => dropColor(root);
 }

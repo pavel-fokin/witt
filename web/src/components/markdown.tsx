@@ -3,6 +3,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markd
 import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { remarkChanges } from "../changes";
+import { remarkMarks, type ChangeHistory } from "../markers";
 import { pageOf } from "../note-links";
 import { colorTags } from "../tags";
 
@@ -28,15 +29,18 @@ const components: Components = {
 /** Only the links that are safe, and those to notes. */
 const urlTransform = (url: string) => (pageOf(url) ? url : defaultUrlTransform(url));
 
-/** Renders GitHub-flavoured markdown; raw HTML in the text stays text. With `previous`, shows what changed since that text. */
-export const Markdown = memo(function Markdown({ text, previous }: { text: string; previous?: string }) {
+/**
+ * Renders GitHub-flavoured markdown; raw HTML in the text stays text. With `previous`, shows what changed since that text.
+ * With `history`, tells the places that agents changed, for the markers beside them.
+ */
+export const Markdown = memo(function Markdown({ text, previous, history }: { text: string; previous?: string; history?: ChangeHistory }) {
   const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => colorTags(root.current!), [text, previous]);
+  useLayoutEffect(() => colorTags(root.current!), [text, previous, history]);
 
   return (
     <div ref={root} className="note-text">
       <ReactMarkdown
-        remarkPlugins={previous === undefined ? [remarkGfm] : [remarkGfm, [remarkChanges, previous]]}
+        remarkPlugins={previous !== undefined ? [remarkGfm, [remarkChanges, previous]] : history ? [remarkGfm, [remarkMarks, history]] : [remarkGfm]}
         components={components}
         urlTransform={urlTransform}
       >

@@ -7,6 +7,7 @@ import { CopyToast, type CopyResult } from "../components/copy-toast";
 import { Editor } from "../components/editor";
 import { ellipsis, Icon } from "../components/icon";
 import { Markdown } from "../components/markdown";
+import { Markers } from "../components/markers";
 import { column, PageHeader } from "../components/page-header";
 import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
@@ -14,9 +15,9 @@ import { ToolbarButton } from "../components/ui/toolbar-button";
 import { copyText } from "../copy";
 import { readDraft } from "../drafts";
 import { useWide } from "../hooks/use-desktop";
+import { useChangeHistory } from "../hooks/use-change-history";
 import { useArrival, useHandOver } from "../hooks/use-handover";
 import { useRoot, type loadNote } from "../loaders";
-import { markSeen } from "../seen";
 
 export function Note() {
   const note = useLoaderData<Awaited<ReturnType<typeof loadNote>>>();
@@ -82,6 +83,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const article = useRef<HTMLElement>(null);
   const actionsId = useId();
   const deleteDialog = useRef<HTMLDialogElement>(null);
+  const pressClosedCard = useRef(false);
   const copyAttempt = useRef(0);
   const [copyResult, setCopyResult] = useState<CopyResult>();
 
@@ -95,10 +97,16 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
   useLayoutEffect(() => void returnToPlace(), []);
 
-  useEffect(() => markSeen(note), [note]);
+  // This is also where the note becomes seen, as what the markers show depends on what was seen before.
+  const changes = useChangeHistory(note);
 
-  /** From the keyboard: at the first line on screen. */
-  const editHere = () => onEdit(firstSeen(article.current));
+  /** The first line on screen, to go on from there. An open card can lie over it. */
+  const leaveText = () => {
+    document.querySelector<HTMLElement>(".change-card:popover-open")?.hidePopover();
+    return firstSeen(article.current);
+  };
+
+  const editHere = () => onEdit(leaveText());
 
   const history = `/notes/${note.id}/revisions`;
 
@@ -107,7 +115,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
     if (!wide || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
     event.preventDefault();
-    handOver(history, { place: firstSeen(article.current) });
+    handOver(history, { place: leaveText() });
   };
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -123,9 +131,12 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  /** Following a link is not an edit. Neither is a press that closed a card. */
+  const startsEdit = ({ target }: { target: EventTarget | null }) => !pressClosedCard.current && !(target as Element).closest?.("a, button, input");
+
   const onClick = (event: React.MouseEvent) => {
-    // Following a link is not an edit. Neither is selecting text on a phone, which has its own menu to copy it.
-    if ((event.target as Element).closest("a, button, input") || !getSelection()?.isCollapsed) return;
+    // Selecting text on a phone is not an edit either: it has its own menu to copy it.
+    if (!startsEdit(event) || !getSelection()?.isCollapsed) return;
 
     onEdit(caretAt(article.current!, event.clientX, event.clientY));
   };
@@ -136,7 +147,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
 
     const onSelected = (event: MouseEvent) => {
       const selected = article.current && selectedIn(article.current);
-      if (selected && !(event.target as Element).closest?.("a, button, input")) onEdit(selected);
+      if (selected && startsEdit(event)) onEdit(selected);
     };
     document.addEventListener("click", onSelected, { once: true });
   };
@@ -201,9 +212,12 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
         }
       />
       <div className={`${column} flex flex-1 flex-col`}>
-        <article ref={article} onMouseDown={onMouseDown} onClick={onClick} className="flex-1 cursor-text">
-          <Markdown text={note.content} />
-        </article>
+        <div className="relative flex flex-1 flex-col">
+          <article ref={article} onMouseDown={onMouseDown} onClick={onClick} className="flex-1 cursor-text">
+            <Markdown text={note.content} history={changes} />
+          </article>
+          {changes && <Markers key={changes.key} article={article} blocked={pressClosedCard} />}
+        </div>
       </div>
       <CopyToast result={copyResult} onClose={() => setCopyResult(undefined)} returnFocus={actionsButton} />
     </>

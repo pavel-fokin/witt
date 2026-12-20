@@ -1,10 +1,11 @@
 /** What this file needs of a node of the markdown tree. */
-type Node = {
+export type Node = {
   type: string;
   children?: Node[];
   ordered?: boolean | null;
   start?: number | null;
-  position?: { start: { offset?: number }; end: { offset?: number } };
+  checked?: boolean | null;
+  position?: { start: { offset?: number; column: number }; end: { offset?: number } };
   data?: { hName?: string; hProperties?: Record<string, string | number> };
 };
 
@@ -60,7 +61,7 @@ function compare(old: Side, now: Side) {
   now.node.children = result;
 }
 
-const isDefinition = ({ type }: Node) => type === "definition" || type === "footnoteDefinition";
+export const isDefinition = ({ type }: Node) => type === "definition" || type === "footnoteDefinition";
 
 const isSameList = (a: Node, b: Node) => a.type === "list" && b.type === "list" && a.ordered === b.ordered;
 
@@ -72,7 +73,7 @@ const sources = (children: Node[], text: string) =>
   });
 
 /** The places of the longest run of texts that both lists have in the same order. */
-function common(a: string[], b: string[]): [number, number][] {
+export function common(a: string[], b: string[]): [number, number][] {
   // The length of that run from each pair of places to the ends.
   const length = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) {
