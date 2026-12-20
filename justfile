@@ -50,3 +50,7 @@ dev-web:
 test:
     go vet ./...
     go test ./...
+
+# Checks the page in Chrome, which must be installed. Apart from `test`, as it is slower.
+test-web: web
+    cd web && npm test
