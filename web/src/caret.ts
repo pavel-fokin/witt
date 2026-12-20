@@ -88,14 +88,17 @@ export function scrollToPlace(root: HTMLElement, caret: Caret) {
   if (top !== undefined && caret.top !== undefined) window.scrollBy(0, top - caret.top);
 }
 
-function topOf(root: HTMLElement, caret: Caret): number | undefined {
-  const point = pointOf(root, { ...caret, after: false });
+const topOf = (root: HTMLElement, caret: Caret) => boxOf(root, caret)?.top;
+
+/** The box of the character at a place. An empty text has none. */
+export function boxOf(root: HTMLElement, caret: Pick<Caret, "char">): DOMRect | undefined {
+  const point = pointOf(root, { char: caret.char, after: false });
   if (!point) return;
 
   const range = document.createRange();
   range.setStart(point.node, point.offset);
   range.setEnd(point.node, Math.min(point.offset + 1, (point.node as Text).length));
-  return range.getBoundingClientRect().top;
+  return range.getBoundingClientRect();
 }
 
 function textAt(x: number, y: number): Point | null {

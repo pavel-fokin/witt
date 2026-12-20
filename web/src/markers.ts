@@ -1,8 +1,8 @@
 import type { RevisionSummary } from "./api";
 import { common, isDefinition, type Node } from "./changes";
 
-/** A revision that leaves marks. Level 0 is the brightest. */
-export type Marked = RevisionSummary & { level: 0 | 1 | 2 };
+/** A revision that leaves marks. Level 0 is the strongest. One that is `unread` was found by this very reading. */
+export type Marked = RevisionSummary & { level: 0 | 1 | 2; unread: boolean };
 
 /** What one place of the text shows. `old` is how the place was before the revision, "" for text that was added. */
 export type Mark = Marked & { kind: "changed" | "added" | "removed"; old: string };
@@ -24,6 +24,8 @@ function unitsOf(root: Node, text: string) {
   const units = [...blocks, ...notes];
 
   return {
+    /** How many are not footnotes. */
+    body: blocks.length,
     nodes: units.map(({ node }) => node),
     sources: units.map(({ source }) => source),
     raw: units.map(({ node: { position } }) => text.slice(position?.start.offset, position?.end.offset)),
@@ -62,9 +64,9 @@ function walk({ units: before, marks, gaps }: Version, now: Version["units"], by
       if (b === j && a > i) removed.push({ at: b, mark: { ...all, kind: "removed" }, sources: before.sources.slice(i, a) });
     }
 
-    // What was removed there can be back.
+    // What was removed there can be back. If not, it stays before what was after it, also when that is changed.
     const added = now.sources.slice(j, b);
-    kept.push(...gaps.filter(({ at, sources }) => at >= i && at <= a && !sources.every((source) => added.includes(source))).map((gap) => ({ ...gap, at: b })));
+    kept.push(...gaps.filter(({ at, sources }) => at >= i && at <= a && !sources.every((source) => added.includes(source))).map((gap) => ({ ...gap, at: gap.at === i ? j : b })));
 
     if (a < before.nodes.length) next[b] = marks[a];
     i = a + 1;
@@ -89,7 +91,7 @@ function addProp(node: Node, name: string, mark?: Mark) {
  */
 export function remarkMarks(this: { parse(text: string): unknown }, { steps }: ChangeHistory) {
   return (tree: Node, file: { toString(): string }) => {
-    let version: Version = { units: { nodes: [], sources: [], raw: [] }, marks: [], gaps: [] };
+    let version: Version = { units: { body: 0, nodes: [], sources: [], raw: [] }, marks: [], gaps: [] };
     steps.forEach(({ text, by }, index) => {
       // The last one is the text being rendered.
       const units = index === steps.length - 1 ? unitsOf(tree, file.toString()) : unitsOf(this.parse(text) as Node, text);
@@ -97,7 +99,11 @@ export function remarkMarks(this: { parse(text: string): unknown }, { steps }: C
     });
 
     const { units, marks, gaps } = version;
-    units.nodes.forEach((node, index) => marks[index] && addProp(node, "dataMark", marks[index] === marks[index - 1] ? undefined : marks[index]));
+    units.nodes.forEach((node, index) => {
+      // A footnote goes on with nothing: they are in the order of their numbers, and only those that the text has.
+      const goesOn = index < units.body && marks[index] === marks[index - 1];
+      if (marks[index]) addProp(node, "dataMark", goesOn ? undefined : marks[index]);
+    });
 
     // One removal marker for a place, that of the latest revision.
     const latest = new Map<number, Mark>();

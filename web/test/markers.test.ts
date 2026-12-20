@@ -429,7 +429,7 @@ test("a phone has markers in its margin, and a card that fits", async () => {
 
   for (const button of await markers().all()) {
     const box = (await button.boundingBox())!;
-    assert.ok(box.x >= 0 && box.width >= 14, JSON.stringify(box));
+    assert.ok(box.x >= 0 && box.width >= 24, JSON.stringify(box));
   }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
@@ -667,4 +667,123 @@ test("the person's edit of a list leaves the markers of its other items", async 
   assert.match(contentOf(id), /^- one!/m);
   assert.match(contentOf(id), /X/);
   assert.equal((await marked()).length, 1);
+});
+
+const unread = () => page.locator(".change-marker[data-unread]").count();
+
+test("what an agent changed since the last reading is blue, until the person leaves the note", async () => {
+  const id = create("Note\n\none\n\ntwo\n\nthree");
+  agent(id, "Note\n\none!\n\ntwo\n\nthree");
+  // Never opened here: nobody knows what was read.
+  await openReady(id);
+  assert.equal(await unread(), 0);
+
+  agent(id, "Note\n\none!\n\ntwo!\n\nthree");
+  agent(id, "Note\n\none!\n\ntwo!");
+  await read(id);
+  await page.waitForFunction(() => document.querySelectorAll(".change-marker").length === 3);
+  assert.equal(await unread(), 2);
+  const looks = () => markers().evaluateAll((all) => all.map((button) => getComputedStyle(button).color));
+  const [older, newer, removed] = await looks();
+  assert.equal(newer, removed);
+  assert.notEqual(older, newer);
+  assert.match((await markers().nth(1).getAttribute("aria-label"))!, /, new$/);
+
+  await openReady(id);
+  assert.equal(await unread(), 0);
+  assert.deepEqual(await levels(), [
+    ["one!", 1],
+    ["two!", 0],
+    ["two!", 0],
+  ]);
+  assert.notEqual((await looks())[1], newer);
+});
+
+test("the icon is at the first line, in the margin", async () => {
+  const blocks = ["# Title", "a paragraph long enough to wrap. ".repeat(8), "- item\n  - nested", "- [ ] task", "```\ncode\nmore\n```", "| a | b |\n| - | - |\n| 1 | 2 |", "> quote", "---"];
+  const changed = ["# Title!", "a paragraph long enough to wrap! ".repeat(8), "- item!\n  - nested", "- [x] task", "```\ncode!\nmore\n```", "| a! | b |\n| - | - |\n| 1 | 2 |", "> quote!", "***"];
+  // The words between them keep the lists apart.
+  const join = (parts: string[]) => parts.map((part, index) => `${part}\n\nkept ${index}`).join("\n\n");
+  const id = create(join(blocks));
+  agent(id, join(changed));
+
+  for (const width of [390, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openReady(id);
+    assert.equal(await markers().count(), blocks.length);
+    const off = await markers().evaluateAll((buttons) => {
+      const { left } = document.querySelector("article")!.getBoundingClientRect();
+      const marked = [...document.querySelectorAll("article [data-mark]")];
+
+      return buttons.map((button, index) => {
+        const icon = button.querySelector("svg")!.getBoundingClientRect();
+        const range = new Range();
+        range.selectNodeContents(marked[index]);
+        const line = [...range.getClientRects()].find(({ height, width }) => height > 8 && width > 2 && height < 60);
+        const middle = icon.top + icon.height / 2;
+        return { inside: icon.left >= 0 && icon.right <= left, atLine: !line || (middle > line.top && middle < line.bottom) };
+      });
+    });
+    assert.deepEqual(off, blocks.map(() => ({ inside: true, atLine: true })), `at ${width}`);
+  }
+});
+
+test("the place an open card is about is lit behind the text", async () => {
+  const id = create("Note\n\none\n\ntwo\n\nend");
+  agent(id, "Note\n\nred\n\ngreen\n\nblue\n\nend");
+  await openReady(id);
+  const place = page.locator(".change-place");
+  assert.equal(await place.count(), 0);
+
+  await markers().click();
+  await card().waitFor();
+  const [lit, first, last] = [await place.boundingBox(), await page.getByText("red").boundingBox(), await page.getByText("blue", { exact: true }).boundingBox()];
+  assert.equal(lit!.y, first!.y);
+  assert.equal(lit!.y + lit!.height, last!.y + last!.height);
+  const { x, y } = await onWord("red");
+  assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)!.textContent, [x, y]), "red");
+
+  await press("Escape");
+  await place.waitFor({ state: "detached" });
+});
+
+test("a change whose text could not be loaded is still new on the next reading", async () => {
+  const id = create("Note\n\none\n\ntwo");
+  const other = create("Other");
+  await read(id);
+  await marked();
+  agent(id, "Note\n\none\n\ntwo!");
+
+  await page.route("**/api/notes/*/revisions/*", (route) => route.abort());
+  await read(id);
+  assert.deepEqual(await marked(), []);
+  await page.unroute("**/api/notes/*/revisions/*");
+  // Reading another note, the failed load of this one is not tried again.
+  await read(other);
+
+  await openReady(id);
+  assert.equal(await unread(), 1);
+});
+
+test("a change of the last block and of the footnotes are places of their own", async () => {
+  const id = create("Note\n\nmiddle\n\nlast");
+  agent(id, "Note\n\nmiddle\n\nlast![^b]\n\nkept\n\n[^a]: unused\n\n[^b]: used");
+  await openReady(id);
+
+  const all = await marked();
+  assert.equal(all.length, 2);
+  assert.match(all[1].text!, /^used/);
+  const [bar, next] = [(await markers().first().boundingBox())!, (await page.getByText("kept").boundingBox())!];
+  assert.equal(Math.round(bar.y + bar.height), Math.round(next.y + next.height));
+});
+
+test("removed text keeps its place when the block after it is changed", async () => {
+  const id = create("Note\n\nfirst\n\ngone\n\nsecond\n\nthird");
+  agent(id, "Note\n\nfirst\n\nsecond\n\nthird");
+  agent(id, "Note\n\nfirst\n\nsecond!\n\nthird");
+  await openReady(id);
+  assert.deepEqual(await marked(), [
+    { kind: "before", level: 1, text: "second!" },
+    { kind: "bar", level: 0, text: "second!" },
+  ]);
 });

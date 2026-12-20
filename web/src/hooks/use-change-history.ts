@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getRevision, getRevisions, type Note, type RevisionSummary } from "../api";
 import type { ChangeHistory, Marked } from "../markers";
-import { finishReading, startReading } from "../seen";
+import { finishReading, startReading, whatIsNew } from "../seen";
 
 /** The note is the same while its id, revision and hash are. The revision alone is not enough: a sync can put another text under it. */
 const keyOf = ({ id, revision, hash }: Note) => `${id}:${revision}:${hash}`;
@@ -9,13 +9,16 @@ const keyOf = ({ id, revision, hash }: Note) => `${id}:${revision}:${hash}`;
 /** Each needs its text, and a comparison with it. */
 const mostMarked = 50;
 
-/** The agents' revisions that mark: all those after `after`, and the two before them, a step paler each. */
-function marked(agents: RevisionSummary[], after = Infinity): Marked[] {
+/** The agents' revisions that mark: all those after `after`, and the two before them, a step paler each. `found` tells that this reading found those after `after`. */
+function marked(agents: RevisionSummary[], found: boolean, after = Infinity): Marked[] {
   const firstNew = agents.findIndex((revision) => revision.number > after);
   // Without a new one, the latest is the new one.
   const newest = firstNew === -1 ? agents.length - 1 : firstNew;
 
-  return agents.map((revision, index) => ({ ...revision, level: Math.max(newest - index, 0) })).filter(({ level }) => level <= 2).slice(-mostMarked) as Marked[];
+  return agents
+    .map((revision, index) => ({ ...revision, level: Math.max(newest - index, 0), unread: found && revision.number > after }))
+    .filter(({ level }) => level <= 2)
+    .slice(-mostMarked) as Marked[];
 }
 
 /** Loads only the texts that the marks need: each marked revision, and the one before it. */
@@ -48,7 +51,7 @@ export function useChangeHistory(note: Note) {
   const [history, setHistory] = useState<ChangeHistory>();
   const [attempt, setAttempt] = useState(0);
   const failed = useRef(false);
-  // What is new stays new until the person leaves, even if more comes while they look.
+  // What is new stays new until the person leaves or edits, even if more comes while they look.
   const moved = useRef(false);
   const key = keyOf(note);
 
@@ -79,11 +82,14 @@ export function useChangeHistory(note: Note) {
 
       // The first revision is the note itself, not a change. Of those without a source nobody knows who made them.
       const agents = revisions.filter(({ number, source }) => number > 1 && number <= note.revision && (source === "cli" || source === "api")).sort((a, b) => a.number - b.number);
-      const reading = finishReading(note.id, agents);
-      moved.current ||= reading.moved;
+      const { after, moved: found } = whatIsNew(note.id, agents);
 
-      const loaded = await load(note, marked(agents, reading.after), signal);
-      if (!signal.aborted) setHistory(loaded);
+      const loaded = await load(note, marked(agents, found || moved.current, after), signal);
+      if (signal.aborted) return;
+
+      finishReading(note.id, after);
+      moved.current ||= found;
+      setHistory(loaded);
     })().catch(() => {
       if (signal.aborted) return;
       failed.current = true;

@@ -14,12 +14,12 @@
   /* Roles: text is content and what is active; muted is secondary content; faint is metadata and labels. Faint text is never smaller than text-xs. */
   --color-muted: var(--graphite-300);
   --color-faint: var(--graphite-400);
-  /* Draws attention, so it is never decoration: the caret, the focus ring, the way out of an edit, a note changed meanwhile. */
+  /* Draws attention, so it is never decoration: the caret, the focus ring, the way out of an edit, a note or a part of it changed meanwhile. */
   --color-accent: var(--ink-400);
-  /* What agents changed, in the margin of the text. It stays there, so it does not call: the newest is as the text, and the two revisions before it are a step closer to the background each. */
+  /* What agents changed, in the margin of the text, once it is read: until then it is the accent. The newest is as the text, and the two revisions before it are a step closer to the background each. */
   --color-change: var(--color-text);
-  --color-change-1: color-mix(in oklab, var(--color-text) 58%, var(--color-bg));
-  --color-change-2: color-mix(in oklab, var(--color-text) 36%, var(--color-bg));
+  --color-change-1: color-mix(in oklab, var(--color-text) 68%, var(--color-bg));
+  --color-change-2: color-mix(in oklab, var(--color-text) 48%, var(--color-bg));
   /* A tag in the text of a note. A step closer to the text than the accent, so it is seen as a tag but calls for nothing. */
   --color-tag: var(--ink-300);
   --color-border: var(--graphite-800);
@@ -276,12 +276,12 @@ input,
   }
 
   /*
-   * A change of an agent, in the margin of the text. The button is as tall as the block and takes the whole margin. Only a
-   * line of it is seen, by the text. The place of a removal is a triangle.
+   * A change of an agent, in the margin of the text. The button is as tall as the block and takes the whole margin. Only an
+   * icon is seen, at the first line, as a line beside the text would look like a quote.
    */
   .change-marker,
   .change-anchor {
-    --margin: 1rem;
+    --margin: 1.5rem;
     position: absolute;
     left: calc(-1 * var(--margin));
   }
@@ -291,43 +291,39 @@ input,
   }
 
   .change-marker {
-    --change: var(--color-change);
     width: var(--margin);
+    color: var(--color-change);
     pointer-events: auto;
     cursor: pointer;
 
     &[data-level="1"] {
-      --change: var(--color-change-1);
+      color: var(--color-change-1);
     }
 
     &[data-level="2"] {
-      --change: var(--color-change-2);
+      color: var(--color-change-2);
     }
 
-    &::before {
-      content: "";
+    &[data-unread] {
+      color: var(--color-accent);
+    }
+
+    > svg {
+      --size: 13px;
       position: absolute;
-      inset-block: 0;
-      left: calc(100% - 12px);
-      width: 3px;
-      border-radius: 1.5px;
-      background: var(--change);
-      transform-origin: right;
+      top: calc(var(--middle) - var(--size) / 2);
+      right: calc((var(--margin) - var(--size)) / 2);
+      width: var(--size);
+      height: var(--size);
     }
 
-    &[data-gap]::before {
-      inset-block: calc(50% - 5px);
-      left: calc(100% - 15px);
-      width: 6px;
-      border-radius: 0;
-      /* It grows to the text: the margin of a phone ends right before it. */
-      transform-origin: left;
-      clip-path: polygon(0 0, 100% 50%, 0 100%);
+    /* Not by the color alone. */
+    &[data-unread]:not([data-gap]) > svg {
+      fill: color-mix(in srgb, currentColor 40%, transparent);
     }
 
-    &:hover::before,
-    &[aria-expanded="true"]::before {
-      transform: scaleX(1.7);
+    &:is(:hover, [aria-expanded="true"]):not([data-unread]) {
+      color: var(--color-text);
     }
 
     /* The margin is at the edge of the window. */
@@ -336,25 +332,22 @@ input,
     }
   }
 
-  @media (width >= 48rem) {
-    .change-marker,
-    .change-anchor {
-      --margin: 1.5rem;
-    }
+  /* The place that the open card is about. It lies behind the text. */
+  .change-place {
+    @apply absolute inset-x-0 -z-1 rounded-xs bg-selected ring-4 ring-selected forced-colors:outline;
   }
 
   @media (forced-colors: active) {
-    .change-marker::before {
-      forced-color-adjust: none;
-      background: Highlight;
+    .change-marker {
+      color: CanvasText;
     }
 
-    .change-marker[data-level="1"]::before {
-      background: LinkText;
+    .change-marker:is([data-level="1"], [data-level="2"]) {
+      color: GrayText;
     }
 
-    .change-marker[data-level="2"]::before {
-      background: GrayText;
+    .change-marker[data-unread] {
+      color: Highlight;
     }
   }
 

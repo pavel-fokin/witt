@@ -1,29 +1,40 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { boxOf } from "../caret";
 import type { Mark } from "../markers";
 import { formatDateTime } from "../time";
+import { Icon, pencil, scissors } from "./icon";
 import { Markdown } from "./markdown";
 
-/** A marker, in the coordinates of the article. */
-type Item = { mark: Mark; top: number; height: number };
+/** A marker, in the coordinates of the article. Its icon is at `middle`, from its top. */
+type Item = { mark: Mark; top: number; height: number; middle: number };
 
 /** How tall the marker of a removal is. It lies in the space above or below the block that is next to the removal. */
 const gapHeight = 12;
+
+/** The middle of the first line of text in an element, or of what it has instead, such as a rule. */
+function firstLine(element: HTMLElement): number {
+  const line = boxOf(element, { char: 0 });
+  if (line) return line.top + line.height / 2;
+
+  const { top, height } = element.getBoundingClientRect();
+  return top + Math.min(height / 2, 14);
+}
 
 /** Where the text has the elements that `remarkMarks` marked. */
 function measure(article: HTMLElement): Item[] {
   const origin = article.getBoundingClientRect().top;
   const items: Item[] = [];
-  let bar: Item | undefined;
+  let place: Item | undefined;
 
   for (const element of article.querySelectorAll<HTMLElement>("[data-mark], [data-removed-before], [data-removed-after]")) {
     // The code is inside the box of its block.
     const { top, bottom } = (element.closest("pre") ?? element).getBoundingClientRect();
     const { mark, removedBefore, removedAfter } = element.dataset;
 
-    if (removedBefore) items.push({ mark: JSON.parse(removedBefore), top: top - origin - gapHeight, height: gapHeight });
-    if (removedAfter) items.push({ mark: JSON.parse(removedAfter), top: bottom - origin, height: gapHeight });
-    if (mark) items.push((bar = { mark: JSON.parse(mark), top: top - origin, height: bottom - top }));
-    else if (mark === "" && bar) bar.height = bottom - origin - bar.top;
+    if (removedBefore) items.push({ mark: JSON.parse(removedBefore), top: top - origin - gapHeight, height: gapHeight, middle: gapHeight / 2 });
+    if (removedAfter) items.push({ mark: JSON.parse(removedAfter), top: bottom - origin, height: gapHeight, middle: gapHeight / 2 });
+    if (mark) items.push((place = { mark: JSON.parse(mark), top: top - origin, height: bottom - top, middle: firstLine(element) - top }));
+    else if (mark === "" && place) place.height = bottom - origin - place.top;
   }
 
   return items;
@@ -120,22 +131,26 @@ export function Markers({ article, blocked }: Props) {
   return (
     <>
       <div ref={group} role="group" aria-label="Changes" className="pointer-events-none absolute inset-0">
-        {items.map(({ mark: { kind, level, createdAt }, top, height }, index) => (
+        {items.map(({ mark: { kind, level, unread, createdAt }, top, height, middle }, index) => (
           <button
             key={index}
             type="button"
             className="change-marker"
             data-level={level}
+            data-unread={unread || undefined}
             data-gap={kind === "removed" || undefined}
-            aria-label={`${names[kind]}, ${formatDateTime(createdAt)}`}
+            aria-label={`${names[kind]}, ${formatDateTime(createdAt)}${unread ? ", new" : ""}`}
             aria-expanded={active?.index === index}
             aria-controls={cardId}
-            style={{ top, height }}
+            style={{ top, height, "--middle": `${middle}px` } as React.CSSProperties}
             onPointerEnter={(event) => event.pointerType !== "touch" && hover(index)}
             onPointerLeave={leave}
             onClick={() => toggle(index)}
-          />
+          >
+            <Icon d={kind === "removed" ? scissors : pencil} className="" />
+          </button>
         ))}
+        {shown && shown.mark.kind !== "removed" && <div className="change-place" style={{ top: shown.top, height: shown.height }} />}
         {shown && <div className="change-anchor" style={{ top: shown.top + active.shift, height: active.height }} />}
       </div>
       <div

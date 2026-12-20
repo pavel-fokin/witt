@@ -43,8 +43,8 @@ export function BackToNotes({ short }: { short?: boolean }) {
   return useDesktop() ? null : <Back to="/" label="Notes" short={short} />;
 }
 
-/** The column of a page's content: 640px of text from md up, centred in what the sidebar leaves. */
-export const column = "mx-auto w-full max-w-[43rem] px-4 pt-3 pb-16 md:px-6";
+/** The column of a page's content: 640px of text from md up, centred in what the sidebar leaves. On the left is always place for the markers of changes. */
+export const column = "mx-auto w-full max-w-[43rem] pt-3 pr-4 pb-16 pl-6 md:pr-6";
 
 /** The heading of a page that shows no note. */
 export function PageTitle({ children }: { children: React.ReactNode }) {

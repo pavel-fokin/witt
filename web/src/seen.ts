@@ -75,15 +75,15 @@ export function startReading({ id, revision }: Pick<NoteSummary, "id" | "revisio
  * With the agents' revisions known, what they changed since the last reading becomes new, and what was new until now is
  * older. The person's own saves change neither. Tells after which revision the changes are new, and if that has moved.
  */
-export function finishReading(id: string, agents: RevisionSummary[]): { after?: number; moved: boolean } {
+export function whatIsNew(id: string, agents: RevisionSummary[]): { after?: number; moved: boolean } {
   const { after, from } = readings()[id] ?? {};
-  if (from === undefined) return { after, moved: false };
+  const moved = from !== undefined && agents.some(({ number }) => number > from);
 
-  const moved = agents.some(({ number }) => number > from);
-  const now = moved ? from : after;
-  keepReading(id, { after: now });
-  return { after: now, moved };
+  return { after: moved ? from : after, moved };
 }
+
+/** The changes are on screen. Until then the next reading has to find them too. */
+export const finishReading = (id: string, after?: number) => keepReading(id, { after });
 
 function subscribe(update: () => void) {
   changed.addEventListener("change", update);

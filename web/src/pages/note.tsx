@@ -212,7 +212,8 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
         }
       />
       <div className={`${column} flex flex-1 flex-col`}>
-        <div className="relative flex flex-1 flex-col">
+        {/* Isolated, so what lies behind the text is still over the page. */}
+        <div className="relative isolate flex flex-1 flex-col">
           <article ref={article} onMouseDown={onMouseDown} onClick={onClick} className="flex-1 cursor-text">
             <Markdown text={note.content} history={changes} />
           </article>
