@@ -1,11 +1,17 @@
 import { memo, useLayoutEffect, useRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
+import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { remarkChanges } from "../changes";
+import { pageOf } from "../note-links";
 import { colorTags } from "../tags";
 
 const components: Components = {
   a: ({ node: _, href, ...props }) => {
+    const page = pageOf(href);
+    // The editor takes the address from data-href when the link is pasted there.
+    if (page) return <Link to={page} data-href={href} {...props} />;
+
     // Other sites open in a new tab, so reading the note is not lost.
     const external = /^https?:\/\//i.test(href ?? "");
 
@@ -19,6 +25,9 @@ const components: Components = {
   ),
 };
 
+/** Only the links that are safe, and those to notes. */
+const urlTransform = (url: string) => (pageOf(url) ? url : defaultUrlTransform(url));
+
 /** Renders GitHub-flavoured markdown; raw HTML in the text stays text. With `previous`, shows what changed since that text. */
 export const Markdown = memo(function Markdown({ text, previous }: { text: string; previous?: string }) {
   const root = useRef<HTMLDivElement>(null);
@@ -26,7 +35,11 @@ export const Markdown = memo(function Markdown({ text, previous }: { text: strin
 
   return (
     <div ref={root} className="note-text">
-      <ReactMarkdown remarkPlugins={previous === undefined ? [remarkGfm] : [remarkGfm, [remarkChanges, previous]]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={previous === undefined ? [remarkGfm] : [remarkGfm, [remarkChanges, previous]]}
+        components={components}
+        urlTransform={urlTransform}
+      >
         {text}
       </ReactMarkdown>
     </div>

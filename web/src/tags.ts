@@ -2,7 +2,7 @@ const start = String.raw`(?<![^\s([])#`;
 const word = String.raw`[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*`;
 
 /** A tag, by the rules of `FindTags` on the server: it has a letter, and comes after a space, a bracket or nothing. */
-const tag = new RegExp(String.raw`${start}(?=[\p{N}-]*\p{L})${word}(?!_*[\p{L}\p{M}\p{N}-])`, "gu");
+export const tag = new RegExp(String.raw`${start}(?=[\p{N}-]*\p{L})${word}(?!_*[\p{L}\p{M}\p{N}-])`, "gu");
 
 /** A tag that is not finished, at the end of the text before the caret. Its group is the tag without the #. */
 export const unfinishedTag = new RegExp(`${start}(${word})$`, "u");

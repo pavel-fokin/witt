@@ -7,7 +7,7 @@ import { caretInText, lockText, openText, placeCaret } from "../rich-text";
 import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
 import { BackToNotes, column, PageHeader } from "./page-header";
-import { TagMenu } from "./tag-menu";
+import { TypingMenu } from "./typing-menu";
 import { Button, buttonClass } from "./ui/button";
 
 type EditorProps = { note?: Note; caret?: Caret; onSaved?: (saved: Note) => void; onDone: (caret: Caret, saved?: Note) => void };
@@ -157,7 +157,7 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
           </div>
         )}
         <div ref={area} className="flex flex-1 flex-col" data-placeholder={text.content.trim() ? undefined : "Write here. The first line is the title."} />
-        <TagMenu noteId={id} />
+        <TypingMenu noteId={id} />
       </div>
     </>
   );

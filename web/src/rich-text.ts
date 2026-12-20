@@ -16,6 +16,7 @@ import {
   commonmark,
   emphasisStarInputRule,
   emphasisUnderscoreInputRule,
+  linkSchema,
   paragraphSchema,
   remarkPreserveEmptyLinePlugin,
   strongInputRule,
@@ -29,6 +30,7 @@ import { Selection, TextSelection, type Command, type EditorState, type Transact
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
+import { addressOf, linkText, pageOf, unfinishedLink } from "./note-links";
 import { colorTags, unfinishedTag } from "./tags";
 
 /** A paragraph that wrote nothing gets an empty list of children, not none. Without one, an empty task cannot be saved. */
@@ -45,6 +47,33 @@ const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
         const written = state.top()?.children?.at(-1);
         if (written) written.children ??= [];
       },
+    },
+  };
+});
+
+/**
+ * The editor hides an address it does not know, and reads the links back from the page when one is pasted or typed in. So
+ * a link to a note leads to its page, and keeps its address in data-href.
+ */
+const linkToNote = linkSchema.extendSchema((prev) => (ctx) => {
+  const schema = prev(ctx);
+
+  return {
+    ...schema,
+    parseDOM: [
+      {
+        tag: "a[data-href]",
+        getAttrs: (dom) => {
+          const href = dom.dataset.href;
+          return pageOf(href) ? { href, title: dom.getAttribute("title") } : false;
+        },
+      },
+      ...schema.parseDOM!,
+    ],
+    toDOM: (mark, inline) => {
+      const { href, title } = mark.attrs;
+      const page = pageOf(href);
+      return page ? ["a", { href: page, title, "data-href": href }] : schema.toDOM!(mark, inline);
     },
   };
 });
@@ -68,9 +97,10 @@ let opened = new Set<string>();
 let onChange: ((content: string) => void) | undefined;
 const watchers = new Set<() => void>();
 
-/** A tag being typed, without its #, and the place of the # in the document. */
-export type TypedTag = { from: number; text: string };
-let typed: TypedTag | undefined;
+/** What is typed of a tag or of a link to a note, without the # or the [[, and the place of those in the document. */
+export type Typed = { from: number; text: string };
+/** Both, for a # in what may be the title of a note. */
+let typed: { tag?: Typed; note?: Typed } | undefined;
 let onKey: ((event: KeyboardEvent) => boolean) | undefined;
 
 /**
@@ -114,10 +144,10 @@ const editor = await Editor.make()
         if (!this.composing) keepCoding(tr, this.state);
         const moved = !tr.selection.eq(this.state.selection);
         this.updateState(this.state.apply(tr));
-        // Moving the caret to a tag is not typing it.
+        // Moving the caret to a tag or a [[ is not typing it.
         if (moved) typed = undefined;
         if (tr.docChanged) {
-          typed = findTypedTag();
+          typed = findTyped();
           colorTags(view.dom);
           onChange?.(readText());
         }
@@ -127,6 +157,7 @@ const editor = await Editor.make()
   })
   .use([...commonmark, ...gfm].filter((plugin) => !unused.has(plugin)))
   .use(emptyParagraph)
+  .use(linkToNote)
   .use([taskCheckboxPlugin, clipboard, history, trailing].flat())
   .create();
 
@@ -262,31 +293,51 @@ export function watchText(watcher: () => void) {
 /** The element that has the focus while the text is edited. */
 export const textBox: HTMLElement = view.dom;
 
-/** The tag at the caret, if it is being typed. */
-export const typedTag = () => typed;
+/** The tag or the link to a note at the caret, if it is being typed. */
+export const typedHere = () => typed;
 
-function findTypedTag(): TypedTag | undefined {
+function findTyped(): typeof typed {
   const { doc, schema, selection } = view.state;
   const { $from, empty } = selection;
   const { parent, parentOffset } = $from;
   if (!empty || parent.type.spec.code) return;
 
-  const found = parent.textBetween(0, parentOffset, undefined, " ").match(unfinishedTag);
-  // In the middle of a word nothing is being finished.
-  if (!found || /^[\p{L}\p{M}\p{N}_-]/u.test(parent.textBetween(parentOffset, parent.content.size, undefined, " "))) return;
+  const before = parent.textBetween(0, parentOffset, undefined, "\n");
+  // In the middle of a word no tag is being finished.
+  const inWord = /^[\p{L}\p{M}\p{N}_-]/u.test(parent.textBetween(parentOffset, parent.content.size, undefined, " "));
+  const find = (unfinished: RegExp, ...without: MarkType[]): Typed | undefined => {
+    const found = before.match(unfinished);
+    if (!found) return;
 
-  const from = $from.pos - found[0].length;
-  return doc.rangeHasMark(from, $from.pos, schema.marks.inlineCode) ? undefined : { from, text: found[1] };
+    const from = $from.pos - found[0].length;
+    return without.some((mark) => doc.rangeHasMark(from, $from.pos, mark)) ? undefined : { from, text: found[1] };
+  };
+  const { inlineCode, link } = schema.marks;
+  const tag = inWord ? undefined : find(unfinishedTag, inlineCode);
+  const note = find(unfinishedLink, inlineCode, link);
+  return tag || note ? { tag, note } : undefined;
 }
 
 /** Puts the tag in the place of the one being typed, and a space after it. */
 export function completeTag(tag: string) {
-  if (!typed) return;
+  if (!typed?.tag) return;
 
   const { tr, selection } = view.state;
   const { parent, parentOffset, pos } = selection.$from;
   const spaced = parent.textBetween(parentOffset, parent.content.size, undefined, "-").startsWith(" ");
-  view.dispatch(tr.insertText(`${tag} `, typed.from + 1, spaced ? pos + 1 : pos).scrollIntoView());
+  view.dispatch(tr.insertText(`${tag} `, typed.tag.from + 1, spaced ? pos + 1 : pos).scrollIntoView());
+  view.focus();
+}
+
+/** Puts a link to the note in the place of the one being typed. */
+export function completeLink({ id, title }: { id: string; title: string }) {
+  if (!typed?.note) return;
+
+  const { tr, schema, selection } = view.state;
+  const { pos } = selection.$from;
+  const link = schema.marks.link.create({ href: addressOf(id) });
+  const text = schema.text(linkText(title) || id, link.addToSet(selection.$from.marks()));
+  view.dispatch(tr.replaceWith(typed.note.from, pos, text).scrollIntoView());
   view.focus();
 }
 

@@ -54,6 +54,15 @@ word or words joined by `-`. Put tags on the last line, as `#go #witt`.
   tag, such as `#include`, in backticks.
 - Searching by several tags lists the notes that have all of them.
 
+## Links
+
+To refer to a note in the text of another, write a link with words that
+say what the note is: `[sync decisions](witt://notes/7k3mx9)`. The person
+sees only the words, so a bare id tells them nothing.
+
+To find the notes that refer to a note, search for its id. The note
+itself is in the list too.
+
 ## Skills
 
 A note tagged `skill` is a witt skill: a procedure for how to do
