@@ -6,6 +6,7 @@ import { useSaving } from "../hooks/use-saving";
 import { useSeenTop } from "../hooks/use-seen-top";
 import { useShortcut } from "../hooks/use-shortcut";
 import { caretInText, lockText, openText, placeCaret, returnToText } from "../rich-text";
+import { shownSource, spliceSource } from "../source";
 import { FindBar, useFind } from "./find-bar";
 import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
@@ -13,15 +14,26 @@ import { BackToNotes, column, PageHeader } from "./page-header";
 import { TypingMenu } from "./typing-menu";
 import { Button, buttonClass } from "./ui/button";
 
-type EditorProps = { note?: Note; caret?: Caret; onSaved?: (saved: Note) => void; onDone: (caret: Caret, saved?: Note) => void };
+type EditorProps = {
+  note?: Note;
+  caret?: Caret;
+  /** Edits the source as it is, and never passes it through the rich text editor. */
+  markdown?: boolean;
+  onSaved?: (saved: Note) => void;
+  onDone: (caret?: Caret, saved?: Note) => void;
+};
 
-/** Edits a note in the place where it is read, or a new one. `onSaved` gets the note after every save, `onDone` the caret, and the note if it was saved. */
-export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
+/**
+ * Edits a note in the place where it is read, or a new one. `onSaved` gets the note after every save, `onDone` the place
+ * to read on from, and the note if it was saved. In markdown that is `caret`, where the person was reading before.
+ */
+export function Editor({ note, caret, markdown, onSaved, onDone }: EditorProps) {
   const { text, id, saved, problem, change, save } = useSaving(note, onSaved);
   const [finishing, setFinishing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
-  const find = useFind();
+  const source = useRef<HTMLTextAreaElement>(null);
+  const find = useFind(!markdown);
 
   const closeFind = (match?: Range) => {
     // The person went on in the text: the bar only goes.
@@ -41,13 +53,20 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
     const result = await save(overwrite);
     lockText(false);
     setFinishing(false);
-    if (result.ok) onDone(caretInText(), result.note ?? saved);
+    if (result.ok) onDone(markdown ? caret : caretInText(), result.note ?? saved);
   };
 
   const onFinish = useEffectEvent(() => finish());
 
   // Before the paint, so the text does not jump.
   const open = useEffectEvent(() => {
+    if (markdown) {
+      source.current!.setSelectionRange(0, 0);
+      source.current!.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+      return;
+    }
+
     const close = openText(area.current!, text.content, change);
     placeCaret(caret);
     return close;
@@ -57,18 +76,29 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
   // A press outside the text finishes. Both the press and the release count, or selecting past the edge would finish too.
   useEffect(() => {
     let pressed = false;
+    let closesMenu = false;
     const isOutside = (event: Event) => !root.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover], [role=toolbar], [role=search]");
-    const onDown = (event: Event) => void (pressed = isOutside(event));
+    // A press with a menu open only closes it. Looked at before the press does that.
+    const onDown = (event: Event) => {
+      closesMenu = document.querySelector("[popover=auto]:popover-open") !== null;
+      pressed = !closesMenu && isOutside(event);
+    };
+    // And the text keeps the focus, or a phone would finish for that.
+    const onMouseDown = (event: Event) => {
+      if (closesMenu && !area.current!.contains(event.target as globalThis.Node)) event.preventDefault();
+    };
     const onClick = (event: Event) => {
       if (pressed && isOutside(event)) onFinish();
       pressed = false;
     };
 
-    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("mousedown", onMouseDown);
     document.addEventListener("click", onClick);
 
     return () => {
-      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("click", onClick);
     };
   }, []);
@@ -114,7 +144,7 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
         find={find.finding && <FindBar text={area} input={find.input} onClose={closeFind} />}
         tools={
           <>
-            <FormatBar />
+            {!markdown && <FormatBar />}
             <button
               type="button"
               aria-label="Done"
@@ -157,8 +187,24 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
             )}
           </div>
         )}
-        <div ref={area} className="flex flex-1 flex-col" data-placeholder={text.content.trim() ? undefined : "Write here. The first line is the title."} />
-        <TypingMenu noteId={id} />
+        <div ref={area} className="flex flex-1 flex-col" data-placeholder={text.content.trim() ? undefined : "Write here. The first line is the title."}>
+          {markdown && (
+            <div className="markdown-box" data-value={text.content}>
+              <textarea
+                ref={source}
+                aria-label="Markdown"
+                value={shownSource(text.content)}
+                readOnly={finishing}
+                onChange={(event) => change(spliceSource(text.content, event.target.value))}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+                autoComplete="off"
+              />
+            </div>
+          )}
+        </div>
+        {!markdown && <TypingMenu noteId={id} />}
       </div>
     </>
   );

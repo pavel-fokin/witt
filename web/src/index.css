@@ -152,6 +152,7 @@ dialog::backdrop {
 }
 
 input,
+textarea,
 [contenteditable] {
   caret-color: var(--color-accent);
 }
@@ -423,6 +424,28 @@ input,
 
     .selectedCell {
       @apply bg-selected;
+    }
+  }
+
+  /* The source of a note. It grows with its text, so the page scrolls and not the box. */
+  .markdown-box {
+    @apply grid min-h-[60dvh] shrink-0 grow font-mono text-sm leading-7 whitespace-pre-wrap wrap-break-word pointer-coarse:text-base;
+
+    > textarea {
+      @apply min-w-0 resize-none bg-transparent outline-none [grid-area:1/1];
+      field-sizing: content;
+    }
+
+    /* Without field-sizing a hidden copy of the text gives the box its height. */
+    @supports not (field-sizing: content) {
+      &::after {
+        @apply invisible min-w-0 [grid-area:1/1];
+        content: attr(data-value) " ";
+      }
+
+      > textarea {
+        @apply overflow-hidden;
+      }
     }
   }
 

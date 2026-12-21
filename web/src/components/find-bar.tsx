@@ -11,8 +11,8 @@ const ownShortcut = location.protocol === "wails:" || matchMedia("(display-mode:
 /** The keys to show by "Find in note", where they are ours. */
 export const findShortcut = ownShortcut ? (isMac ? "⌘F" : "Ctrl+F") : undefined;
 
-/** Whether the bar is open, and how to open and close it. */
-export function useFind() {
+/** Whether the bar is open, and how to open and close it. Where there is nothing to find in, ⌘F is left alone. */
+export function useFind(searchable = true) {
   const [finding, setFinding] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -24,7 +24,7 @@ export function useFind() {
   };
   const close = () => flushSync(() => setFinding(false));
 
-  useShortcut("f", open, () => ownShortcut && !document.querySelector("dialog[open]"));
+  useShortcut("f", open, () => searchable && ownShortcut && !document.querySelector("dialog[open]"));
 
   return { finding, input, open, close };
 }

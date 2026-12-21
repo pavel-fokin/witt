@@ -17,7 +17,8 @@ type Props = {
 
 /** The bar at the top of every page, with what can be done to the page. */
 export function PageHeader({ title, back = <BackToNotes />, actions, tools, find }: Props) {
-  // Seven 44px controls leave 12px for padding and gaps at 320px.
+  // With tools there are eight controls, too many for 44px each on a phone: the format buttons give way (see FormatBar),
+  // and back and Done keep their size. At 320px the padding and the gaps do too.
   const narrowToolSpacing = tools ? "max-[21rem]:pointer-coarse:gap-0.5 max-[21rem]:pointer-coarse:px-1" : "";
 
   return (

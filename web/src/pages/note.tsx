@@ -12,6 +12,7 @@ import { Markers } from "../components/markers";
 import { column, PageHeader } from "../components/page-header";
 import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
+import { menuClass } from "../components/ui/menu";
 import { ToolbarButton } from "../components/ui/toolbar-button";
 import { copyText } from "../copy";
 import { readDraft } from "../drafts";
@@ -29,6 +30,9 @@ export function Note() {
   return <NotePage key={note.id} loaded={note} />;
 }
 
+/** How a note is edited: as it reads, or its source. */
+type Mode = "text" | "markdown";
+
 function NotePage({ loaded }: { loaded: NoteData }) {
   const revalidator = useRevalidator();
   // The last to come, from a save or from the loader, is the newest. The revision does not tell: a sync that resolves a
@@ -40,7 +44,7 @@ function NotePage({ loaded }: { loaded: NoteData }) {
     setNote(loaded);
   }
   // An edit that could not be saved goes on.
-  const [editing, setEditing] = useState(() => readDraft(loaded) !== null);
+  const [editing, setEditing] = useState<Mode | false>(() => readDraft(loaded) !== null && "text");
   const { place: left, fromHistory } = useArrival();
   // Where the person is in the text, kept from reading to editing and back. An edit without one starts at the end.
   const [place, setPlace] = useState(left);
@@ -50,9 +54,9 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   const returnFocus = useEffectEvent(() => fromHistory && actionsButton.current?.focus({ preventScroll: true }));
   useEffect(() => void returnFocus(), []);
 
-  const edit = (from?: Caret) => {
+  const edit = (from?: Caret, how: Mode = "text") => {
     setPlace(from);
-    setEditing(true);
+    setEditing(how);
   };
 
   if (!editing) return <Reading note={note} place={place} onEdit={edit} actionsButton={actionsButton} />;
@@ -61,6 +65,7 @@ function NotePage({ loaded }: { loaded: NoteData }) {
     <Editor
       note={note}
       caret={place}
+      markdown={editing === "markdown"}
       onSaved={setNote}
       onDone={(left) => {
         setPlace(left);
@@ -74,7 +79,7 @@ function NotePage({ loaded }: { loaded: NoteData }) {
 type ReadingProps = {
   note: NoteData;
   place?: Caret;
-  onEdit: (caret?: Caret) => void;
+  onEdit: (caret?: Caret, how?: Mode) => void;
   actionsButton: React.RefObject<HTMLButtonElement | null>;
 };
 
@@ -183,7 +188,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
               popover="auto"
               role="group"
               aria-label="Note actions"
-              className="fixed inset-auto w-44 rounded-md border border-border bg-surface p-1 text-text supports-[position-area:bottom]:mt-1.5 supports-[position-area:bottom]:[position-area:bottom_span-left] not-supports-[position-area:bottom]:top-14 not-supports-[position-area:bottom]:right-2 md:not-supports-[position-area:bottom]:right-6"
+              className={menuClass}
             >
               {/* The bar takes the place of the header, and this popover goes with it. */}
               <button type="button" aria-keyshortcuts={findShortcut && (isMac ? "Meta+F" : "Control+F")} className={`${buttonClass("ghost")} w-full justify-start`} onClick={find.open}>
@@ -193,6 +198,9 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
                     {findShortcut}
                   </kbd>
                 )}
+              </button>
+              <button type="button" className={`${buttonClass("ghost")} w-full justify-start`} onClick={() => onEdit(leaveText(), "markdown")}>
+                Edit as Markdown
               </button>
               <button
                 type="button"
