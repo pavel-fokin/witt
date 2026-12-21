@@ -17,6 +17,8 @@ const env = { PATH: process.env.PATH, HOME: home, WITT_HOME: home };
 let server: ChildProcess | undefined;
 export let site: string;
 let browser: Browser | undefined;
+// The session of the person who signed up, which every page carries.
+let session: { name: string; value: string };
 export let page: Page;
 let errors: Error[];
 
@@ -38,6 +40,15 @@ before(async () => {
     once(started, "exit").then(([code]) => Promise.reject(new Error(`witt serve exited with ${code}`))),
   ]);
   site = line.replace("witt is at ", "");
+  // The sign-up comes from loopback, so it claims the user that holds the notes made with the CLI.
+  const signedUp = await fetch(`${site}/signup`, {
+    method: "POST",
+    body: new URLSearchParams({ username: "tester", password: "a password of the tests" }),
+    redirect: "manual",
+  });
+  const [pair] = signedUp.headers.getSetCookie()[0]?.split(";") ?? [];
+  assert.ok(pair?.startsWith("witt_session="), `sign-up gave no session: ${signedUp.status}`);
+  session = { name: "witt_session", value: pair.slice("witt_session=".length) };
   browser = await chromium.launch({ channel: "chrome" });
 });
 
@@ -66,6 +77,7 @@ export async function openPage(options: BrowserContextOptions) {
   await page?.context().close();
   const context = await browser!.newContext(options);
   context.setDefaultTimeout(10_000);
+  await context.addCookies([{ ...session, url: site }]);
   page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error));
 }

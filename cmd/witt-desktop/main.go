@@ -99,7 +99,11 @@ func (d *desktop) openNotes(ctx context.Context) (http.Handler, error) {
 		return nil, err
 	}
 	d.syncer = newSyncer(notes, home)
-	return d.saves.track(server.New(notes, web.Dist, nil), d.syncer.noteSaved), nil
+	handler, err := server.New(notes, web.Dist, server.Config{Mode: server.Desktop})
+	if err != nil {
+		return nil, err
+	}
+	return d.saves.track(handler, d.syncer.noteSaved), nil
 }
 
 // openWindow opens a page. Closing the main window only hides it, as in other

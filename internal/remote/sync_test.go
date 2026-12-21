@@ -24,6 +24,13 @@ import (
 // openApp returns an App on a new store.
 func openApp(t *testing.T, source string) *app.App {
 	t.Helper()
+	a, _ := openStore(t, source)
+	return a
+}
+
+// openStore returns an App and the store it is on.
+func openStore(t *testing.T, source string) (*app.App, *db.DB) {
+	t.Helper()
 	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +40,7 @@ func openApp(t *testing.T, source string) *app.App {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return a
+	return a, d
 }
 
 // hosted serves the real handler as a hosted witt. Its App makes revisions
@@ -41,17 +48,14 @@ func openApp(t *testing.T, source string) *app.App {
 // wrap first, if it is not nil.
 func hosted(t *testing.T, wrap func(http.Handler) http.Handler) (*app.App, *Client) {
 	t.Helper()
-	a := openApp(t, core.SourceAPI)
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "login.db"))
+	a, d := openStore(t, core.SourceAPI)
+	if err := d.ReplaceTokens(t.Context(), a.User().ID, db.HashToken(testToken), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := server.New(a, fstest.MapFS{"index.html": {Data: []byte("x")}}, server.Config{Mode: server.Hosted, Host: "witt.example.com", Store: d})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
-	login, err := server.NewLogin("witt.example.com", "owner", "example password +&", testToken, d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var h http.Handler = server.New(a, fstest.MapFS{"index.html": {Data: []byte("x")}}, login)
 	if wrap != nil {
 		h = wrap(h)
 	}

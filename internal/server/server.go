@@ -2,6 +2,7 @@
 package server
 
 import (
+	"errors"
 	"io/fs"
 	"mime"
 	"net"
@@ -13,7 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/pavel-fokin/witt/internal/app"
-	"github.com/pavel-fokin/witt/internal/core"
+	"github.com/pavel-fokin/witt/internal/db"
 )
 
 // publicFiles are served without a session: browsers fetch the manifest without
@@ -27,24 +28,63 @@ func init() {
 	}
 }
 
+// Mode says who the server is for, and so what it asks of a request.
+type Mode int
+
+const (
+	// Desktop serves the installation's user without sign-in, to local names
+	// only. It is for the desktop app's own window.
+	Desktop Mode = iota
+	// Local serves to local names only, and requires signing in. It is what
+	// witt serve is without a public host.
+	Local
+	// Hosted serves only its public host, over HTTPS behind a proxy, and
+	// requires signing in.
+	Hosted
+)
+
+// Config is how a server is set up.
+type Config struct {
+	Mode  Mode
+	Host  string // Hosted only: the domain name that it serves
+	Store *db.DB // Local and Hosted: where sessions and tokens are kept
+}
+
 // New returns a handler that serves the API under /api and the files of
 // frontend. A path that is not a file gets index.html, so that routes of the
-// page work.
+// page work. The App is the one of the installation's user; with sign-in, each
+// request is served as its own user.
 //
-// By default the handler only allows local names and IP addresses. With login
-// configured, it serves the configured public host and requires a session, or
-// for the API the token. Revisions made with the token have the source api.
-func New(a *app.App, frontend fs.FS, login *Login) http.Handler {
+// A signed-in request is by a session, or for the API by a token, whose
+// revisions have the source api. Only a session on a hosted server has the
+// trash.
+func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 	r := chi.NewRouter()
-	notes, pages := api(a, false), http.Handler(page(frontend))
+	pages := http.Handler(page(frontend))
+	var notes http.Handler
 	var publicHost string
-	if login != nil {
-		publicHost = login.host
-		r.Use(hostedHeaders)
-		r.Get("/login", login.show)
-		r.Post("/login", login.signIn)
-		notes = login.protectAPI(api(a, true), api(a.WithSource(core.SourceAPI), false))
-		pages = login.protect(pages)
+	if cfg.Mode == Desktop {
+		notes = serveWith(api(false, false), a)
+	} else {
+		if cfg.Store == nil {
+			return nil, errors.New("a server with sign-in needs a store")
+		}
+		hosted := cfg.Mode == Hosted
+		if hosted {
+			if len(cfg.Host) > 253 || !publicHostname.MatchString(cfg.Host) || allowedHost(cfg.Host) {
+				return nil, errors.New("WITT_PUBLIC_HOST must be a domain name without a scheme, port or path")
+			}
+			publicHost = cfg.Host
+			r.Use(hostedHeaders)
+		}
+		acc := &accounts{base: a, store: cfg.Store, hosted: hosted, limits: newLimiter()}
+		r.Get("/login", acc.showForm(signInForm))
+		r.Post("/login", acc.signIn)
+		r.Get("/signup", acc.showForm(signUpForm))
+		r.Post("/signup", acc.signUp)
+		r.Post("/logout", acc.signOut)
+		notes = acc.protectAPI(api(hosted, true), api(false, false))
+		pages = acc.protect(pages)
 	}
 	r.Mount("/api", notes)
 	for _, name := range publicFiles {
@@ -56,7 +96,14 @@ func New(a *app.App, frontend fs.FS, login *Login) http.Handler {
 	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		forbidden(w, "Requests from other sites are not allowed.")
 	}))
-	return checkHost(protection.Handler(r), publicHost)
+	return checkHost(protection.Handler(r), publicHost), nil
+}
+
+// serveWith serves requests with next as the user of the App.
+func serveWith(next http.Handler, a *app.App) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, withApp(r, a))
+	})
 }
 
 // checkHost protects local serving against DNS rebinding and restricts hosted

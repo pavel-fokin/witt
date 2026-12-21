@@ -65,8 +65,19 @@ witt read <id>                                         # --rev 1 for an old revi
 witt history <id>                                      # revisions, when and why
 echo "a revised thought #idea #witt" | witt update <id> -m "why it changed"
 witt search [--tags idea,witt] [query]
-witt serve                                             # the notes in a browser, at http://127.0.0.1:8080
+witt serve                                             # the notes in a browser, at http://127.0.0.1:8080, with sign-in
 ```
+
+`witt serve` asks for a sign-in. On the first visit from this computer,
+sign up: the account gets the notes you made with the CLI. From another
+device a sign-up makes a new, empty account. A username is like GitHub's:
+letters, digits and single hyphens, at most 39. Set `WITT_PUBLIC_HOST` to
+the domain to host it. `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give
+the first account its credentials, and are ignored with a warning once it
+has a password. `WITT_LOGIN_USER` must fit the username rules (a-z, 0-9,
+single hyphens, not a reserved name; uppercase becomes lowercase), or
+`serve` refuses to start. `WITT_API_TOKEN` is the token of that account, for sync and
+programs. See `docs/cli.md` and `docs/api.md`.
 
 Tags organize notes. Write one anywhere in a note as `#idea`, and `search
 --tags` lists the notes that have all the given tags. A note tagged
@@ -82,7 +93,9 @@ folder.
 witt.app shows the same notes in a window of its own, without a running
 `witt serve`. It is not in the releases yet: `just install` builds it into
 `~/Applications`, together with the CLI. Update both at once, since they
-share the database. The app opens `~/.witt`: a `WITT_HOME` set in the
+share the database: the first command of a new version brings it up to
+date and leaves the old one as `witt.db.v6` next to it, and an older
+witt refuses it. The app needs no sign-in. It opens `~/.witt`: a `WITT_HOME` set in the
 shell does not reach an app started from the Dock.
 
 Closing the window saves the edit and leaves the app in the Dock. Cmd+Q
@@ -129,4 +142,5 @@ Building needs Go, Node and [just](https://just.systems). `just install`
 builds this checkout into `~/.local/bin`, and on a Mac the app into
 `~/Applications`, which needs the Xcode command line tools. `just dev`
 runs the server and the web page with reload, on notes of its own in
-`.dev`; it also needs `watchexec`. `just test` runs the tests.
+`.dev`; it also needs `watchexec`. Sign up at the page's address on this
+computer to see the `.dev` notes. `just test` runs the tests.

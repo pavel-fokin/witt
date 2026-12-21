@@ -25,16 +25,38 @@ type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func (s store) User(ctx context.Context, username string) (core.User, error) {
+const selectUsers = `SELECT id, username, COALESCE(password_hash, ''), created_at FROM users `
+
+func scanUser(r row) (core.User, error) {
 	var user core.User
-	err := s.q.QueryRowContext(ctx, `SELECT id, username, created_at FROM users WHERE username = ?`, username).
-		Scan(&user.ID, &user.Username, timeColumn{&user.CreatedAt})
+	err := r.Scan(&user.ID, &user.Username, &user.PasswordHash, timeColumn{&user.CreatedAt})
 	return user, notFound(err)
 }
 
+func (s store) User(ctx context.Context, username string) (core.User, error) {
+	return scanUser(s.q.QueryRowContext(ctx, selectUsers+`WHERE username = ?`, username))
+}
+
 func (s store) CreateUser(ctx context.Context, user core.User) error {
-	_, err := s.q.ExecContext(ctx, `INSERT INTO users (id, username, created_at) VALUES (?, ?, ?)`,
-		user.ID, user.Username, formatTime(user.CreatedAt))
+	_, err := s.q.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)`,
+		user.ID, user.Username, nullable(user.PasswordHash), formatTime(user.CreatedAt))
+	return err
+}
+
+func (s store) SetCredentials(ctx context.Context, userID uuid.UUID, username, passwordHash string) error {
+	result, err := s.q.ExecContext(ctx, `UPDATE users SET username = ?, password_hash = ? WHERE id = ?`,
+		username, nullable(passwordHash), userID)
+	return changedRow(result, err, core.ErrNotFound)
+}
+
+func (s store) Installation(ctx context.Context) (core.User, error) {
+	return scanUser(s.q.QueryRowContext(ctx, selectUsers+`WHERE id = (SELECT user_id FROM installation WHERE id = 1)`))
+}
+
+func (s store) SetInstallation(ctx context.Context, userID uuid.UUID) error {
+	_, err := s.q.ExecContext(ctx, `
+		INSERT INTO installation (id, user_id) VALUES (1, ?)
+		ON CONFLICT (id) DO UPDATE SET user_id = excluded.user_id`, userID)
 	return err
 }
 
@@ -75,7 +97,7 @@ func (s store) CreateNote(ctx context.Context, note core.Note) error {
 	result, err := s.q.ExecContext(ctx, `
 		INSERT INTO notes (id, short_id, user_id, revision, tags, links, content, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (short_id) DO NOTHING`,
+		ON CONFLICT (user_id, short_id) DO NOTHING`,
 		note.ID, note.ShortID, note.UserID, note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content, formatTime(note.UpdatedAt))
 	return changedRow(result, err, core.ErrShortIDTaken)
 }

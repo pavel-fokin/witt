@@ -80,9 +80,25 @@ func TestNotesOfAnotherUserAreNotFound(t *testing.T) {
 func TestShortIDTaken(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
 	note := addNote(t, d, addUser(t, d, "one"))
-	note.ID, note.UserID = uuid.New(), addUser(t, d, "two").ID
+	note.ID = uuid.New()
 	if err := d.CreateNote(t.Context(), note); !errors.Is(err, core.ErrShortIDTaken) {
 		t.Errorf("got %v, want %v", err, core.ErrShortIDTaken)
+	}
+}
+
+func TestTwoUsersCanHaveTheSameShortID(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	one, two := addUser(t, d, "one"), addUser(t, d, "two")
+	first := addNote(t, d, one)
+	second := first
+	second.ID, second.UserID, second.Content = uuid.New(), two.ID, "other"
+	if err := d.CreateNote(t.Context(), second); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []core.Note{first, second} {
+		if got, err := d.Note(t.Context(), want.UserID, want.ShortID); err != nil || got.ID != want.ID {
+			t.Errorf("note of %v = %v, %v, want %v", want.UserID, got, err, want.ID)
+		}
 	}
 }
 
@@ -374,6 +390,7 @@ func TestVersion4DatabaseIsMigratedAndKeepsItsNotes(t *testing.T) {
 	d := open(t, path)
 	user := addUser(t, d, "one")
 	note := addNote(t, d, user)
+	downgradeToV6(t, d)
 	for _, query := range []string{"ALTER TABLE notes DROP COLUMN deleted_at", "ALTER TABLE notes DROP COLUMN links", "PRAGMA user_version = 4"} {
 		if _, err := d.conn.Exec(query); err != nil {
 			t.Fatal(err)
@@ -409,6 +426,7 @@ func TestVersion5DatabaseGetsTheLinksOfItsNotes(t *testing.T) {
 	if err := d.SetDeletedAt(t.Context(), user.ID, trashed.ShortID, now); err != nil {
 		t.Fatal(err)
 	}
+	downgradeToV6(t, d)
 	for _, query := range []string{"ALTER TABLE notes DROP COLUMN links", "PRAGMA user_version = 5"} {
 		if _, err := d.conn.Exec(query); err != nil {
 			t.Fatal(err)
@@ -524,5 +542,224 @@ func TestDeletingKeepsTextAndRevisions(t *testing.T) {
 	all, _ := d.AllNotes(t.Context(), user.ID)
 	if len(all) != 1 || all[0].Content != note.Content || all[0].Revision != note.Revision {
 		t.Errorf("deleted note = %+v, want its text and revision unchanged", all)
+	}
+}
+
+// downgradeToV6 changes a database of the current version to what version 6
+// had, with the data kept.
+func downgradeToV6(t *testing.T, d *DB) {
+	t.Helper()
+	for _, query := range []string{
+		"PRAGMA foreign_keys = OFF",
+		"DROP TABLE installation",
+		"DROP TABLE tokens",
+		"DROP TABLE sessions",
+		sessionsSchema,
+		"ALTER TABLE users DROP COLUMN password_hash",
+		`CREATE TABLE notes_old (
+			id TEXT PRIMARY KEY, short_id TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users (id),
+			revision INTEGER NOT NULL, slug TEXT, tags TEXT NOT NULL DEFAULT '[]', links TEXT NOT NULL DEFAULT '[]',
+			content TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, UNIQUE (user_id, slug)
+		) STRICT`,
+		"INSERT INTO notes_old SELECT id, short_id, user_id, revision, slug, tags, links, content, updated_at, deleted_at FROM notes",
+		"DROP TABLE notes",
+		"ALTER TABLE notes_old RENAME TO notes",
+		"PRAGMA foreign_keys = ON",
+		"PRAGMA user_version = 6",
+	} {
+		if _, err := d.conn.Exec(query); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+}
+
+func TestVersion6DatabaseIsMigratedAndKeepsNotesAndRevisions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v6.db")
+	d := open(t, path)
+	local := addUser(t, d, "local")
+	other := addUser(t, d, "other")
+	note := addNote(t, d, local)
+	trashed := addNote(t, d, other)
+	for _, n := range []core.Note{note, trashed} {
+		if err := d.CreateRevision(t.Context(), core.Revision{NoteID: n.ID, Number: 1, Content: n.Content, Reason: "first", CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.SetDeletedAt(t.Context(), other.ID, trashed.ShortID, now); err != nil {
+		t.Fatal(err)
+	}
+	downgradeToV6(t, d)
+	d.Close()
+
+	d = open(t, path)
+	if version, err := d.version(t.Context()); err != nil || version != 7 {
+		t.Fatalf("version = %d, %v, want 7", version, err)
+	}
+	for _, n := range []core.Note{note, trashed} {
+		all, err := d.AllNotes(t.Context(), n.UserID)
+		if err != nil || len(all) != 1 || all[0].ID != n.ID || all[0].ShortID != n.ShortID || all[0].Content != n.Content {
+			t.Errorf("notes of %v = %v, %v, want %v", n.UserID, all, err, n)
+		}
+		if revisions, err := d.Revisions(t.Context(), n.ID); err != nil || len(revisions) != 1 || revisions[0].Reason != "first" {
+			t.Errorf("revisions of %v = %v, %v, want one", n.ID, revisions, err)
+		}
+	}
+	if got, err := d.Installation(t.Context()); err != nil || got.ID != local.ID {
+		t.Errorf("installation = %v, %v, want %v", got, err, local.ID)
+	}
+	var foreignKeys int
+	if err := d.conn.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
+		t.Errorf("foreign_keys = %d, %v, want 1", foreignKeys, err)
+	}
+	// The unique short id is now per user.
+	twin := note
+	twin.ID, twin.UserID = uuid.New(), other.ID
+	if err := d.CreateNote(t.Context(), twin); err != nil {
+		t.Errorf("same short id for another user: %v", err)
+	}
+
+	if version, content := contentOf(t, path+".v6"); version != 6 || content != note.Content {
+		t.Errorf("the copy has version %d and %q, want 6 and %q", version, content, note.Content)
+	}
+}
+
+func TestMigrationWithBrokenReferencesChangesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	d := open(t, path)
+	err := d.migrate(t.Context(), migration{from: 7, to: 8, foreignKeysOff: true, change: func(s store) error {
+		// A revision of a note that is not there.
+		return s.exec(t.Context(), `INSERT INTO revisions (note_id, revision, tags, content, created_at) VALUES ('missing', 1, '[]', 'x', 'now')`)
+	}})
+	if err == nil {
+		t.Fatal("the migration is kept")
+	}
+	if version, err := d.version(t.Context()); err != nil || version != 7 {
+		t.Errorf("version = %d, %v, want 7", version, err)
+	}
+	var revisions, foreignKeys int
+	if err := d.conn.QueryRow("SELECT count(*) FROM revisions").Scan(&revisions); err != nil || revisions != 0 {
+		t.Errorf("revisions = %d, %v, want 0", revisions, err)
+	}
+	if err := d.conn.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
+		t.Errorf("foreign_keys = %d, %v, want 1", foreignKeys, err)
+	}
+}
+
+func TestUsersAreFoundByUsername(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := core.NewUser("alice", now)
+	user.PasswordHash = "hash"
+	if err := d.CreateUser(t.Context(), user); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.User(t.Context(), "alice"); err != nil || got != user {
+		t.Errorf("user = %v, %v, want %v", got, err, user)
+	}
+	// A user without a password has an empty hash.
+	bare := addUser(t, d, "bare")
+	if got, err := d.User(t.Context(), "bare"); err != nil || got != bare || got.PasswordHash != "" {
+		t.Errorf("user = %v, %v, want %v", got, err, bare)
+	}
+}
+
+func TestSetCredentials(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "local")
+	if err := d.SetCredentials(t.Context(), user.ID, "alice", "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.User(t.Context(), "alice"); err != nil || got.ID != user.ID || got.PasswordHash != "hash" {
+		t.Errorf("user = %v, %v, want %v with the hash", got, err, user.ID)
+	}
+	if _, err := d.User(t.Context(), "local"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("old name: %v, want %v", err, core.ErrNotFound)
+	}
+	if err := d.SetCredentials(t.Context(), uuid.New(), "bob", "hash"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("missing user: %v, want %v", err, core.ErrNotFound)
+	}
+}
+
+func TestInstallation(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	if _, err := d.Installation(t.Context()); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("new database: %v, want %v", err, core.ErrNotFound)
+	}
+	one := core.NewUser("one", now)
+	err := d.InTx(t.Context(), func(s core.Store) error {
+		return errors.Join(s.CreateUser(t.Context(), one), s.SetInstallation(t.Context(), one.ID))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Installation(t.Context()); err != nil || got != one {
+		t.Errorf("installation = %v, %v, want %v", got, err, one)
+	}
+	two := addUser(t, d, "two")
+	if err := d.SetInstallation(t.Context(), two.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Installation(t.Context()); err != nil || got != two {
+		t.Errorf("installation = %v, %v, want %v", got, err, two)
+	}
+	// A failed transaction leaves no installation behind.
+	d2 := open(t, filepath.Join(t.TempDir(), "other.db"))
+	failure := errors.New("failure")
+	_ = d2.InTx(t.Context(), func(s core.Store) error {
+		return errors.Join(s.CreateUser(t.Context(), one), s.SetInstallation(t.Context(), one.ID), failure)
+	})
+	if _, err := d2.Installation(t.Context()); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("after a failed transaction: %v, want %v", err, core.ErrNotFound)
+	}
+}
+
+func TestSessions(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	hash := []byte("hash")
+	if err := d.CreateSession(t.Context(), hash, user.ID, now, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.SessionUser(t.Context(), hash, now); err != nil || got != user {
+		t.Errorf("user = %v, %v, want %v", got, err, user)
+	}
+	if _, err := d.SessionUser(t.Context(), hash, now.Add(time.Hour)); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("expired: %v, want %v", err, core.ErrNotFound)
+	}
+	if _, err := d.SessionUser(t.Context(), []byte("other"), now); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("unknown: %v, want %v", err, core.ErrNotFound)
+	}
+	if err := d.DeleteSession(t.Context(), hash); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SessionUser(t.Context(), hash, now); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("after sign-out: %v, want %v", err, core.ErrNotFound)
+	}
+}
+
+func TestTokens(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	one, two := addUser(t, d, "one"), addUser(t, d, "two")
+	for _, token := range [][]byte{[]byte("first"), []byte("second")} {
+		if err := d.ReplaceTokens(t.Context(), one.ID, token, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.ReplaceTokens(t.Context(), two.ID, []byte("third"), now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.TokenUser(t.Context(), []byte("first")); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("replaced token: %v, want %v", err, core.ErrNotFound)
+	}
+	if got, err := d.TokenUser(t.Context(), []byte("second")); err != nil || got != one {
+		t.Errorf("user = %v, %v, want %v", got, err, one)
+	}
+	if err := d.DeleteTokens(t.Context(), one.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.TokenUser(t.Context(), []byte("second")); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("removed token: %v, want %v", err, core.ErrNotFound)
+	}
+	if got, err := d.TokenUser(t.Context(), []byte("third")); err != nil || got != two {
+		t.Errorf("user = %v, %v, want %v", got, err, two)
 	}
 }

@@ -9,7 +9,7 @@ import { UserMenu } from "./user-menu";
 
 /** The column of notes, from md up. Below md the home page shows the same. */
 export function Sidebar() {
-  const { username } = useRoot();
+  const { username, signOut } = useRoot();
   const { pathname } = useLocation();
   const list = useRef<HTMLElement>(null);
 
@@ -36,7 +36,7 @@ export function Sidebar() {
       </nav>
 
       <TrashLink />
-      <UserMenu username={username} />
+      <UserMenu username={username} signOut={signOut} />
     </div>
   );
 }

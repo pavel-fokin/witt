@@ -6,37 +6,98 @@ tests check it.
 
 ## Access
 
-A local server, one without the settings below, needs no credentials.
+Every person has an account: a username and a password. The local
+server, `witt serve`, and the hosted one both require signing in. Only
+the desktop app does not: it shows the notes of the user of the
+installation in its own window, with no port.
+
+Each request sees and changes only the notes of its user. A note of
+another user is answered as one that does not exist (404), and two users
+may have notes with the same id.
+
+### Accounts
+
+- `GET /signup` and `POST /signup` are the page and the form that make an
+  account from `username` and `password`, and sign the person in. A
+  username has 1 to 39 lowercase letters, digits or hyphens, with no
+  hyphen at either end or two in a row, and a few names that are paths
+  of the server are not given (`api`, `login`, `signup`, `logout` and
+  others). Uppercase letters are made lowercase. A password has at least
+  15 characters. Anyone who reaches the server can sign up.
+- `GET /login` and `POST /login` are the sign-in page and form. A wrong
+  username or password gets the same answer, 401, which does not say
+  which.
+- `POST /logout` ends the session and sends the person to `/login`. The
+  session's cookie does not work again.
+- A person who is signed in and opens `/login` or `/signup` is sent to
+  `/`.
+- A page without a session is sent to `/login`. The API and any request
+  that is not a `GET` get 401.
+- After 10 failed sign-ins within a minute for one username from one
+  address, that address is refused for that username with 429 and
+  `Retry-After: 60`. Sign-ups from one address are counted the same way.
+  Other addresses, and other usernames from that address, are not
+  affected.
+- A session lasts 24 hours. The cookie is `HttpOnly` and
+  `SameSite=Lax`.
+
+The first time witt runs on a computer, it makes a user without a
+password for the CLI and the desktop app. On the local server, a sign-up
+from the same computer (a loopback address) gives that user the chosen
+username and password, if it has none yet, so that the notes made with
+the CLI are the account's. A sign-up from another address makes a new
+account. The hosted server never does this.
+
+### The local server
+
 Its default address is loopback, which only this computer can reach. A
 request is refused with 403 unless its `Host` is `localhost` or an IP
-address.
+address. The session cookie is `witt_session`, without `Secure`, so that
+signing in works over http. There is no trash.
 
-A hosted server has these environment variables:
+### The hosted server
+
+`WITT_PUBLIC_HOST` alone makes `witt serve` hosted. These environment
+variables are for it:
 
 | Variable              | What it is                                              |
 | --------------------- | ------------------------------------------------------- |
 | `WITT_PUBLIC_HOST`    | The domain name it serves, such as `witt.example.com`   |
-| `WITT_LOGIN_USER`     | The username of the web sign-in                         |
-| `WITT_LOGIN_PASSWORD` | The password, at least 15 characters                    |
+| `WITT_LOGIN_USER`     | Optional: the username for the installation's user      |
+| `WITT_LOGIN_PASSWORD` | Optional: its password, at least 15 characters          |
 | `WITT_API_TOKEN`      | Optional: the token for programs, at least 32 printable ASCII characters without spaces |
 
-The first three go together. The token needs them too. Make the token
-random, such as with `openssl rand -hex 32`: wrong tokens are not
-counted, so only its length keeps it from being guessed. If the settings
-are incomplete or invalid, `witt serve` does not start.
+`WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` go together. They only give
+the user of the installation, the one the CLI uses, a username and a
+password while it has none, as a sign-up would: the notes that exist
+stay with it. When it has a password already, the variables are not
+read, and `witt serve` prints a warning. They are how an existing hosted
+witt keeps its sign-in, and how a new one gets its first account. Anyone
+else signs up on the page.
 
 A hosted server answers only requests whose `Host` is
-`WITT_PUBLIC_HOST`, and refuses any other with 403. The page signs in
-with a form and keeps a session in a cookie. A program sends the token
-in every request instead:
+`WITT_PUBLIC_HOST`, and refuses any other with 403. The session cookie is
+`__Host-witt_session`, with `Secure`. The client's address, for the
+limit on attempts, is the last entry of `X-Forwarded-For`, which the
+proxy writes. Answers have `Cache-Control: no-store`.
+
+### The API token
+
+A program sends the token in every request instead of a session:
 
 ```
 Authorization: Bearer <WITT_API_TOKEN>
 ```
 
+Make the token random, such as with `openssl rand -hex 32`: wrong tokens
+are not counted, so only its length keeps it from being guessed. There
+is one token, and it belongs to the user of the installation: a request
+with it acts as that user and sees only that user's notes. If
+`WITT_API_TOKEN` is not set, no token works.
+
 - A request with an `Authorization` header is judged by that header
   alone, even if it has a session cookie too. If the header is not
-  `Bearer` with the token, or no token is set, the answer is 401 with
+  `Bearer` with the token, the answer is 401 with
   `WWW-Authenticate: Bearer realm="witt"`.
 - A request with neither the header nor a session gets 401.
 - The token works only under `/api`, not for the page.
@@ -44,7 +105,6 @@ Authorization: Bearer <WITT_API_TOKEN>
   through the page have `web`.
 - A write request whose `Origin` or `Sec-Fetch-Site` header says it
   comes from another site gets 403. A program should send neither.
-- Answers have `Cache-Control: no-store`.
 
 ## Conventions
 
@@ -63,6 +123,7 @@ Authorization: Bearer <WITT_API_TOKEN>
 | 409    | The note was changed after the revision the edit started from |
 | 415    | A body that is not `application/json`                       |
 | 500    | Something failed on the server                              |
+| 429    | Too many failed sign-ins or sign-ups (the pages only)        |
 | 503    | The session could not be checked (sign-in only)             |
 
 - A note id is the 6-character id, such as `7k3mx9`, exactly as written.
@@ -194,13 +255,15 @@ content.
 
 ### `GET /api/user`
 
-Returns `{"username": "local", "trash": false}`, the owner of the notes.
-`trash` tells whether this API deletes and restores notes: see below.
+Returns `{"username": "local", "trash": false, "signOut": false}`, the owner
+of the notes. `trash` tells whether this API deletes and restores notes: see
+below. `signOut` is true for a signed-in session, which `POST /logout` ends,
+and false with the API token and in the desktop app, which has no sign-in.
 
 ## Trash
 
 Only the API for a signed-in session on a hosted server has these
-endpoints. With the API token, and on a local server, they do not
+endpoints. With the API token, on a local server and in the desktop app, they do not
 exist: `DELETE /api/notes/{id}` is a 405, the others a 404, and `trash`
 in `GET /api/user` is `false`.
 

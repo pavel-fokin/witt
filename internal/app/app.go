@@ -1,5 +1,5 @@
-// Package app holds what can be done with notes. Every call acts as the one
-// local user.
+// Package app holds what can be done with notes. Every call acts as the App's
+// user.
 package app
 
 import (
@@ -15,7 +15,8 @@ import (
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
-const username = "local"
+// localUsername is the name of the installation's user until it is claimed.
+const localUsername = "local"
 
 // App works on the notes in a store. The ids it takes are short ids.
 type App struct {
@@ -24,13 +25,14 @@ type App struct {
 	source string // recorded in the revisions this App makes
 }
 
-// New returns an App for the local user, who is created in a new store. The
-// source is one of the core.Source constants, or "" if unknown. Every revision
-// the App makes has it.
+// New returns an App for the installation's user, who is created in a new
+// store as a user named "local" without a password. The source is one of the
+// core.Source constants, or "" if unknown. Every revision the App makes has
+// it.
 func New(ctx context.Context, store core.Store, source string) (*App, error) {
-	user, err := store.User(ctx, username)
+	user, err := store.Installation(ctx)
 	if errors.Is(err, core.ErrNotFound) {
-		user, err = createUser(ctx, store)
+		user, err = createInstallationUser(ctx, store)
 	}
 	if err != nil {
 		return nil, err
@@ -38,18 +40,34 @@ func New(ctx context.Context, store core.Store, source string) (*App, error) {
 	return &App{store: store, user: user, source: source}, nil
 }
 
-func createUser(ctx context.Context, store core.Store) (core.User, error) {
+// createInstallationUser makes the installation's user in one transaction, so
+// that two processes that start together make one.
+func createInstallationUser(ctx context.Context, store core.Store) (core.User, error) {
 	var user core.User
 	err := store.InTx(ctx, func(s core.Store) error {
-		// Another process may have just created the user.
+		// Another process may have just made the user.
 		var err error
-		if user, err = s.User(ctx, username); !errors.Is(err, core.ErrNotFound) {
+		if user, err = s.Installation(ctx); !errors.Is(err, core.ErrNotFound) {
 			return err
 		}
-		user = core.NewUser(username, now())
-		return s.CreateUser(ctx, user)
+		// A user named local without the row should not happen; use it if so.
+		if user, err = s.User(ctx, localUsername); errors.Is(err, core.ErrNotFound) {
+			user = core.NewUser(localUsername, now())
+			err = s.CreateUser(ctx, user)
+		}
+		if err != nil {
+			return err
+		}
+		return s.SetInstallation(ctx, user.ID)
 	})
 	return user, err
+}
+
+// ForUser returns an App on the notes of another user, with the same source.
+func (a *App) ForUser(user core.User) *App {
+	other := *a
+	other.user = user
+	return &other
 }
 
 // WithSource returns an App on the same notes whose revisions have another
@@ -60,7 +78,7 @@ func (a *App) WithSource(source string) *App {
 	return &other
 }
 
-// User returns the local user.
+// User returns the user the App acts as.
 func (a *App) User() core.User { return a.user }
 
 // Create makes a note.

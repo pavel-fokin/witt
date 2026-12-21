@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 6
+const schemaVersion = 7
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -68,12 +68,13 @@ func (d *DB) Close() error { return d.conn.Close() }
 // prepare makes the tables in a new database, and brings an old one up to date.
 func (d *DB) prepare(ctx context.Context, path string) error {
 	for _, m := range []migration{
-		{0, schemaVersion, func(s store) error { return s.exec(ctx, schema) }},
-		{1, 2, func(s store) error { return s.exec(ctx, "ALTER TABLE revisions ADD COLUMN source TEXT") }},
-		{2, 3, func(s store) error { return s.moveTags(ctx, path) }},
-		{3, 4, func(s store) error { return s.exec(ctx, sessionsSchema) }},
-		{4, 5, func(s store) error { return s.exec(ctx, "ALTER TABLE notes ADD COLUMN deleted_at TEXT") }},
-		{5, 6, func(s store) error { return s.addLinks(ctx) }},
+		{from: 0, to: schemaVersion, change: func(s store) error { return s.exec(ctx, schema) }},
+		{from: 1, to: 2, change: func(s store) error { return s.exec(ctx, "ALTER TABLE revisions ADD COLUMN source TEXT") }},
+		{from: 2, to: 3, change: func(s store) error { return s.moveTags(ctx, path) }},
+		{from: 3, to: 4, change: func(s store) error { return s.exec(ctx, sessionsSchema) }},
+		{from: 4, to: 5, change: func(s store) error { return s.exec(ctx, "ALTER TABLE notes ADD COLUMN deleted_at TEXT") }},
+		{from: 5, to: 6, change: func(s store) error { return s.addLinks(ctx) }},
+		{from: 6, to: 7, foreignKeysOff: true, change: func(s store) error { return s.addAccounts(ctx, path) }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err
@@ -89,13 +90,29 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 // migration changes a database of one version to another.
 type migration struct {
 	from, to int
-	change   func(store) error
+	// foreignKeysOff runs the change with foreign keys off, which a change that
+	// drops a table that others refer to needs. The references are checked
+	// before the change is kept.
+	foreignKeysOff bool
+	change         func(store) error
 }
 
 // migrate does nothing to a database of another version than the migration is from.
-func (d *DB) migrate(ctx context.Context, m migration) error {
+func (d *DB) migrate(ctx context.Context, m migration) (err error) {
 	if version, err := d.version(ctx); err != nil || version != m.from {
 		return err
+	}
+	if m.foreignKeysOff {
+		// The pragma has no effect inside a transaction, and the one connection
+		// of the database is the one that the transaction will use.
+		if err := d.exec(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+			return err
+		}
+		defer func() {
+			// Also when the context is done, or the next query would run with
+			// foreign keys off.
+			err = errors.Join(err, d.exec(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON"))
+		}()
 	}
 	return d.inTx(ctx, func(s store) error {
 		// Another process may have done it while this one waited for the lock.
@@ -105,8 +122,31 @@ func (d *DB) migrate(ctx context.Context, m migration) error {
 		if err := m.change(s); err != nil {
 			return err
 		}
+		if m.foreignKeysOff {
+			if err := s.checkForeignKeys(ctx); err != nil {
+				return err
+			}
+		}
 		return s.exec(ctx, fmt.Sprintf("PRAGMA user_version = %d", m.to))
 	})
+}
+
+// checkForeignKeys fails if a row refers to a row that is not there.
+func (s store) checkForeignKeys(ctx context.Context) error {
+	rows, err := s.q.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		var table, parent string
+		var rowid, id any
+		if err := rows.Scan(&table, &rowid, &parent, &id); err != nil {
+			return err
+		}
+		return fmt.Errorf("a row of %s refers to a missing row of %s", table, parent)
+	}
+	return rows.Err()
 }
 
 func (s store) exec(ctx context.Context, query string) error {
@@ -189,6 +229,60 @@ func (s store) addLinks(ctx context.Context) error {
 	}
 	return nil
 }
+
+// addAccounts is for version 7, where notes have a short id of their own per
+// user, sessions have a user, and users have passwords. The tables are rebuilt,
+// as SQLite cannot drop a constraint; the old sessions are dropped, as they
+// have no user. The installation is the user "local", which every older
+// database has. A copy of the database as it was is left next to it.
+func (s store) addAccounts(ctx context.Context, path string) error {
+	// The transaction keeps the others from writing until the copy is made.
+	if err := copyTo(ctx, path, path+".v6"); err != nil {
+		return fmt.Errorf("copy the database before changing it: %w", err)
+	}
+	return s.exec(ctx, accountsChange)
+}
+
+// accountsChange is the change to version 7, with the notes as they were in 6.
+const accountsChange = `
+CREATE TABLE notes_new (
+    id          TEXT    PRIMARY KEY,
+    short_id    TEXT    NOT NULL,
+    user_id     TEXT    NOT NULL REFERENCES users (id),
+    revision    INTEGER NOT NULL,
+    slug        TEXT,
+    tags        TEXT    NOT NULL DEFAULT '[]',
+    links       TEXT    NOT NULL DEFAULT '[]',
+    content     TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL,
+    deleted_at  TEXT,
+    UNIQUE (user_id, slug),
+    UNIQUE (user_id, short_id)
+) STRICT;
+INSERT INTO notes_new (id, short_id, user_id, revision, slug, tags, links, content, updated_at, deleted_at)
+    SELECT id, short_id, user_id, revision, slug, tags, links, content, updated_at, deleted_at FROM notes;
+DROP TABLE notes;
+ALTER TABLE notes_new RENAME TO notes;
+
+DROP TABLE sessions;
+CREATE TABLE sessions (
+    token_hash  BLOB    PRIMARY KEY,
+    user_id     TEXT    NOT NULL REFERENCES users (id),
+    expires_at  TEXT    NOT NULL
+) STRICT;
+
+ALTER TABLE users ADD COLUMN password_hash TEXT;
+CREATE TABLE installation (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    user_id     TEXT    NOT NULL REFERENCES users (id)
+) STRICT;
+CREATE TABLE tokens (
+    token_hash  BLOB    PRIMARY KEY,
+    user_id     TEXT    NOT NULL REFERENCES users (id),
+    created_at  TEXT    NOT NULL
+) STRICT;
+INSERT INTO installation (id, user_id) SELECT 1, id FROM users WHERE username = 'local';
+`
 
 // copyTo copies the database in a file to another file, replacing it. The copy
 // gets its name only when it is whole.

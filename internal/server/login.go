@@ -1,135 +1,139 @@
 package server
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	_ "embed"
 	"errors"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
-	"net/url"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
+	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/db"
 )
 
 const (
-	sessionCookie      = "__Host-witt_session"
+	hostedCookie       = "__Host-witt_session"
+	localCookie        = "witt_session"
 	sessionAge         = 24 * time.Hour
-	loginLimit         = 10
-	loginWindow        = time.Minute
-	loginBodySize      = 4096
-	minTokenLength     = 32
+	attemptLimit       = 10
+	attemptWindow      = time.Minute
 	sessionUnavailable = "Could not access your session. Try again."
 )
 
 //go:embed login.html
-var loginHTML string
+var formHTML string
 
-var loginPage = template.Must(template.New("login").Parse(loginHTML))
+var formPage = template.Must(template.New("form").Parse(formHTML))
 
 var publicHostname = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
-// tokenChars matches an API token: printable ASCII without spaces, so that
-// it fits in a header as it is.
-var tokenChars = regexp.MustCompile(`^[\x21-\x7e]+$`)
-
-// Login holds the credentials and sessions for a single hosted account, and
-// the token with which a program may use the API.
-type Login struct {
-	host     string
-	username [sha256.Size]byte
-	password [sha256.Size]byte
-	apiToken []byte // its SHA-256, nil without one
-	store    *db.DB
-
-	mu           sync.Mutex
-	failures     int
-	failuresTill time.Time
+// form is a page with a username and a password, and a link to the other.
+type form struct {
+	Title, Action, Autocomplete, OtherText, OtherHref string
+	Message                                           string
 }
 
-// NewLogin enables hosted sign-in only when the host, username and password
-// are all supplied. The API token is optional, and only works with them.
-func NewLogin(host, username, password, token string, store *db.DB) (*Login, error) {
-	if host == "" && username == "" && password == "" && token == "" {
-		return nil, nil
+var (
+	signInForm = form{Title: "Sign in", Action: "/login", Autocomplete: "current-password", OtherText: "Create an account", OtherHref: "/signup"}
+	signUpForm = form{Title: "Sign up", Action: "/signup", Autocomplete: "new-password", OtherText: "Sign in to an account", OtherHref: "/login"}
+)
+
+func renderForm(w http.ResponseWriter, status int, f form, message string) {
+	f.Message = message
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.WriteHeader(status)
+	_ = formPage.Execute(w, f)
+}
+
+// accounts signs people in and serves each request as its user.
+type accounts struct {
+	base   *app.App // the installation's user, for the others to be made from
+	store  *db.DB
+	hosted bool
+	limits *limiter
+}
+
+func (s *accounts) cookieName() string {
+	if s.hosted {
+		return hostedCookie
 	}
-	if strings.TrimSpace(username) == "" || password == "" || host == "" {
-		return nil, errors.New("set WITT_PUBLIC_HOST, WITT_LOGIN_USER and WITT_LOGIN_PASSWORD together; WITT_API_TOKEN needs them too")
+	return localCookie
+}
+
+// sessionUser returns the user of the request's session, if it has one.
+func (s *accounts) sessionUser(r *http.Request) (user core.User, found bool, err error) {
+	cookie, err := r.Cookie(s.cookieName())
+	if err != nil {
+		return core.User{}, false, nil
 	}
-	if len(host) > 253 || !publicHostname.MatchString(host) || allowedHost(host) {
-		return nil, errors.New("WITT_PUBLIC_HOST must be a domain name without a scheme, port or path")
+	return lookup(s.store.SessionUser(r.Context(), db.HashToken(cookie.Value), time.Now()))
+}
+
+// tokenUser returns the user of the API token in the Authorization header, if
+// it has one.
+func (s *accounts) tokenUser(r *http.Request) (user core.User, found bool, err error) {
+	scheme, token, cut := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !cut || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		return core.User{}, false, nil
 	}
-	if utf8.RuneCountInString(password) < 15 || strings.TrimSpace(password) == "" {
-		return nil, errors.New("WITT_LOGIN_PASSWORD must be at least 15 characters")
+	return lookup(s.store.TokenUser(r.Context(), db.HashToken(token)))
+}
+
+// lookup turns a lookup that fails with ErrNotFound into one that finds no one.
+func lookup(user core.User, err error) (core.User, bool, error) {
+	if errors.Is(err, core.ErrNotFound) {
+		return core.User{}, false, nil
 	}
-	form := url.Values{"username": {username}, "password": {password}}
-	if strings.ContainsAny(username, "\r\n") || strings.ContainsAny(password, "\r\n") || len(form.Encode()) > loginBodySize {
-		return nil, errors.New("the hosted username and password must fit in a single-line input and a 4 KB form")
-	}
-	login := &Login{
-		host:     host,
-		username: sha256.Sum256([]byte(username)),
-		password: sha256.Sum256([]byte(password)),
-		store:    store,
-	}
-	if token != "" {
-		if len(token) < minTokenLength || !tokenChars.MatchString(token) {
-			return nil, errors.New("WITT_API_TOKEN must be at least 32 characters, printable and without spaces")
-		}
-		hash := sha256.Sum256([]byte(token))
-		login.apiToken = hash[:]
-	}
-	return login, nil
+	return user, err == nil, err
 }
 
 // protectAPI serves a request that has the API token with byToken, and leaves
 // one without an Authorization header to protect, which serves it with
 // bySession if it has a session. A request with the header is judged by it
 // alone.
-func (l *Login) protectAPI(bySession, byToken http.Handler) http.Handler {
-	bySession = l.protect(bySession)
+func (s *accounts) protectAPI(bySession, byToken http.Handler) http.Handler {
+	bySession = s.protect(bySession)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, found := r.Header["Authorization"]; !found {
 			bySession.ServeHTTP(w, r)
 			return
 		}
-		if l.hasToken(r.Header.Get("Authorization")) {
-			byToken.ServeHTTP(w, r)
+		user, found, err := s.tokenUser(r)
+		if err != nil {
+			log.Printf("check token: %v", err)
+			write(w, http.StatusServiceUnavailable, errorJSON{sessionUnavailable})
 			return
 		}
-		w.Header().Set("WWW-Authenticate", `Bearer realm="witt"`)
-		write(w, http.StatusUnauthorized, errorJSON{"The API token is missing or incorrect."})
+		if !found {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="witt"`)
+			write(w, http.StatusUnauthorized, errorJSON{"The API token is missing or incorrect."})
+			return
+		}
+		byToken.ServeHTTP(w, withApp(r, s.base.ForUser(user).WithSource(core.SourceAPI)))
 	})
 }
 
-// hasToken reports whether an Authorization header carries the API token.
-func (l *Login) hasToken(header string) bool {
-	scheme, token, found := strings.Cut(header, " ")
-	if l.apiToken == nil || !found || !strings.EqualFold(scheme, "Bearer") {
-		return false
-	}
-	hash := sha256.Sum256([]byte(token))
-	return subtle.ConstantTimeCompare(hash[:], l.apiToken) == 1
-}
-
-func (l *Login) protect(next http.Handler) http.Handler {
+// protect serves a request with a session as its user, and sends one without
+// to sign in.
+func (s *accounts) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		signedIn, err := l.signedIn(r)
+		user, found, err := s.sessionUser(r)
 		if err != nil {
 			log.Printf("check session: %v", err)
 			write(w, http.StatusServiceUnavailable, errorJSON{sessionUnavailable})
 			return
 		}
-		if signedIn {
-			next.ServeHTTP(w, r)
+		if found {
+			next.ServeHTTP(w, withApp(r, s.base.ForUser(user)))
 			return
 		}
 		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
@@ -148,94 +152,195 @@ func hostedHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func (l *Login) signedIn(r *http.Request) (bool, error) {
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return false, nil
+// showForm serves a sign-in or sign-up page, or sends a person who is signed in
+// to the notes.
+func (s *accounts) showForm(f form) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_, found, err := s.sessionUser(r)
+		if err != nil {
+			log.Printf("check session: %v", err)
+			renderForm(w, http.StatusServiceUnavailable, f, sessionUnavailable)
+			return
+		}
+		if found {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		renderForm(w, http.StatusOK, f, "")
 	}
-	return l.store.HasSession(r.Context(), l.tokenHash(cookie.Value), time.Now())
 }
 
-// tokenHash binds the stored hash to the configured credentials.
-func (l *Login) tokenHash(token string) []byte {
-	mac := hmac.New(sha256.New, l.password[:])
-	mac.Write(l.username[:])
-	mac.Write([]byte(token))
-	return mac.Sum(nil)
-}
-
-func (l *Login) show(w http.ResponseWriter, r *http.Request) {
-	signedIn, err := l.signedIn(r)
-	if err != nil {
-		log.Printf("check session: %v", err)
-		renderLogin(w, http.StatusServiceUnavailable, sessionUnavailable)
-		return
-	}
-	if signedIn {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-		return
-	}
-	renderLogin(w, http.StatusOK, "")
-}
-
-func (l *Login) signIn(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, loginBodySize)
+// readForm returns the username and password that a page posted.
+func readForm(w http.ResponseWriter, r *http.Request, f form) (username, password string, ok bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, app.MaxFormSize)
 	if err := r.ParseForm(); err != nil {
-		renderLogin(w, http.StatusBadRequest, "Could not read the form. Try again.")
+		renderForm(w, http.StatusBadRequest, f, "Could not read the form. Try again.")
+		return "", "", false
+	}
+	return r.PostForm.Get("username"), r.PostForm.Get("password"), true
+}
+
+func tooMany(w http.ResponseWriter, f form) {
+	w.Header().Set("Retry-After", "60")
+	renderForm(w, http.StatusTooManyRequests, f, "Too many attempts. Try again in a minute.")
+}
+
+func (s *accounts) signIn(w http.ResponseWriter, r *http.Request) {
+	username, password, ok := readForm(w, r, signInForm)
+	if !ok {
 		return
 	}
-	name := sha256.Sum256([]byte(r.PostForm.Get("username")))
-	password := sha256.Sum256([]byte(r.PostForm.Get("password")))
-	matches := subtle.ConstantTimeCompare(name[:], l.username[:]) & subtle.ConstantTimeCompare(password[:], l.password[:])
+	key := attempt{strings.ToLower(username), s.address(r)}
 	now := time.Now()
-	switch status := l.checkAttempt(matches == 1, now); status {
-	case http.StatusTooManyRequests:
-		w.Header().Set("Retry-After", "60")
-		renderLogin(w, status, "Too many attempts. Try again in a minute.")
-		return
-	case http.StatusUnauthorized:
-		renderLogin(w, status, "Username or password is incorrect.")
+	if s.limits.blocked(key, now) {
+		tooMany(w, signInForm)
 		return
 	}
-	token := rand.Text()
-	if err := l.store.CreateSession(r.Context(), l.tokenHash(token), now, now.Add(sessionAge)); err != nil {
+	user, err := s.base.SignIn(r.Context(), username, password)
+	if errors.Is(err, app.ErrBadLogin) {
+		s.limits.fail(key, now)
+		renderForm(w, http.StatusUnauthorized, signInForm, app.ErrBadLogin.Error())
+		return
+	}
+	if err != nil {
+		log.Printf("sign in: %v", err)
+		renderForm(w, http.StatusServiceUnavailable, signInForm, sessionUnavailable)
+		return
+	}
+	s.limits.reset(key)
+	s.startSession(w, r, user, signInForm)
+}
+
+func (s *accounts) signUp(w http.ResponseWriter, r *http.Request) {
+	username, password, ok := readForm(w, r, signUpForm)
+	if !ok {
+		return
+	}
+	key := attempt{"", s.address(r)}
+	now := time.Now()
+	if s.limits.blocked(key, now) {
+		tooMany(w, signUpForm)
+		return
+	}
+	s.limits.fail(key, now)
+	user, err := s.base.SignUp(r.Context(), username, password, s.mayClaim(r))
+	if e, ok := errors.AsType[core.Error](err); ok {
+		renderForm(w, statusOf(e.Kind), signUpForm, e.Message)
+		return
+	}
+	if err != nil {
+		log.Printf("sign up: %v", err)
+		renderForm(w, http.StatusServiceUnavailable, signUpForm, sessionUnavailable)
+		return
+	}
+	s.startSession(w, r, user, signUpForm)
+}
+
+// startSession signs the user in and sends them to the notes.
+func (s *accounts) startSession(w http.ResponseWriter, r *http.Request, user core.User, f form) {
+	token, now := rand.Text(), time.Now()
+	if err := s.store.CreateSession(r.Context(), db.HashToken(token), user.ID, now, now.Add(sessionAge)); err != nil {
 		log.Printf("create session: %v", err)
-		renderLogin(w, http.StatusServiceUnavailable, sessionUnavailable)
+		renderForm(w, http.StatusServiceUnavailable, f, sessionUnavailable)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    token,
-		Path:     "/",
-		MaxAge:   int(sessionAge.Seconds()),
-		Secure:   true,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-	})
+	s.setCookie(w, token, int(sessionAge.Seconds()))
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (l *Login) checkAttempt(matches bool, now time.Time) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !now.Before(l.failuresTill) {
-		l.failuresTill = now.Add(loginWindow)
-		l.failures = 0
+func (s *accounts) signOut(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(s.cookieName()); err == nil {
+		if err := s.store.DeleteSession(r.Context(), db.HashToken(cookie.Value)); err != nil {
+			log.Printf("delete session: %v", err)
+			write(w, http.StatusServiceUnavailable, errorJSON{sessionUnavailable})
+			return
+		}
 	}
-	if l.failures >= loginLimit {
-		return http.StatusTooManyRequests
-	}
-	if !matches {
-		l.failures++
-		return http.StatusUnauthorized
-	}
-	l.failures = 0
-	return http.StatusOK
+	s.setCookie(w, "", -1)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-func renderLogin(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	w.WriteHeader(status)
-	_ = loginPage.Execute(w, message)
+func (s *accounts) setCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     s.cookieName(),
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge,
+		Secure:   s.hosted,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// address returns the client's address. Behind the hosted proxy it is the last
+// entry of X-Forwarded-For, which the proxy writes; a client can forge the
+// entries before it.
+func (s *accounts) address(r *http.Request) string {
+	if forwarded := r.Header.Get("X-Forwarded-For"); s.hosted && forwarded != "" {
+		if last := strings.TrimSpace(forwarded[strings.LastIndex(forwarded, ",")+1:]); last != "" {
+			return last
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// mayClaim reports whether a sign-up may take the installation's user: not on
+// the hosted server, and only from this computer.
+func (s *accounts) mayClaim(r *http.Request) bool {
+	if s.hosted {
+		return false
+	}
+	addr, err := netip.ParseAddr(s.address(r))
+	return err == nil && addr.Unmap().IsLoopback()
+}
+
+// attempt is who tries to sign in: the username, empty for a sign-up, and the
+// client's address.
+type attempt struct{ username, address string }
+
+// limiter counts failures per attempt key within a window.
+type limiter struct {
+	mu      sync.Mutex
+	entries map[attempt]failures
+}
+
+type failures struct {
+	count int
+	till  time.Time // the end of the window
+}
+
+func newLimiter() *limiter { return &limiter{entries: map[attempt]failures{}} }
+
+// blocked reports whether the key has used up its failures. It also drops the
+// entries whose window has passed.
+func (l *limiter) blocked(key attempt, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k, e := range l.entries {
+		if !now.Before(e.till) {
+			delete(l.entries, k)
+		}
+	}
+	return l.entries[key].count >= attemptLimit
+}
+
+func (l *limiter) fail(key attempt, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.entries[key]
+	if !now.Before(e.till) {
+		e = failures{till: now.Add(attemptWindow)}
+	}
+	e.count++
+	l.entries[key] = e
+}
+
+func (l *limiter) reset(key attempt) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.entries, key)
 }

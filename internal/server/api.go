@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -12,11 +13,12 @@ import (
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
-// api returns the handler of the JSON API, to be mounted at /api. Only with
-// trash does it let a note be deleted and restored: that is for the signed-in
-// person alone.
-func api(a *app.App, trash bool) http.Handler {
-	s := notes{a, trash}
+// api returns the handler of the JSON API, to be mounted at /api. It acts on
+// the App that the request carries, see withApp. Only with trash does it let a
+// note be deleted and restored: that is for the signed-in person alone. The
+// sessions of a signed-in person have signOut, which the page offers.
+func api(trash, signOut bool) http.Handler {
+	s := notes{trash, signOut}
 	r := chi.NewRouter()
 	r.NotFound(handle(func(*http.Request) (int, any, error) {
 		return 0, nil, core.Errorf(core.NotFound, "There is nothing here.")
@@ -45,23 +47,32 @@ var errTagsField = core.Errorf(core.Invalid, "Leave out tags: they are read from
 
 // notes has the handlers of the API.
 type notes struct {
-	app   *app.App
-	trash bool // whether the API deletes and restores notes
+	trash   bool // whether the API deletes and restores notes
+	signOut bool // whether the API is for a session
 }
 
-func (n notes) user(*http.Request) (int, any, error) {
-	return http.StatusOK, userJSON{n.app.User().Username, n.trash}, nil
+type appKey struct{}
+
+// withApp returns the request with the App that serves it: the one of its user.
+func withApp(r *http.Request, a *app.App) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), appKey{}, a))
+}
+
+func appOf(r *http.Request) *app.App { return r.Context().Value(appKey{}).(*app.App) }
+
+func (n notes) user(r *http.Request) (int, any, error) {
+	return http.StatusOK, userJSON{appOf(r).User().Username, n.trash, n.signOut}, nil
 }
 
 func (n notes) delete(r *http.Request) (int, any, error) {
-	if err := n.app.Delete(r.Context(), chi.URLParam(r, "id"), time.Now()); err != nil {
+	if err := appOf(r).Delete(r.Context(), chi.URLParam(r, "id"), time.Now()); err != nil {
 		return 0, nil, err
 	}
 	return http.StatusNoContent, nil, nil
 }
 
 func (n notes) listTrash(r *http.Request) (int, any, error) {
-	deleted, err := n.app.Trash(r.Context())
+	deleted, err := appOf(r).Trash(r.Context())
 	if err != nil {
 		return 0, nil, err
 	}
@@ -69,7 +80,7 @@ func (n notes) listTrash(r *http.Request) (int, any, error) {
 }
 
 func (n notes) restore(r *http.Request) (int, any, error) {
-	note, err := n.app.Restore(r.Context(), chi.URLParam(r, "id"))
+	note, err := appOf(r).Restore(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -88,7 +99,7 @@ func (n notes) search(r *http.Request) (int, any, error) {
 	default:
 		return 0, nil, core.Errorf(core.Invalid, "The only value of deleted is include.")
 	}
-	found, err := n.app.Search(r.Context(), r.URL.Query().Get("q"), tags)
+	found, err := appOf(r).Search(r.Context(), r.URL.Query().Get("q"), tags)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -98,7 +109,7 @@ func (n notes) search(r *http.Request) (int, any, error) {
 // searchAll lists the deleted notes with the others, each with when it was
 // deleted. It is what another witt reads to sync.
 func (n notes) searchAll(r *http.Request, tags []string) (int, any, error) {
-	all, err := n.app.SearchAll(r.Context(), r.URL.Query().Get("q"), tags)
+	all, err := appOf(r).SearchAll(r.Context(), r.URL.Query().Get("q"), tags)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -113,7 +124,7 @@ func (n notes) create(r *http.Request) (int, any, error) {
 	if body.Tags != nil {
 		return 0, nil, errTagsField
 	}
-	note, err := n.app.Create(r.Context(), body.Content, body.Reason)
+	note, err := appOf(r).Create(r.Context(), body.Content, body.Reason)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -121,7 +132,7 @@ func (n notes) create(r *http.Request) (int, any, error) {
 }
 
 func (n notes) read(r *http.Request) (int, any, error) {
-	note, err := n.app.Read(r.Context(), chi.URLParam(r, "id"))
+	note, err := appOf(r).Read(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -139,7 +150,7 @@ func (n notes) update(r *http.Request) (int, any, error) {
 	if body.Tags != nil {
 		return 0, nil, errTagsField
 	}
-	note, err := n.app.Update(r.Context(), chi.URLParam(r, "id"), app.Base{Revision: body.Revision, Hash: body.Hash}, body.Content, body.Reason)
+	note, err := appOf(r).Update(r.Context(), chi.URLParam(r, "id"), app.Base{Revision: body.Revision, Hash: body.Hash}, body.Content, body.Reason)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -147,7 +158,7 @@ func (n notes) update(r *http.Request) (int, any, error) {
 }
 
 func (n notes) history(r *http.Request) (int, any, error) {
-	revisions, err := n.app.History(r.Context(), chi.URLParam(r, "id"))
+	revisions, err := appOf(r).History(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -157,7 +168,7 @@ func (n notes) history(r *http.Request) (int, any, error) {
 // fullHistory returns the revisions with their content, the oldest first. It
 // is what another witt reads to sync.
 func (n notes) fullHistory(r *http.Request) (int, any, error) {
-	revisions, err := n.app.History(r.Context(), chi.URLParam(r, "id"))
+	revisions, err := appOf(r).History(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -177,7 +188,7 @@ func (n notes) append(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	note, err := n.app.Append(r.Context(), chi.URLParam(r, "id"), body.After, revisions)
+	note, err := appOf(r).Append(r.Context(), chi.URLParam(r, "id"), body.After, revisions)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -194,7 +205,7 @@ func (n notes) revision(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, core.Errorf(core.NotFound, "no revision %q", text)
 	}
-	note, revision, err := n.app.Revision(r.Context(), id, number)
+	note, revision, err := appOf(r).Revision(r.Context(), id, number)
 	if err != nil {
 		return 0, nil, err
 	}

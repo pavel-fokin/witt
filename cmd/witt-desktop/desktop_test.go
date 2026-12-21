@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func TestAfterWithNothingToSave(t *testing.T) {
 func TestSyncer(t *testing.T) {
 	ctx := context.Background()
 	hosted, _ := open(t)
-	srv := httptest.NewServer(server.New(hosted, web.Dist, nil))
+	srv := httptest.NewServer(desktopServer(t, hosted))
 	defer srv.Close()
 	notes, home := open(t)
 	s := newSyncer(notes, home)
@@ -122,7 +123,7 @@ func TestSyncer(t *testing.T) {
 func TestFinishDuringASync(t *testing.T) {
 	ctx := context.Background()
 	hosted, _ := open(t)
-	handler := server.New(hosted, web.Dist, nil)
+	handler := desktopServer(t, hosted)
 	asked := make(chan struct{})
 	var first atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -161,4 +162,41 @@ func open(t *testing.T) (*app.App, string) {
 	}
 	t.Cleanup(func() { store.Close() })
 	return notes, home
+}
+
+// desktopServer serves the notes as the desktop app does, without sign-in.
+func desktopServer(t *testing.T, notes *app.App) http.Handler {
+	t.Helper()
+	handler, err := server.New(notes, web.Dist, server.Config{Mode: server.Desktop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return handler
+}
+
+func TestDesktopServerNeedsNoSignIn(t *testing.T) {
+	notes, _ := open(t)
+	handler := desktopServer(t, notes)
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Host = "127.0.0.1"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := do("GET", "/api/user", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"local"`) || !strings.Contains(rec.Body.String(), `"signOut":false`) {
+		t.Errorf("/api/user = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("POST", "/api/notes", `{"content":"# Made here"}`); rec.Code != 201 {
+		t.Errorf("create = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do("GET", "/api/notes", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Made here") {
+		t.Errorf("list = %d %s", rec.Code, rec.Body)
+	}
+	for _, path := range []string{"/login", "/signup", "/logout"} {
+		if rec := do("POST", path, "username=a&password=b"); rec.Code != 405 {
+			t.Errorf("POST %s = %d, want it not to be a route", path, rec.Code)
+		}
+	}
 }

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Sign in · witt</title>
+    <title>{{.Title}} · witt</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
@@ -37,24 +37,26 @@
         font-weight: 600;
       }
       :focus-visible { outline: 2px solid light-dark(#003caf, #71a2ff); outline-offset: 3px; }
+      a { color: inherit; }
       [role="alert"] { margin: 0; color: light-dark(#9c1b19, #ffaaa6); }
     </style>
   </head>
   <body>
     <main>
-      <h1>Sign in to witt</h1>
-      <form method="post" action="/login">
-        {{if .}}<p role="alert">{{.}}</p>{{end}}
+      <h1>{{.Title}} to witt</h1>
+      <form method="post" action="{{.Action}}">
+        {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
         <div>
           <label for="username">Username</label>
           <input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required>
         </div>
         <div>
           <label for="password">Password</label>
-          <input id="password" name="password" type="password" autocomplete="current-password" enterkeyhint="go" required>
+          <input id="password" name="password" type="password" autocomplete="{{.Autocomplete}}" enterkeyhint="go" required>
         </div>
-        <button type="submit">Sign in</button>
+        <button type="submit">{{.Title}}</button>
       </form>
+      <p><a href="{{.OtherHref}}">{{.OtherText}}</a></p>
     </main>
   </body>
 </html>

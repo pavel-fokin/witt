@@ -27,7 +27,10 @@ arguments are errors. So is `witt` alone, which shows the usage.
 - Notes are in the SQLite database `$WITT_HOME/witt.db`. `WITT_HOME` is
   `~/.witt` by default. The folder and the database are made when first
   needed. `internal/db/schema.sql` has the tables.
-- The notes belong to the user `local`, the only one.
+- Every note belongs to a user. The CLI acts as the installation's user,
+  made as `local` the first time and renamed when someone signs up on
+  this computer (see Serve). A user's ids are their own: two users may
+  have the same one.
 - A new id is 6 random characters of `0-9` and `a-z` without `i`, `l`,
   `o` and `u`, not used by another note. An id is found only exactly as
   it is written.
@@ -38,6 +41,10 @@ arguments are errors. So is `witt` alone, which shows the usage.
   it was in `witt.db.v2`. If it cannot make that copy, nothing changes.
   An older witt refuses the new database. Restart a `witt serve` that was
   running: it would go on writing tags the old way.
+- From version 6, which had one user, the first command also gives the
+  database users with passwords, and leaves it as it was in `witt.db.v6`.
+  Install the CLI and the app together (`just install`): the first one
+  to run upgrades the database, and the other one then refuses it.
 
 ## Notes
 
@@ -151,9 +158,28 @@ the address to open, and runs until interrupted with Ctrl-C or SIGTERM.
   reach. A port of 0 picks a free one, and the printed address has it.
   For an address such as `0.0.0.0` that means any, the printed address
   uses `localhost`.
-- There is no password. For an address that is not loopback, `serve`
-  warns on stderr that anyone on the network can read and change the
-  notes.
+- The page asks for a sign-in. The first visit from this computer has
+  a sign-up, which gives the notes made with the CLI their owner: the
+  username and password. From another device, a sign-up makes a new,
+  empty account. Once the notes are claimed, a sign-up from this
+  computer makes a new account too. For an address that is not loopback,
+  `serve` warns on stderr that anyone on the network can sign up, and
+  that the connection is not encrypted.
+- A username has 1 to 39 letters, digits or hyphens, does not start or
+  end with a hyphen or have two in a row, and is kept in lowercase. A
+  password has at least 15 characters.
+- `WITT_PUBLIC_HOST`, a domain name, alone makes the server hosted: see
+  `docs/api.md`.
+- `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give the installation's
+  user the first username and password, as a sign-up would, for a
+  server that is upgraded or new. `WITT_LOGIN_USER` must fit the username
+  rules (a-z, 0-9, single hyphens, not a reserved name; uppercase becomes
+  lowercase), or `serve` refuses to start. They go together. Once the user has a
+  password they are not read, and `serve` warns about that on stderr.
+- `WITT_API_TOKEN`, at least 32 printable characters without spaces,
+  lets a program use the API as the installation's user, with
+  `Authorization: Bearer`. Without the variable no token works. It is
+  the token of `remote`.
 - A request is refused unless its `Host` is `localhost` or an IP address.
   This keeps a page of another site from using the server through a name
   that it controls. Writes from another origin are refused too.

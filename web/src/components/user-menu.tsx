@@ -7,7 +7,8 @@ type Theme = keyof typeof themes;
 export const row = "flex h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-sm hover:bg-border/50 pointer-fine:h-8";
 
 /** The button below the list of notes, and the menu that it opens above itself. */
-export function UserMenu({ username }: { username: string }) {
+/** `signOut` is whether the page is a signed-in session: the desktop app has none. */
+export function UserMenu({ username, signOut }: { username: string; signOut: boolean }) {
   const id = useId();
   const [theme, setTheme] = useState<Theme>(document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
@@ -52,6 +53,13 @@ export function UserMenu({ username }: { username: string }) {
             {choice === theme && <Icon d={check} />}
           </button>
         ))}
+        {signOut && (
+          <form method="post" action="/logout" className="mt-1 border-t border-border pt-1">
+            <button type="submit" className={row}>
+              Sign out
+            </button>
+          </form>
+        )}
       </div>
     </>
   );

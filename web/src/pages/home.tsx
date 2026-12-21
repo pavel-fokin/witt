@@ -11,7 +11,7 @@ import { useRoot } from "../loaders";
 
 /** Below md, the list of notes. From md up the list is in the column already, so the latest note opens. With no notes, offers the first. */
 export function Home() {
-  const { username, notes } = useRoot();
+  const { username, signOut, notes } = useRoot();
   const desktop = useDesktop();
 
   if (desktop && notes.length > 0) return <Navigate to={`/notes/${notes[0].id}`} replace />;
@@ -52,7 +52,7 @@ export function Home() {
       )}
       <div className="px-1 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
         <TrashLink />
-        <UserMenu username={username} />
+        <UserMenu username={username} signOut={signOut} />
       </div>
     </>
   );

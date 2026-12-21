@@ -15,9 +15,12 @@ import (
 
 // User is who notes belong to.
 type User struct {
-	ID        uuid.UUID
-	Username  string
-	CreatedAt time.Time
+	ID       uuid.UUID
+	Username string
+	// PasswordHash is the password in the PHC string format, "" for a user who
+	// cannot sign in.
+	PasswordHash string
+	CreatedAt    time.Time
 }
 
 // Note is a note as it is now.

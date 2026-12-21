@@ -61,7 +61,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 const get = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal);
 
 /** `trash` is true only where the person may delete and restore notes: the hosted web page. */
-export const getUser = (signal?: AbortSignal) => get<{ username: string; trash: boolean }>("/user", signal);
+export const getUser = (signal?: AbortSignal) => get<{ username: string; trash: boolean; signOut: boolean }>("/user", signal);
 
 /** `tags` are joined by commas; a note must have them all. */
 export function getNotes(filter: { q: string; tags: string }, signal?: AbortSignal) {

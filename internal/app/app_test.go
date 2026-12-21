@@ -321,9 +321,10 @@ func TestAppendToAMovedNoteIsAConflict(t *testing.T) {
 	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, core.Revision{Content: "two", Source: core.SourceCLI})
 }
 
-func TestAppendWithATakenIDIsAConflict(t *testing.T) {
+func TestAppendWithAnIDOfAnotherUserMakesTheNote(t *testing.T) {
 	a, store := newApp(t)
-	// The note of another user has the id, so the local user has no note with it.
+	// Short ids are unique for each user, so the note of another user does not
+	// take the id.
 	other := core.NewUser("other", at(0))
 	if err := store.CreateUser(t.Context(), other); err != nil {
 		t.Fatal(err)
@@ -336,12 +337,11 @@ func TestAppendWithATakenIDIsAConflict(t *testing.T) {
 	if err := store.CreateNote(t.Context(), theirs); err != nil {
 		t.Fatal(err)
 	}
-	_, err = a.Append(t.Context(), "x7k2m9", 0, []core.Revision{{Number: 1, Content: "mine", CreatedAt: at(1)}})
-	if e, ok := errors.AsType[core.Error](err); !ok || e.Kind != core.Conflict || e.Message != `the id "x7k2m9" is taken by another note` {
-		t.Errorf("append: %v, want a conflict", err)
+	if _, err = a.Append(t.Context(), "x7k2m9", 0, []core.Revision{{Number: 1, Content: "mine", CreatedAt: at(1)}}); err != nil {
+		t.Errorf("append: %v", err)
 	}
-	if notes, err := a.Search(t.Context(), "", nil); err != nil || len(notes) != 0 {
-		t.Errorf("notes = %v, %v, want none", notes, err)
+	if notes, err := a.Search(t.Context(), "", nil); err != nil || len(notes) != 1 || notes[0].Content != "mine" {
+		t.Errorf("notes = %v, %v, want mine only", notes, err)
 	}
 }
 

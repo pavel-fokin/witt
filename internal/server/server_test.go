@@ -38,14 +38,16 @@ type client struct {
 	app     *app.App
 	db      *db.DB
 	handler http.Handler
+	host    string // the Host of a request without one
 }
 
+// newClient serves the notes as the desktop app does, without sign-in.
 func newClient(t *testing.T, frontend fstest.MapFS) *client {
 	t.Helper()
-	return newClientAt(t, frontend, filepath.Join(t.TempDir(), "test.db"))
+	return newClientAt(t, frontend, Desktop, filepath.Join(t.TempDir(), "test.db"))
 }
 
-func newClientAt(t *testing.T, frontend fstest.MapFS, path string) *client {
+func newClientAt(t *testing.T, frontend fstest.MapFS, mode Mode, path string) *client {
 	t.Helper()
 	d, err := db.Open(t.Context(), path)
 	if err != nil {
@@ -56,22 +58,34 @@ func newClientAt(t *testing.T, frontend fstest.MapFS, path string) *client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &client{t, a, d, New(a, frontend, nil)}
+	host := "localhost:8080"
+	if mode == Hosted {
+		host = loginHost
+	}
+	handler, err := New(a, frontend, Config{Mode: mode, Host: loginHost, Store: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &client{t, a, d, handler, host}
 }
 
-// send makes a request to localhost. A body is sent as JSON. headers are pairs
-// of a name and a value.
+// send makes a request to the server's host. A body is sent as JSON. headers
+// are pairs of a name and a value; the pseudo-header RemoteAddr sets the
+// address that the request comes from.
 func (c *client) send(method, target, body string, headers ...string) response {
 	c.t.Helper()
 	r := httptest.NewRequest(method, target, strings.NewReader(body))
-	r.Host = "localhost:8080"
+	r.Host = c.host
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
 	for i := 0; i < len(headers); i += 2 {
-		if headers[i] == "Host" {
+		switch headers[i] {
+		case "Host":
 			r.Host = headers[i+1]
-		} else {
+		case "RemoteAddr":
+			r.RemoteAddr = headers[i+1]
+		default:
 			r.Header.Set(headers[i], headers[i+1])
 		}
 	}

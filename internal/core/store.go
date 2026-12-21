@@ -17,9 +17,21 @@ var (
 
 // Store keeps the users, their notes and the revisions of the notes.
 type Store interface {
-	// User returns ErrNotFound if no user has the username.
+	// User returns ErrNotFound if no user has the username, which it takes as
+	// stored, in lowercase.
 	User(ctx context.Context, username string) (User, error)
+	// CreateUser stores the user with the password hash, if it has one.
 	CreateUser(ctx context.Context, user User) error
+	// SetCredentials gives the user another username and password hash. It
+	// returns ErrNotFound if there is no such user.
+	SetCredentials(ctx context.Context, userID uuid.UUID, username, passwordHash string) error
+
+	// Installation returns the user that this installation of witt opens for,
+	// or ErrNotFound if there is none yet.
+	Installation(ctx context.Context) (User, error)
+	// SetInstallation makes the user the installation's one. It replaces any
+	// other.
+	SetInstallation(ctx context.Context, userID uuid.UUID) error
 
 	// Notes returns the user's notes that are not deleted, the most recently
 	// updated first.
@@ -32,7 +44,7 @@ type Store interface {
 	// Note returns ErrNotFound if the user has no note with the short id, or
 	// the note is deleted.
 	Note(ctx context.Context, userID uuid.UUID, shortID string) (Note, error)
-	// CreateNote returns ErrShortIDTaken if a note of any user has the short id.
+	// CreateNote returns ErrShortIDTaken if a note of the same user has the short id.
 	CreateNote(ctx context.Context, note Note) error
 	// UpdateNote saves the next revision of a note. It returns
 	// ErrRevisionConflict if the note in the store is not one revision behind.

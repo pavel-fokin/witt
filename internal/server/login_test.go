@@ -7,139 +7,307 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pavel-fokin/witt/internal/db"
 )
 
 const (
 	loginHost     = "witt-production.up.railway.app"
 	loginPassword = "example password +&"
+	testToken     = "0123456789abcdef0123456789abcdef-token"
 )
 
-func hostedClient(t *testing.T, path, password, token string) (*client, *Login) {
+var formType = []string{"Content-Type", "application/x-www-form-urlencoded"}
+
+// accountsClient serves a mode with sign-in on a new database.
+func accountsClient(t *testing.T, mode Mode) *client {
 	t.Helper()
-	c := newClientAt(t, built, path)
-	login, err := NewLogin(loginHost, "owner", password, token, c.db)
+	return newClientAt(t, built, mode, filepath.Join(t.TempDir(), "test.db"))
+}
+
+// form posts a username and a password to a page.
+func (c *client) form(path, username, password string, headers ...string) response {
+	c.t.Helper()
+	body := url.Values{"username": {username}, "password": {password}}.Encode()
+	return c.send("POST", path, body, append(formType, headers...)...)
+}
+
+// cookieOf returns the session cookie that a response sets.
+func cookieOf(t *testing.T, res response) *http.Cookie {
+	t.Helper()
+	cookie, err := http.ParseSetCookie(res.header.Get("Set-Cookie"))
 	if err != nil {
+		t.Fatal(err, res.header)
+	}
+	return cookie
+}
+
+// signUp makes an account and returns the headers of its session.
+func (c *client) signUp(username string, headers ...string) []string {
+	c.t.Helper()
+	return c.session(c.form("/signup", username, loginPassword, headers...), headers)
+}
+
+// session returns the headers of the session that a sign-in or sign-up starts.
+func (c *client) session(res response, headers []string) []string {
+	c.t.Helper()
+	c.is(res, 303)
+	cookie := cookieOf(c.t, res)
+	return append([]string{"Cookie", cookie.Name + "=" + cookie.Value}, headers...)
+}
+
+// signIn returns the headers of a session of an account.
+func (c *client) signIn(username string, headers ...string) []string {
+	c.t.Helper()
+	return c.session(c.form("/login", username, loginPassword, headers...), headers)
+}
+
+// token gives the API token to the installation's user.
+func (c *client) token() []string {
+	c.t.Helper()
+	if err := c.db.ReplaceTokens(c.t.Context(), c.app.User().ID, db.HashToken(testToken), time.Now()); err != nil {
+		c.t.Fatal(err)
+	}
+	return []string{"Authorization", "Bearer " + testToken}
+}
+
+func TestSignUpSignInAndOut(t *testing.T) {
+	for name, mode := range map[string]Mode{"local": Local, "hosted": Hosted} {
+		t.Run(name, func(t *testing.T) {
+			c := accountsClient(t, mode)
+			session := c.signUp("Alice")
+			equal(t, "username", c.is(c.send("GET", "/api/user", "", session...), 200)["username"], any("alice"))
+			equal(t, "notes", len(c.list(c.send("GET", "/api/notes", "", session...), 200)), 0)
+			c.is(c.send("GET", "/", "", session...), 200)
+
+			// A signed-in person is sent to the notes.
+			for _, path := range []string{"/login", "/signup"} {
+				res := c.send("GET", path, "", session...)
+				c.is(res, 303)
+				equal(t, path+" redirect", res.header.Get("Location"), "/")
+			}
+
+			c.send("POST", "/logout", "", session...)
+			res := c.send("POST", "/logout", "", session...)
+			c.is(res, 303)
+			equal(t, "logout redirect", res.header.Get("Location"), "/login")
+			equal(t, "cookie cleared", cookieOf(t, res).MaxAge, -1)
+			c.refused(c.send("GET", "/api/notes", "", session...), 401)
+
+			// The same password signs in again, in any case of the username.
+			again := c.signIn("ALICE")
+			c.is(c.send("GET", "/api/notes", "", again...), 200)
+		})
+	}
+}
+
+func TestSignInRefusesWithoutSayingWhy(t *testing.T) {
+	c := accountsClient(t, Local)
+	c.signUp("alice")
+	for _, who := range [][2]string{{"alice", "wrong password, long enough"}, {"nobody", loginPassword}, {"", ""}} {
+		res := c.form("/login", who[0], who[1])
+		c.is(res, 401)
+		if !strings.Contains(res.body, "Username or password is incorrect.") || res.header.Get("Set-Cookie") != "" {
+			t.Errorf("%v: %s", who, res.body)
+		}
+	}
+}
+
+func TestSignUpRefuses(t *testing.T) {
+	c := accountsClient(t, Local)
+	c.signUp("alice")
+	for _, test := range []struct {
+		username, password, message string
+		status                      int
+	}{
+		{"alice", loginPassword, "That username is taken.", 409},
+		{"ALICE", loginPassword, "That username is taken.", 409},
+		{"api", loginPassword, "That username is taken.", 409},
+		{"bob", "short", "at least 15 characters", 400},
+		{"bo.b", loginPassword, "A username has", 400},
+		{"-bob", loginPassword, "A username has", 400},
+	} {
+		res := c.form("/signup", test.username, test.password)
+		c.is(res, test.status)
+		if !strings.Contains(res.body, test.message) || res.header.Get("Set-Cookie") != "" {
+			t.Errorf("%s: %s", test.username, res.body)
+		}
+	}
+	// The form fields are for a new password, and each page links to the other.
+	res := c.send("GET", "/signup", "")
+	for _, want := range []string{`autocomplete="new-password"`, `href="/login"`, `name="username"`} {
+		if !strings.Contains(res.body, want) {
+			t.Errorf("sign-up page lacks %s", want)
+		}
+	}
+	if !strings.Contains(c.send("GET", "/login", "").body, `href="/signup"`) {
+		t.Error("sign-in page does not link to sign-up")
+	}
+}
+
+func TestNotSignedIn(t *testing.T) {
+	for _, mode := range []Mode{Local, Hosted} {
+		c := accountsClient(t, mode)
+		res := c.send("GET", "/", "")
+		c.is(res, 303)
+		equal(t, "redirect", res.header.Get("Location"), "/login")
+		c.is(c.send("GET", "/notes/abc234", ""), 303)
+		c.refused(c.send("GET", "/api/notes", ""), 401)
+		c.refused(c.send("POST", "/api/notes", `{"content":"blocked"}`), 401)
+		c.refused(c.send("GET", "/api/notes", "", "Cookie", localCookie+"="+"nonsense", "Cookie", hostedCookie+"=nonsense"), 401)
+		c.is(c.send("GET", "/login", ""), 200)
+		// The public files stay public.
+		c.is(c.send("GET", "/manifest.webmanifest", ""), 200)
+		c.is(c.send("GET", "/apple-touch-icon.png", ""), 200)
+	}
+}
+
+func TestExpiredSession(t *testing.T) {
+	c := accountsClient(t, Local)
+	now := time.Now()
+	if err := c.db.CreateSession(t.Context(), db.HashToken("expired"), c.app.User().ID, now.Add(-sessionAge), now.Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	c.handler = New(c.app, built, login)
-	return c, login
+	c.refused(c.send("GET", "/api/notes", "", "Cookie", localCookie+"=expired"), 401)
 }
 
-func TestHostedIconsArePublic(t *testing.T) {
-	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, "")
-	host := []string{"Host", loginHost}
-	for path, contentType := range map[string]string{"/manifest.webmanifest": "application/manifest+json", "/apple-touch-icon.png": "image/png"} {
-		res := c.send("GET", path, "", host...)
-		c.is(res, 200)
-		equal(t, path+" content type", res.header.Get("Content-Type"), contentType)
+func TestSessionCookieAttributes(t *testing.T) {
+	for _, test := range []struct {
+		mode   Mode
+		name   string
+		secure bool
+	}{{Local, "witt_session", false}, {Hosted, "__Host-witt_session", true}} {
+		c := accountsClient(t, test.mode)
+		res := c.form("/signup", "alice", loginPassword)
+		cookie := cookieOf(t, res)
+		equal(t, "name", cookie.Name, test.name)
+		equal(t, "secure", cookie.Secure, test.secure)
+		equal(t, "http only", cookie.HttpOnly, true)
+		equal(t, "same site", cookie.SameSite, http.SameSiteLaxMode)
+		equal(t, "path", cookie.Path, "/")
+		equal(t, "domain", cookie.Domain, "")
+		equal(t, "lifetime", cookie.MaxAge, int(sessionAge.Seconds()))
+		equal(t, "redirect", res.header.Get("Location"), "/")
 	}
-	c.is(c.send("GET", "/icon-512.png", "", host...), 404)
-	c.is(c.send("GET", "/", "", host...), 303)
 }
 
-func TestHostedSignIn(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "test.db")
-	c, _ := hostedClient(t, path, loginPassword, "")
-	host := []string{"Host", loginHost}
+func TestHostedHostsAndHeaders(t *testing.T) {
+	c := accountsClient(t, Hosted)
 	c.refused(c.send("GET", "/", "", "Host", "localhost"), 403)
 	c.refused(c.send("GET", "/login", "", "Host", "other.up.railway.app"), 403)
 	c.refused(c.send("GET", "/", "", "Host", "other.up.railway.app", "X-Forwarded-Host", loginHost), 403)
-	c.refused(c.send("GET", "/api/notes", "", host...), 401)
-	c.refused(c.send("POST", "/api/notes", `{"content":"blocked"}`, host...), 401)
-	res := c.send("GET", "/", "", host...)
-	c.is(res, 303)
-	equal(t, "login redirect", res.header.Get("Location"), "/login")
-	res = c.send("GET", "/login", "", host...)
-	c.is(res, 200)
-	equal(t, "login content type", res.header.Get("Content-Type"), "text/html; charset=utf-8")
-	equal(t, "login cache control", res.header.Get("Cache-Control"), "no-store")
+	res := c.send("GET", "/login", "")
+	equal(t, "cache control", res.header.Get("Cache-Control"), "no-store")
+	equal(t, "hsts", res.header.Get("Strict-Transport-Security") != "", true)
+	equal(t, "content type", res.header.Get("Content-Type"), "text/html; charset=utf-8")
+	session := c.signUp("alice")
+	equal(t, "api cache control", c.send("GET", "/api/notes", "", session...).header.Get("Cache-Control"), "no-store")
 
-	body := url.Values{"username": {"owner"}, "password": {loginPassword}}.Encode()
-	post := []string{"Host", loginHost, "Content-Type", "application/x-www-form-urlencoded"}
-	c.refused(c.send("POST", "/login", body, append(post, "Origin", "https://elsewhere.example")...), 403)
-	res = c.send("POST", "/login", body, append(post, "Origin", "https://"+loginHost)...)
-	c.is(res, 303)
-	equal(t, "successful redirect", res.header.Get("Location"), "/")
-	cookie, err := http.ParseSetCookie(res.header.Get("Set-Cookie"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	equal(t, "cookie name", cookie.Name, sessionCookie)
-	equal(t, "cookie domain", cookie.Domain, "")
-	equal(t, "cookie path", cookie.Path, "/")
-	equal(t, "cookie lifetime", cookie.MaxAge, int(sessionAge.Seconds()))
-	equal(t, "secure cookie", cookie.Secure, true)
-	equal(t, "HTTP-only cookie", cookie.HttpOnly, true)
-	equal(t, "SameSite cookie", cookie.SameSite, http.SameSiteLaxMode)
-
-	signedIn := []string{"Host", loginHost, "Cookie", cookie.Name + "=" + cookie.Value}
-	c.is(c.send("GET", "/", "", signedIn...), 200)
-	c.is(c.send("GET", "/api/notes", "", signedIn...), 200)
-	c.refused(c.send("POST", "/api/notes", `{"content":"blocked"}`, append(signedIn, "Origin", "https://elsewhere.example")...), 403)
-	c.is(c.send("POST", "/api/notes", `{"content":"allowed"}`, append(signedIn, "Origin", "https://"+loginHost)...), 201)
-	equal(t, "authenticated API cache control", c.send("GET", "/api/notes", "", signedIn...).header.Get("Cache-Control"), "no-store")
-
-	if err := c.db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	c.refused(c.send("GET", "/api/notes", "", signedIn...), 503)
-	res = c.send("POST", "/login", body, post...)
-	c.is(res, 503)
-	equal(t, "cookie on failed session write", res.header.Get("Set-Cookie"), "")
-
-	c, _ = hostedClient(t, path, loginPassword, "")
-	c.is(c.send("GET", "/", "", signedIn...), 200)
-	c.is(c.send("GET", "/api/notes", "", signedIn...), 200)
-
-	c, login := hostedClient(t, path, "a different password", "")
-	c.refused(c.send("GET", "/api/notes", "", signedIn...), 401)
-
-	now := time.Now()
-	if err := c.db.CreateSession(t.Context(), login.tokenHash("expired"), now.Add(-sessionAge), now.Add(-time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	c.refused(c.send("GET", "/api/notes", "", "Host", loginHost, "Cookie", sessionCookie+"=expired"), 401)
+	// Another site cannot post for a person, nor sign them out.
+	c.refused(c.form("/login", "alice", loginPassword, "Origin", "https://elsewhere.example"), 403)
+	c.refused(c.send("POST", "/logout", "", append(session, "Origin", "https://elsewhere.example")...), 403)
+	c.refused(c.send("POST", "/api/notes", `{"content":"x"}`, append(session, "Origin", "https://elsewhere.example")...), 403)
+	c.is(c.send("POST", "/api/notes", `{"content":"x"}`, append(session, "Origin", "https://"+loginHost)...), 201)
 }
 
-func TestHostedSignInLimitsAttempts(t *testing.T) {
-	c, login := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, "")
-	post := []string{"Host", loginHost, "Content-Type", "application/x-www-form-urlencoded"}
-	for i := 0; i < loginLimit; i++ {
-		res := c.send("POST", "/login", "username=owner&password=incorrect", post...)
-		c.is(res, 401)
-		equal(t, "cookie for incorrect credentials", res.header.Get("Set-Cookie"), "")
-	}
-	good := url.Values{"username": {"owner"}, "password": {loginPassword}}.Encode()
-	c.is(c.send("POST", "/login", good, post...), 429)
-	login.failuresTill = time.Now().Add(-time.Second)
-	c.is(c.send("POST", "/login", good, post...), 303)
+func TestLocalHostsAndHeaders(t *testing.T) {
+	c := accountsClient(t, Local)
+	c.refused(c.send("GET", "/login", "", "Host", loginHost), 403)
+	c.is(c.send("GET", "/login", "", "Host", "127.0.0.1:8080"), 200)
+	res := c.send("GET", "/login", "")
+	equal(t, "hsts", res.header.Get("Strict-Transport-Security"), "")
 }
 
-func TestHostedSignInRequiresCompleteConfig(t *testing.T) {
-	for _, host := range []string{"", "https://" + loginHost, "127.0.0.1", loginHost + ":443"} {
-		if _, err := NewLogin(host, "owner", loginPassword, "", nil); err == nil {
+func TestServerConfig(t *testing.T) {
+	c := accountsClient(t, Local)
+	for _, host := range []string{"", "https://" + loginHost, "127.0.0.1", loginHost + ":443", "localhost"} {
+		if _, err := New(c.app, built, Config{Mode: Hosted, Host: host, Store: c.db}); err == nil {
 			t.Errorf("host %q unexpectedly accepted", host)
 		}
 	}
-	if _, err := NewLogin(loginHost, "", "", "", nil); err == nil {
-		t.Fatal("public host accepted without credentials")
+	if _, err := New(c.app, built, Config{Mode: Local}); err == nil {
+		t.Error("sign-in accepted without a store")
+	}
+	if _, err := New(c.app, built, Config{Mode: Desktop}); err != nil {
+		t.Error(err)
 	}
 }
 
-const testToken = "0123456789abcdef0123456789abcdef-token"
+func TestDesktopNeedsNoSignIn(t *testing.T) {
+	c := newClient(t, built)
+	c.is(c.send("GET", "/", ""), 200)
+	equal(t, "username", c.is(c.send("GET", "/api/user", ""), 200)["username"], any("local"))
+	c.is(c.send("POST", "/api/notes", `{"content":"x"}`), 201)
+	c.refused(c.send("GET", "/api/notes/abc234", ""), 404)
+}
 
-func TestAPIToken(t *testing.T) {
-	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, testToken)
-	bearer := func(header string) []string { return []string{"Host", loginHost, "Authorization", header} }
-	valid := bearer("Bearer " + testToken)
+func TestClaimFromThisComputer(t *testing.T) {
+	c := accountsClient(t, Local)
+	note, err := c.app.Create(t.Context(), "made by the CLI", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := c.signUp("Pavel", "RemoteAddr", "127.0.0.1:5000")
+	notes := c.list(c.send("GET", "/api/notes", "", session...), 200)
+	equal(t, "notes", len(notes), 1)
+	equal(t, "note", notes[0]["id"], any(note.ShortID))
+	equal(t, "username", c.is(c.send("GET", "/api/user", "", session...), 200)["username"], any("pavel"))
 
-	created := c.is(c.send("POST", "/api/notes", `{"content":"from a program"}`, valid...), 201)
-	id := created["id"].(string)
-	c.is(c.send("GET", "/api/notes", "", valid...), 200)
+	// The CLI acts as the same user, now with a name.
+	user, err := c.db.Installation(t.Context())
+	if err != nil || user.Username != "pavel" || user.ID != note.UserID {
+		t.Errorf("installation user = %+v, %v", user, err)
+	}
+
+	// Once claimed, another sign-up from here makes a new account.
+	other := c.signUp("second", "RemoteAddr", "[::1]:5000")
+	equal(t, "second's notes", len(c.list(c.send("GET", "/api/notes", "", other...), 200)), 0)
+}
+
+func TestClaimNeedsThisComputer(t *testing.T) {
+	c := accountsClient(t, Local)
+	if _, err := c.app.Create(t.Context(), "made by the CLI", ""); err != nil {
+		t.Fatal(err)
+	}
+	session := c.signUp("visitor") // the address of a request in tests is not loopback
+	equal(t, "notes of a visitor", len(c.list(c.send("GET", "/api/notes", "", session...), 200)), 0)
+	user, err := c.db.Installation(t.Context())
+	if err != nil || user.PasswordHash != "" || user.Username != "local" {
+		t.Errorf("installation user = %+v, %v", user, err)
+	}
+}
+
+func TestHostedNeverClaims(t *testing.T) {
+	c := accountsClient(t, Hosted)
+	if _, err := c.app.Create(t.Context(), "made by the CLI", ""); err != nil {
+		t.Fatal(err)
+	}
+	session := c.signUp("visitor", "RemoteAddr", "127.0.0.1:5000", "X-Forwarded-For", "127.0.0.1")
+	equal(t, "notes of a visitor", len(c.list(c.send("GET", "/api/notes", "", session...), 200)), 0)
+	user, err := c.db.Installation(t.Context())
+	if err != nil || user.PasswordHash != "" {
+		t.Errorf("installation user = %+v, %v", user, err)
+	}
+}
+
+func TestTokenActsAsItsUser(t *testing.T) {
+	c := accountsClient(t, Hosted)
+	token := c.token()
+	bearer := func(header string) []string { return []string{"Authorization", header} }
+
+	// The token is for the installation's user, who has no sign-in here.
+	id := c.is(c.send("POST", "/api/notes", `{"content":"from a program"}`, token...), 201)["id"].(string)
+	equal(t, "user", c.is(c.send("GET", "/api/user", "", token...), 200)["username"], any("local"))
+	equal(t, "trash flag", c.is(c.send("GET", "/api/user", "", token...), 200)["trash"], any(false))
+	equal(t, "sign-out flag", c.is(c.send("GET", "/api/user", "", token...), 200)["signOut"], any(false))
 	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"changed","revision":1}`, bearer("bearer "+testToken)...), 200)
-	revisions := c.list(c.send("GET", "/api/notes/"+id+"/revisions", "", valid...), 200)
+	revisions := c.list(c.send("GET", "/api/notes/"+id+"/revisions", "", token...), 200)
 	equal(t, "source", revisions[0]["source"], any("api"))
-	equal(t, "token API cache control", c.send("GET", "/api/notes", "", valid...).header.Get("Cache-Control"), "no-store")
+	equal(t, "cache control", c.send("GET", "/api/notes", "", token...).header.Get("Cache-Control"), "no-store")
+
+	// Other accounts' notes are out of its reach.
+	other := c.signUp("alice")
+	c.refused(c.send("GET", "/api/notes/"+id, "", other...), 404)
 
 	for _, header := range []string{"", "Bearer", "Bearer ", "Bearer wrong", "Bearer " + testToken + "x", "Basic " + testToken, testToken} {
 		res := c.send("GET", "/api/notes/"+id, "", bearer(header)...)
@@ -150,41 +318,107 @@ func TestAPIToken(t *testing.T) {
 		}
 	}
 	c.refused(c.send("POST", "/api/notes", `{"content":"blocked"}`, bearer("Bearer wrong")...), 401)
-	c.refused(c.send("GET", "/api/notes", "", "Host", loginHost), 401)
+	// A request with the header is judged by it alone.
+	c.refused(c.send("GET", "/api/notes", "", append(other, "Authorization", "Bearer wrong")...), 401)
 	c.refused(c.send("GET", "/api/notes", "", "Host", "localhost", "Authorization", "Bearer "+testToken), 403)
-	c.is(c.send("GET", "/", "", valid...), 303)
+	// The token does not open the page.
+	c.is(c.send("GET", "/", "", token...), 303)
 
-	body := url.Values{"username": {"owner"}, "password": {loginPassword}}.Encode()
-	res := c.send("POST", "/login", body, "Host", loginHost, "Content-Type", "application/x-www-form-urlencoded")
-	cookie, err := http.ParseSetCookie(res.header.Get("Set-Cookie"))
-	if err != nil {
+	// Without a token in the database, the header finds no one.
+	if err := c.db.DeleteTokens(t.Context(), c.app.User().ID); err != nil {
 		t.Fatal(err)
 	}
-	session := []string{"Host", loginHost, "Cookie", cookie.Name + "=" + cookie.Value}
-	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"by hand","revision":2}`, session...), 200)
-	revisions = c.list(c.send("GET", "/api/notes/"+id+"/revisions", "", session...), 200)
-	equal(t, "session source", revisions[0]["source"], any("web"))
-	c.refused(c.send("GET", "/api/notes", "", append(session, "Authorization", "Bearer wrong")...), 401)
+	c.refused(c.send("GET", "/api/notes", "", token...), 401)
 }
 
-func TestAPITokenAppendKeepsSource(t *testing.T) {
-	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, testToken)
-	valid := []string{"Host", loginHost, "Authorization", "Bearer " + testToken}
-	c.is(c.send("POST", "/api/notes/abc234/revisions", revisionsBody(0, "from the CLI"), valid...), 201)
-	history := c.list(c.send("GET", "/api/notes/abc234/history", "", valid...), 200)
+func TestTokenAppendKeepsSource(t *testing.T) {
+	c := accountsClient(t, Hosted)
+	token := c.token()
+	c.is(c.send("POST", "/api/notes/abc234/revisions", revisionsBody(0, "from the CLI"), token...), 201)
+	history := c.list(c.send("GET", "/api/notes/abc234/history", "", token...), 200)
 	equal(t, "source", history[0]["source"], any("cli"))
 }
 
-func TestAPITokenNeedsConfig(t *testing.T) {
-	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, "")
-	c.refused(c.send("GET", "/api/notes", "", "Host", loginHost, "Authorization", "Bearer "), 401)
+func TestSignInLimitsAttempts(t *testing.T) {
+	c := accountsClient(t, Local)
+	c.signUp("alice")
+	c.signUp("bob")
+	here := []string{"RemoteAddr", "192.0.2.10:1000"}
+	for range attemptLimit {
+		c.is(c.form("/login", "alice", "incorrect", here...), 401)
+	}
+	res := c.form("/login", "Alice", loginPassword, here...)
+	c.is(res, 429)
+	equal(t, "retry after", res.header.Get("Retry-After"), "60")
+	equal(t, "cookie", res.header.Get("Set-Cookie"), "")
+	// Another address, and another username from this one, are not refused.
+	c.is(c.form("/login", "alice", loginPassword, "RemoteAddr", "192.0.2.11:1000"), 303)
+	c.is(c.form("/login", "bob", loginPassword, here...), 303)
+}
 
-	for _, token := range []string{"too short", strings.Repeat("a", 31), strings.Repeat("a", 32) + " b", strings.Repeat("a", 32) + "é"} {
-		if _, err := NewLogin(loginHost, "owner", loginPassword, token, nil); err == nil {
-			t.Errorf("token %q unexpectedly accepted", token)
-		}
+func TestCorrectSignInResetsFailures(t *testing.T) {
+	c := accountsClient(t, Local)
+	c.signUp("alice")
+	for range attemptLimit - 1 {
+		c.is(c.form("/login", "alice", "incorrect"), 401)
 	}
-	if _, err := NewLogin("", "", "", testToken, nil); err == nil {
-		t.Error("token accepted without hosted sign-in")
+	c.is(c.form("/login", "alice", loginPassword), 303)
+	for range attemptLimit {
+		c.is(c.form("/login", "alice", "incorrect"), 401)
 	}
+	c.is(c.form("/login", "alice", loginPassword), 429)
+}
+
+func TestHostedLimitsByForwardedAddress(t *testing.T) {
+	c := accountsClient(t, Hosted)
+	c.signUp("alice")
+	proxy := func(forwarded string) []string {
+		return []string{"RemoteAddr", "10.0.0.1:1000", "X-Forwarded-For", forwarded}
+	}
+	// Only the last entry counts: the client wrote the first.
+	for i := range attemptLimit {
+		c.is(c.form("/login", "alice", "incorrect", proxy("203.0.113."+string(rune('1'+i))+", 198.51.100.7 ")...), 401)
+	}
+	c.is(c.form("/login", "alice", loginPassword, proxy("203.0.113.99,198.51.100.7")...), 429)
+	c.is(c.form("/login", "alice", loginPassword, proxy("198.51.100.7, 198.51.100.8")...), 303)
+	// Without the header, the connection's address is used.
+	c.is(c.form("/login", "alice", loginPassword, "RemoteAddr", "10.0.0.1:1000"), 303)
+}
+
+func TestSignUpIsLimitedPerAddress(t *testing.T) {
+	c := accountsClient(t, Local)
+	here := []string{"RemoteAddr", "192.0.2.10:1000"}
+	for range attemptLimit {
+		c.is(c.form("/signup", "alice", "short", here...), 400)
+	}
+	res := c.form("/signup", "alice", loginPassword, here...)
+	c.is(res, 429)
+	equal(t, "retry after", res.header.Get("Retry-After"), "60")
+	c.is(c.form("/signup", "alice", loginPassword, "RemoteAddr", "192.0.2.11:1000"), 303)
+}
+
+func TestLimiterForgetsOldFailures(t *testing.T) {
+	l := newLimiter()
+	key, now := attempt{"alice", "a"}, time.Now()
+	for range attemptLimit {
+		l.fail(key, now)
+	}
+	if !l.blocked(key, now.Add(attemptWindow-time.Second)) {
+		t.Error("not blocked within the window")
+	}
+	if l.blocked(key, now.Add(attemptWindow)) || len(l.entries) != 0 {
+		t.Errorf("still blocked after the window: %v", l.entries)
+	}
+}
+
+func TestStoreFailureIsReported(t *testing.T) {
+	c := accountsClient(t, Local)
+	session := c.signUp("alice")
+	if err := c.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c.refused(c.send("GET", "/api/notes", "", session...), 503)
+	res := c.form("/login", "alice", loginPassword)
+	c.is(res, 503)
+	equal(t, "cookie", res.header.Get("Set-Cookie"), "")
 }

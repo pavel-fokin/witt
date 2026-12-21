@@ -12,6 +12,8 @@ export default defineConfig({
     host: true,
     port: 80,
     // The port of `just dev-server`, not the one where `witt serve` has the real notes.
-    proxy: { "/api": { target: "http://127.0.0.1:8081", changeOrigin: false } },
+    proxy: Object.fromEntries(
+      ["/api", "/login", "/signup", "/logout"].map((path) => [path, { target: "http://127.0.0.1:8081", changeOrigin: false }]),
+    ),
   },
 });

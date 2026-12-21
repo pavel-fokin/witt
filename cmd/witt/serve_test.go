@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -62,6 +64,24 @@ func (s *serving) stop(t *testing.T, signal os.Signal) {
 	}
 }
 
+// signUp makes an account on the server from this computer, which claims the
+// notes of the CLI, and returns a client that is signed in.
+func signUp(t *testing.T, url string) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar}
+	res, err := client.PostForm(url+"/signup", neturl.Values{"username": {"pavel"}, "password": {"example password +&"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	equal(t, "sign-up status", res.StatusCode, 200) // the redirect to the page
+	return client
+}
+
 func TestServe(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("# Served\n")
@@ -70,7 +90,8 @@ func TestServe(t *testing.T) {
 		t.Errorf("address = %q, want one with the real port", s.url)
 	}
 
-	res, err := http.Get(s.url + "/api/notes/" + id)
+	client := signUp(t, s.url)
+	res, err := client.Get(s.url + "/api/notes/" + id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +112,7 @@ func TestServeStopsOnTerminate(t *testing.T) {
 func TestServeMakesRevisionsFromTheWeb(t *testing.T) {
 	c := newCLI(t)
 	s := c.serve("--addr", "127.0.0.1:0")
-	res, err := http.Post(s.url+"/api/notes", "application/json", strings.NewReader(`{"content":"from the web"}`))
+	res, err := signUp(t, s.url).Post(s.url+"/api/notes", "application/json", strings.NewReader(`{"content":"from the web"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +134,7 @@ func TestServeWarnsAboutTheNetwork(t *testing.T) {
 	}
 	s.stop(t, syscall.SIGINT)
 	contains(t, s.stderr.String(), "anyone on the network")
-	contains(t, s.stderr.String(), "no password")
+	contains(t, s.stderr.String(), "sign up")
 }
 
 func TestServeRefuses(t *testing.T) {
@@ -121,4 +142,124 @@ func TestServeRefuses(t *testing.T) {
 	c.refuses("", "serve", "extra")
 	c.refuses("", "serve", "--addr")
 	c.refuses("", "serve", "--addr", "not an address")
+}
+
+const envPassword = "an example password +&"
+
+// signIn signs in on the server and returns the status of the user's page.
+func signIn(t *testing.T, url, username, password string) int {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar}
+	res, err := client.PostForm(url+"/login", neturl.Values{"username": {username}, "password": {password}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	res, err = client.Get(url + "/api/user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+// apiUser returns the status of /api/user with the token and, when it is 200,
+// the username.
+func apiUser(t *testing.T, url, token string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest("GET", url+"/api/user", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var user struct{ Username string }
+	json.NewDecoder(res.Body).Decode(&user)
+	return res.StatusCode, user.Username
+}
+
+func TestServeAppliesLoginVariables(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("# Mine\n")
+	c.setenv("WITT_LOGIN_USER", "Pavel")
+	c.setenv("WITT_LOGIN_PASSWORD", envPassword)
+	s := c.serve("--addr", "127.0.0.1:0")
+	equal(t, "sign-in", signIn(t, s.url, "pavel", envPassword), 200)
+	equal(t, "wrong password", signIn(t, s.url, "pavel", "another password"), 401)
+	s.stop(t, syscall.SIGINT)
+	equal(t, "warning", s.stderr.String(), "")
+	contains(t, c.witt("", "read", id), "Mine") // the CLI's notes are the account's
+	equal(t, "owner", c.query(`SELECT username FROM users`), "pavel")
+
+	// Once the account has a password, the variables are not read.
+	c.setenv("WITT_LOGIN_PASSWORD", "a different password")
+	s = c.serve("--addr", "127.0.0.1:0")
+	equal(t, "old password", signIn(t, s.url, "pavel", envPassword), 200)
+	equal(t, "new password", signIn(t, s.url, "pavel", "a different password"), 401)
+	s.stop(t, syscall.SIGINT)
+	contains(t, s.stderr.String(), "no longer read")
+}
+
+func TestServeWantsBothLoginVariables(t *testing.T) {
+	for _, name := range []string{"WITT_LOGIN_USER", "WITT_LOGIN_PASSWORD"} {
+		t.Run(name, func(t *testing.T) {
+			c := newCLI(t)
+			c.setenv(name, "pavel")
+			contains(t, c.refuses("", "serve", "--addr", "127.0.0.1:0"), "go together")
+		})
+	}
+}
+
+func TestServeRefusesBadCredentials(t *testing.T) {
+	c := newCLI(t)
+	c.setenv("WITT_LOGIN_USER", "-pavel")
+	c.setenv("WITT_LOGIN_PASSWORD", envPassword)
+	contains(t, c.refuses("", "serve", "--addr", "127.0.0.1:0"), "username")
+}
+
+func TestServeNamesTheBadLoginVariable(t *testing.T) {
+	c := newCLI(t)
+	c.setenv("WITT_LOGIN_USER", "pavel.fokin")
+	c.setenv("WITT_LOGIN_PASSWORD", envPassword)
+	contains(t, c.refuses("", "serve", "--addr", "127.0.0.1:0"), "WITT_LOGIN_USER")
+}
+
+func TestServeToken(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef-token"
+	c := newCLI(t)
+	c.setenv("WITT_LOGIN_USER", "pavel")
+	c.setenv("WITT_LOGIN_PASSWORD", envPassword)
+	c.setenv("WITT_API_TOKEN", token)
+	s := c.serve("--addr", "127.0.0.1:0")
+	status, username := apiUser(t, s.url, token)
+	equal(t, "status", status, 200)
+	equal(t, "token's user", username, "pavel")
+	status, _ = apiUser(t, s.url, token+"x")
+	equal(t, "other token", status, 401)
+	s.stop(t, syscall.SIGINT)
+
+	// Without the variable the token no longer works.
+	c.setenv("WITT_API_TOKEN", "")
+	s = c.serve("--addr", "127.0.0.1:0")
+	status, _ = apiUser(t, s.url, token)
+	equal(t, "removed token", status, 401)
+	s.stop(t, syscall.SIGINT)
+}
+
+func TestServeRefusesBadToken(t *testing.T) {
+	for _, token := range []string{"too short", "0123456789abcdef0123456789abcdef with spaces", "0123456789abcdef0123456789abcdéf"} {
+		t.Run(token, func(t *testing.T) {
+			c := newCLI(t)
+			c.setenv("WITT_API_TOKEN", token)
+			contains(t, c.refuses("", "serve", "--addr", "127.0.0.1:0"), "WITT_API_TOKEN")
+		})
+	}
 }

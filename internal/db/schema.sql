@@ -1,13 +1,14 @@
 CREATE TABLE users (
     id          TEXT    PRIMARY KEY,           -- UUIDv7
     username    TEXT    NOT NULL UNIQUE,
+    password_hash TEXT,                        -- PHC string, NULL: cannot sign in
     created_at  TEXT    NOT NULL
 ) STRICT;
 
 -- The notes as they are now. The same state is also the last revision.
 CREATE TABLE notes (
     id          TEXT    PRIMARY KEY,           -- UUIDv7, never shown
-    short_id    TEXT    NOT NULL UNIQUE,       -- the id people and agents use
+    short_id    TEXT    NOT NULL,              -- the id people and agents use, unique for a user
     user_id     TEXT    NOT NULL REFERENCES users (id),
     revision    INTEGER NOT NULL,
     slug        TEXT,                          -- no longer written or read
@@ -16,7 +17,8 @@ CREATE TABLE notes (
     content     TEXT    NOT NULL,
     updated_at  TEXT    NOT NULL,
     deleted_at  TEXT,                          -- when the note went to the trash, NULL if live
-    UNIQUE (user_id, slug)
+    UNIQUE (user_id, slug),
+    UNIQUE (user_id, short_id)
 ) STRICT;
 
 -- Every state a note has had. Rows are only added.
@@ -32,8 +34,22 @@ CREATE TABLE revisions (
     PRIMARY KEY (note_id, revision)
 ) STRICT;
 
--- Hosted sign-ins. Expired ones are removed at the next sign-in.
+-- The one user that this installation opens for.
+CREATE TABLE installation (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    user_id     TEXT    NOT NULL REFERENCES users (id)
+) STRICT;
+
+-- Sign-ins. Expired ones are removed at the next sign-in.
 CREATE TABLE sessions (
-    token_hash  BLOB    PRIMARY KEY,           -- the token itself is only in the cookie
+    token_hash  BLOB    PRIMARY KEY,           -- SHA-256 of the token, which is only in the cookie
+    user_id     TEXT    NOT NULL REFERENCES users (id),
     expires_at  TEXT    NOT NULL
+) STRICT;
+
+-- Tokens of the API.
+CREATE TABLE tokens (
+    token_hash  BLOB    PRIMARY KEY,           -- SHA-256 of the token
+    user_id     TEXT    NOT NULL REFERENCES users (id),
+    created_at  TEXT    NOT NULL
 ) STRICT;

@@ -34,11 +34,13 @@ func realServer(t *testing.T) (*app.App, *Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	login, err := server.NewLogin("witt.example.com", "owner", "example password +&", testToken, d)
+	if err := d.ReplaceTokens(t.Context(), a.User().ID, db.HashToken(testToken), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	h, err := server.New(a, fstest.MapFS{"index.html": {Data: []byte("x")}}, server.Config{Mode: server.Hosted, Host: "witt.example.com", Store: d})
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := server.New(a, fstest.MapFS{"index.html": {Data: []byte("x")}}, login)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Host = "witt.example.com"
 		h.ServeHTTP(w, r)

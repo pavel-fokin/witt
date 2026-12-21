@@ -10,7 +10,8 @@ import (
 
 type userJSON struct {
 	Username string `json:"username"`
-	Trash    bool   `json:"trash"` // whether this API deletes and restores notes
+	Trash    bool   `json:"trash"`   // whether this API deletes and restores notes
+	SignOut  bool   `json:"signOut"` // whether the request is by a session, which can end
 }
 
 type noteSummaryJSON struct {
