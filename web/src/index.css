@@ -229,6 +229,11 @@ input,
       @apply h-auto max-w-full;
     }
 
+    /* A formula does not wrap, so a wide one scrolls inside its own box and never widens the page. */
+    .katex-display {
+      @apply overflow-x-auto overflow-y-hidden;
+    }
+
     table {
       @apply border-collapse;
     }

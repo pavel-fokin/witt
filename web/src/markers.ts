@@ -78,8 +78,8 @@ function walk({ units: before, marks, gaps }: Version, now: Version["units"], by
 
 /** Without a mark, the element goes on with the one before it. */
 function addProp(node: Node, name: string, mark?: Mark) {
-  // Raw HTML is shown as text, which has no element.
-  if (node.type === "html") Object.assign(node, { type: "change", children: [{ ...node }], data: { hName: "div" } });
+  // Raw HTML is shown as text, which has no element, and KaTeX puts its own element in place of a formula's.
+  if (node.type === "html" || node.type === "math") Object.assign(node, { type: "change", children: [{ ...node }], data: { hName: "div" } });
 
   node.data = { ...node.data, hProperties: { ...node.data?.hProperties, [name]: mark ? JSON.stringify(mark) : "" } };
 }
