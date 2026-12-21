@@ -378,6 +378,17 @@ input,
     color: var(--color-tag);
   }
 
+  /* What "Find in note" found, and the match it is at. */
+  ::highlight(find) {
+    color: var(--color-text);
+    background-color: color-mix(in oklab, var(--color-accent) 35%, transparent);
+  }
+
+  ::highlight(find-current) {
+    color: var(--color-bg);
+    background-color: var(--color-accent);
+  }
+
   /* What the editor needs, and where its elements are not those of the page. */
   .ProseMirror {
     /* The caret shows the focus. */

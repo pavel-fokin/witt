@@ -256,6 +256,12 @@ export function placeCaret(caret?: Caret) {
   if (caret) scrollToPlace(view.dom, caret);
 }
 
+/** Gives the text the focus back, with the caret after `match`, or with the selection that it had. */
+export function returnToText(match?: Range) {
+  if (match) view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(view.posAtDOM(match.endContainer, match.endOffset)), -1)));
+  view.focus();
+}
+
 /** Where the caret is, to show the same place when the note is read again. */
 export function caretInText() {
   const { node, offset } = view.domAtPos(view.state.selection.head);

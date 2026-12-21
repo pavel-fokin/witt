@@ -5,6 +5,7 @@ import { caretAt, firstSeen, scrollToPlace, selectedIn, type Caret } from "../ca
 import { DeleteDialog } from "../components/delete-note";
 import { CopyToast, type CopyResult } from "../components/copy-toast";
 import { Editor } from "../components/editor";
+import { FindBar, findShortcut, useFind } from "../components/find-bar";
 import { ellipsis, Icon } from "../components/icon";
 import { Markdown } from "../components/markdown";
 import { Markers } from "../components/markers";
@@ -17,6 +18,8 @@ import { readDraft } from "../drafts";
 import { useWide } from "../hooks/use-desktop";
 import { useChangeHistory } from "../hooks/use-change-history";
 import { useArrival, useHandOver } from "../hooks/use-handover";
+import { useSeenTop } from "../hooks/use-seen-top";
+import { isMac } from "../hooks/use-shortcut";
 import { useRoot, type loadNote } from "../loaders";
 
 export function Note() {
@@ -100,6 +103,14 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   // This is also where the note becomes seen, as what the markers show depends on what was seen before.
   const changes = useChangeHistory(note);
 
+  const find = useFind();
+  useSeenTop(find.finding);
+
+  const closeFind = () => {
+    find.close();
+    actionsButton.current!.focus({ preventScroll: true });
+  };
+
   /** The first line on screen, to go on from there. An open card can lie over it. */
   const leaveText = () => {
     document.querySelector<HTMLElement>(".change-card:popover-open")?.hidePopover();
@@ -119,7 +130,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   };
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    const busy = (event.target as Element).closest?.("input") || document.querySelector("dialog[open]");
+    const busy = (event.target as Element).closest?.("input, [role=search]") || document.querySelector("dialog[open]");
     if (event.code !== "KeyE" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || busy) return;
 
     event.preventDefault();
@@ -156,6 +167,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
     <>
       <PageHeader
         title={note.title}
+        find={find.finding && <FindBar text={article} input={find.input} onClose={closeFind} />}
         actions={
           <>
             {/* Seen only when focused: a press on the text needs a pointer. */}
@@ -171,8 +183,17 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
               popover="auto"
               role="group"
               aria-label="Note actions"
-              className="fixed inset-auto w-36 rounded-md border border-border bg-surface p-1 text-text supports-[position-area:bottom]:mt-1.5 supports-[position-area:bottom]:[position-area:bottom_span-left] not-supports-[position-area:bottom]:top-14 not-supports-[position-area:bottom]:right-2 md:not-supports-[position-area:bottom]:right-6"
+              className="fixed inset-auto w-44 rounded-md border border-border bg-surface p-1 text-text supports-[position-area:bottom]:mt-1.5 supports-[position-area:bottom]:[position-area:bottom_span-left] not-supports-[position-area:bottom]:top-14 not-supports-[position-area:bottom]:right-2 md:not-supports-[position-area:bottom]:right-6"
             >
+              {/* The bar takes the place of the header, and this popover goes with it. */}
+              <button type="button" aria-keyshortcuts={findShortcut && (isMac ? "Meta+F" : "Control+F")} className={`${buttonClass("ghost")} w-full justify-start`} onClick={find.open}>
+                Find in note
+                {findShortcut && (
+                  <kbd aria-hidden className="ml-auto hidden font-sans text-xs text-faint pointer-fine:inline">
+                    {findShortcut}
+                  </kbd>
+                )}
+              </button>
               <button
                 type="button"
                 popoverTarget={actionsId}

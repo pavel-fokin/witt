@@ -11,19 +11,25 @@ type Props = {
   actions?: React.ReactNode;
   /** What can be done to the text. Over the text from md up, and as wide as the header lets it below. */
   tools?: React.ReactNode;
+  /** The find bar. While there is one, it takes the whole header. */
+  find?: React.ReactNode;
 };
 
 /** The bar at the top of every page, with what can be done to the page. */
-export function PageHeader({ title, back = <BackToNotes />, actions, tools }: Props) {
+export function PageHeader({ title, back = <BackToNotes />, actions, tools, find }: Props) {
   // Seven 44px controls leave 12px for padding and gaps at 320px.
   const narrowToolSpacing = tools ? "max-[21rem]:pointer-coarse:gap-0.5 max-[21rem]:pointer-coarse:px-1" : "";
 
   return (
-    <header className={`sticky top-(--seen-top) z-10 flex h-15 items-center gap-1 bg-bg px-2 md:px-6 ${narrowToolSpacing}`}>
+    <header className={`sticky top-(--seen-top) z-10 flex h-15 items-center bg-bg ${find ? "" : `gap-1 px-2 md:px-6 ${narrowToolSpacing}`}`}>
       <title>{`${title} · witt`}</title>
-      {back}
-      {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1 max-[21rem]:pointer-coarse:gap-0.5">{tools}</div>}
-      {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
+      {find || (
+        <>
+          {back}
+          {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1 max-[21rem]:pointer-coarse:gap-0.5">{tools}</div>}
+          {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
+        </>
+      )}
     </header>
   );
 }

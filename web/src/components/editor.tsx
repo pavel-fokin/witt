@@ -1,9 +1,12 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { Note } from "../api";
 import type { Caret } from "../caret";
+import { showMatch } from "../find";
 import { useSaving } from "../hooks/use-saving";
+import { useSeenTop } from "../hooks/use-seen-top";
 import { useShortcut } from "../hooks/use-shortcut";
-import { caretInText, lockText, openText, placeCaret } from "../rich-text";
+import { caretInText, lockText, openText, placeCaret, returnToText } from "../rich-text";
+import { FindBar, useFind } from "./find-bar";
 import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
 import { BackToNotes, column, PageHeader } from "./page-header";
@@ -18,6 +21,17 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
   const [finishing, setFinishing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
+  const find = useFind();
+
+  const closeFind = (match?: Range) => {
+    // The person went on in the text: the bar only goes.
+    const inText = area.current!.contains(document.activeElement);
+    find.close();
+    if (inText) return;
+
+    if (match) showMatch(match);
+    returnToText(match);
+  };
 
   const finish = async (overwrite = false) => {
     if (finishing) return;
@@ -43,7 +57,7 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
   // A press outside the text finishes. Both the press and the release count, or selecting past the edge would finish too.
   useEffect(() => {
     let pressed = false;
-    const isOutside = (event: Event) => !root.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover], [role=toolbar]");
+    const isOutside = (event: Event) => !root.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover], [role=toolbar], [role=search]");
     const onDown = (event: Event) => void (pressed = isOutside(event));
     const onClick = (event: Event) => {
       if (pressed && isOutside(event)) onFinish();
@@ -88,21 +102,7 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
     };
   }, []);
 
-  // With the keyboard open, iOS moves the page up under the edge of the screen, and the header with it.
-  useEffect(() => {
-    const seen = window.visualViewport!;
-    const { style } = document.documentElement;
-    const follow = () => style.setProperty("--seen-top", `${Math.max(0, seen.offsetTop)}px`);
-    follow();
-    seen.addEventListener("resize", follow);
-    seen.addEventListener("scroll", follow);
-
-    return () => {
-      style.removeProperty("--seen-top");
-      seen.removeEventListener("resize", follow);
-      seen.removeEventListener("scroll", follow);
-    };
-  }, []);
+  useSeenTop();
 
   useShortcut("s", save);
 
@@ -111,6 +111,7 @@ export function Editor({ note, caret, onSaved, onDone }: EditorProps) {
       <PageHeader
         title={note?.title ?? "New note"}
         back={<BackToNotes short />}
+        find={find.finding && <FindBar text={area} input={find.input} onClose={closeFind} />}
         tools={
           <>
             <FormatBar />
