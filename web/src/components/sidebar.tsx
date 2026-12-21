@@ -31,8 +31,8 @@ export function Sidebar() {
         </Link>
       </div>
 
-      {/* The list scrolls on its own, so the user menu stays put. */}
-      <nav ref={list} aria-label="Notes" className="scroll-list -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      {/* The list scrolls on its own, so the user menu stays put. Relative, so that its sr-only texts scroll in it and do not stretch the page. */}
+      <nav ref={list} aria-label="Notes" className="scroll-list relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <NoteList />
       </nav>
 
