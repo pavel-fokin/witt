@@ -21,8 +21,10 @@ import (
 // database, and check the answers against the API as the web page uses it.
 
 var built = fstest.MapFS{
-	"index.html":    {Data: []byte("<html>page</html>")},
-	"assets/app.js": {Data: []byte("console.log(1)")},
+	"index.html":           {Data: []byte("<html>page</html>")},
+	"assets/app.js":        {Data: []byte("console.log(1)")},
+	"apple-touch-icon.png": {Data: []byte("\x89PNG\r\n\x1a\n")},
+	"manifest.webmanifest": {Data: []byte(`{"name":"witt"}`)},
 }
 
 type response struct {

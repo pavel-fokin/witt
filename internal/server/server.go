@@ -3,6 +3,7 @@ package server
 
 import (
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -14,6 +15,17 @@ import (
 	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 )
+
+// publicFiles are served without a session: browsers fetch the manifest without
+// cookies, and a phone fetches the icons when the page is added to its home screen.
+var publicFiles = []string{"favicon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "manifest.webmanifest"}
+
+func init() {
+	// Go does not know the type, and the manifest would be sent as text.
+	if err := mime.AddExtensionType(".webmanifest", "application/manifest+json"); err != nil {
+		panic(err)
+	}
+}
 
 // New returns a handler that serves the API under /api and the files of
 // frontend. A path that is not a file gets index.html, so that routes of the
@@ -35,6 +47,9 @@ func New(a *app.App, frontend fs.FS, login *Login) http.Handler {
 		pages = login.protect(pages)
 	}
 	r.Mount("/api", notes)
+	for _, name := range publicFiles {
+		r.Get("/"+name, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, frontend, name) })
+	}
 	r.Method(http.MethodGet, "/*", pages)
 
 	protection := http.NewCrossOriginProtection()

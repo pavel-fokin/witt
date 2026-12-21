@@ -1,4 +1,9 @@
-# witt
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/witt-on-dark.svg">
+    <img alt="witt" src="docs/logo/witt-on-light.svg" height="48">
+  </picture>
+</h1>
 
 Shared notes for a person and their AI agents.
 

@@ -25,6 +25,18 @@ func hostedClient(t *testing.T, path, password, token string) (*client, *Login) 
 	return c, login
 }
 
+func TestHostedIconsArePublic(t *testing.T) {
+	c, _ := hostedClient(t, filepath.Join(t.TempDir(), "test.db"), loginPassword, "")
+	host := []string{"Host", loginHost}
+	for path, contentType := range map[string]string{"/manifest.webmanifest": "application/manifest+json", "/apple-touch-icon.png": "image/png"} {
+		res := c.send("GET", path, "", host...)
+		c.is(res, 200)
+		equal(t, path+" content type", res.header.Get("Content-Type"), contentType)
+	}
+	c.is(c.send("GET", "/icon-512.png", "", host...), 404)
+	c.is(c.send("GET", "/", "", host...), 303)
+}
+
 func TestHostedSignIn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
 	c, _ := hostedClient(t, path, loginPassword, "")
