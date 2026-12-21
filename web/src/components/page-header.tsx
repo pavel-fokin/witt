@@ -21,7 +21,7 @@ export function PageHeader({ title, back = <BackToNotes />, actions, tools, find
   const narrowToolSpacing = tools ? "max-[21rem]:pointer-coarse:gap-0.5 max-[21rem]:pointer-coarse:px-1" : "";
 
   return (
-    <header className={`sticky top-(--seen-top) z-10 flex h-15 items-center bg-bg ${find ? "" : `gap-1 px-2 md:px-6 ${narrowToolSpacing}`}`}>
+    <header className={`sticky top-(--seen-top) z-10 flex h-15 items-center bg-bg window-buttons:max-md:pl-20 ${find ? "" : `gap-1 px-2 md:px-6 ${narrowToolSpacing}`}`}>
       <title>{`${title} · witt`}</title>
       {find || (
         <>

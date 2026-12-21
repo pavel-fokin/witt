@@ -3,6 +3,7 @@ import { Icon, plus } from "../components/icon";
 import { NoteList } from "../components/note-list";
 import { column, PageHeader, PageTitle } from "../components/page-header";
 import { SearchButton } from "../components/search";
+import { SyncStatus } from "../components/sync-status";
 import { TrashLink } from "../components/trash-link";
 import { buttonClass } from "../components/ui/button";
 import { UserMenu } from "../components/user-menu";
@@ -31,7 +32,7 @@ export function Home() {
     <>
       <PageHeader
         title="Notes"
-        back={<h1 className="px-2 text-2xl font-semibold tracking-tight">witt</h1>}
+        back={<h1 className="px-2 text-2xl font-semibold tracking-tight app:sr-only">witt</h1>}
         actions={
           <>
             <SearchButton />
@@ -51,6 +52,7 @@ export function Home() {
         </div>
       )}
       <div className="px-1 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
+        <SyncStatus />
         <TrashLink />
         <UserMenu username={username} signOut={signOut} />
       </div>

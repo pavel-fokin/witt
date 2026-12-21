@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -23,18 +24,20 @@ import (
 	"github.com/pavel-fokin/witt/web"
 )
 
-// linksJS sends the links that the window cannot follow itself to openLink.
+// windowJS does in a page what the window needs of it: links that the window
+// cannot follow itself go to openLink, and the top of the page moves the window.
 //
-//go:embed links.js
-var linksJS string
+//go:embed window.js
+var windowJS string
 
 func main() {
 	d := &desktop{}
 	handler, err := d.openNotes(context.Background())
 	if err != nil {
-		// An app started from the Dock has no terminal to say it in.
+		// An app started from the Dock has no terminal to say it in. The empty
+		// lines are for the buttons of the window.
 		handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "witt cannot open the notes.\n\n"+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "\n\n\nwitt cannot open the notes.\n\n"+err.Error(), http.StatusInternalServerError)
 		})
 	}
 	d.gui = application.New(application.Options{
@@ -46,7 +49,13 @@ func main() {
 	d.gui.Menu.SetApplicationMenu(menu())
 	window := d.openWindow("/", true)
 	if d.syncer != nil {
-		d.syncer.report = func(ok bool) { window.SetTitle(title(ok)) }
+		d.syncer.report = func(ok bool) {
+			window.SetTitle(title(ok))
+			d.unsynced.Store(!ok)
+			for _, w := range d.gui.Window.GetAll() {
+				mark(w, "data-unsynced", !ok)
+			}
+		}
 		d.gui.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { go d.syncer.run() })
 	}
 	// Wails brings a hidden window back only when no other is open.
@@ -60,7 +69,8 @@ func main() {
 	}
 }
 
-// title says when the notes are not synced with the remote. The CLI tells why.
+// title says when the notes are not synced with the remote, for the Window menu
+// and Mission Control. In the window the page says it. The CLI tells why.
 func title(synced bool) string {
 	if synced {
 		return "witt"
@@ -82,6 +92,7 @@ type desktop struct {
 	saves  saves
 	syncer *syncer // nil if the notes could not be opened
 
+	unsynced atomic.Bool // the last sync failed
 	hidden   atomic.Bool // the main window was closed
 	quitting atomic.Bool // the windows are saving before the app quits
 	saved    atomic.Bool // and they are done
@@ -110,8 +121,19 @@ func (d *desktop) openNotes(ctx context.Context) (http.Handler, error) {
 // Mac apps: a click on the Dock brings it back.
 func (d *desktop) openWindow(path string, main bool) *application.WebviewWindow {
 	window := d.gui.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: title(true), Width: 1100, Height: 760, URL: path, JS: linksJS,
+		Title: title(true), Width: 1100, Height: 760, URL: path, JS: windowJS,
+		// Narrower, the header has no room for its controls beside the buttons of the window.
+		MinWidth: 380,
+		// The page takes the whole window, with the buttons of the window over it.
+		Mac: application.MacWindow{TitleBar: application.MacTitleBarHiddenInset},
 	})
+	// Also after a reload, which forgets the marks.
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+		mark(window, "data-unsynced", d.unsynced.Load())
+		mark(window, "data-fullscreen", window.IsFullscreen())
+	})
+	window.OnWindowEvent(events.Common.WindowFullscreen, func(*application.WindowEvent) { mark(window, "data-fullscreen", true) })
+	window.OnWindowEvent(events.Common.WindowUnFullscreen, func(*application.WindowEvent) { mark(window, "data-fullscreen", false) })
 	var saved atomic.Bool
 	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
 		if saved.Load() {
@@ -131,6 +153,11 @@ func (d *desktop) openWindow(path string, main bool) *application.WebviewWindow 
 		}()
 	})
 	return window
+}
+
+// mark sets or removes an attribute of the root of the page, for its styles.
+func mark(window application.Window, attribute string, on bool) {
+	window.ExecJS(fmt.Sprintf("document.documentElement.toggleAttribute(%q, %t)", attribute, on))
 }
 
 // leaveFullscreen waits until the window is out of full screen. Hidden in it, a
@@ -187,7 +214,7 @@ func (d *desktop) shouldQuit() bool {
 	return false
 }
 
-// onMessage gets the messages of links.js.
+// onMessage gets the messages of window.js.
 func (d *desktop) onMessage(_ application.Window, message string, _ *application.OriginInfo) {
 	if link, ok := strings.CutPrefix(message, "open "); ok {
 		d.openLink(link)

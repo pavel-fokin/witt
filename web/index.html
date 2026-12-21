@@ -9,6 +9,8 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="witt" />
     <script>
+      // The Mac app, where the buttons of the window lie over the page.
+      if (location.protocol === "wails:") document.documentElement.dataset.app = "";
       // Before the first paint, so a light page does not flash dark.
       try {
         if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light";

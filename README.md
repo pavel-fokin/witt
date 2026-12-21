@@ -120,8 +120,8 @@ touches the network.
 - `read`, `search` and `history` sync before they run. `create`,
   `write` and `patch` sync after they have saved and printed.
 - The Mac app syncs when it starts, after every save and once a minute.
-  Its title says `not synced` after a sync that failed; run `witt search`
-  to see why.
+  It says `Not synced` below the list of notes after a sync that failed;
+  run `witt search` to see why.
 - A sync of a command has a short deadline, about two seconds. If the
   server cannot be reached, the command still works on the local notes,
   exits as it would have and prints a warning on stderr.

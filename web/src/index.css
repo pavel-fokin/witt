@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* The Mac app marks the root: data-app always, and data-fullscreen and data-unsynced while it is so. */
+@custom-variant app ([data-app] &);
+/* The buttons of the window lie over the top left corner of the page. In full screen they are hidden. */
+@custom-variant window-buttons ([data-app]:not([data-fullscreen]) &);
+@custom-variant unsynced ([data-unsynced] &);
+
 @theme {
   --color-*: initial;
 

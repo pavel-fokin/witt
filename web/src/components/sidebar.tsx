@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
 import { useRoot } from "../loaders";
 import { Icon, plus } from "./icon";
+import { SyncStatus } from "./sync-status";
 import { TrashLink } from "./trash-link";
 import { NoteList } from "./note-list";
 import { buttonClass } from "./ui/button";
@@ -20,11 +21,11 @@ export function Sidebar() {
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
-      <div className="flex items-center justify-between gap-2 pl-3">
-        <Link to="/" className="text-2xl font-semibold tracking-tight whitespace-nowrap">
+      <div className="flex items-center gap-2 pl-3">
+        <Link to="/" className="text-2xl font-semibold tracking-tight whitespace-nowrap app:hidden">
           witt
         </Link>
-        <Link to="/new" className={buttonClass("ghost")}>
+        <Link to="/new" className={`${buttonClass("ghost")} ml-auto`}>
           <Icon d={plus} />
           New note
         </Link>
@@ -35,6 +36,7 @@ export function Sidebar() {
         <NoteList />
       </nav>
 
+      <SyncStatus />
       <TrashLink />
       <UserMenu username={username} signOut={signOut} />
     </div>
