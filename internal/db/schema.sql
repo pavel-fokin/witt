@@ -12,6 +12,7 @@ CREATE TABLE notes (
     revision    INTEGER NOT NULL,
     slug        TEXT,                          -- no longer written or read
     tags        TEXT    NOT NULL DEFAULT '[]', -- JSON, the tags found in the content
+    links       TEXT    NOT NULL DEFAULT '[]', -- JSON, the short ids of the notes the content links to
     content     TEXT    NOT NULL,
     updated_at  TEXT    NOT NULL,
     deleted_at  TEXT,                          -- when the note went to the trash, NULL if live

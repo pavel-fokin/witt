@@ -81,7 +81,7 @@ func (a *App) Create(ctx context.Context, content, reason string) (core.Note, er
 func (a *App) create(ctx context.Context, s core.Store, note *core.Note, reason string, now time.Time) error {
 	err := s.CreateNote(ctx, *note)
 	for errors.Is(err, core.ErrShortIDTaken) {
-		note.ShortID = core.NewShortID()
+		note.ChangeShortID()
 		err = s.CreateNote(ctx, *note)
 	}
 	if err != nil {

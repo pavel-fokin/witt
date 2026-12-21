@@ -374,7 +374,7 @@ func TestVersion4DatabaseIsMigratedAndKeepsItsNotes(t *testing.T) {
 	d := open(t, path)
 	user := addUser(t, d, "one")
 	note := addNote(t, d, user)
-	for _, query := range []string{"ALTER TABLE notes DROP COLUMN deleted_at", "PRAGMA user_version = 4"} {
+	for _, query := range []string{"ALTER TABLE notes DROP COLUMN deleted_at", "ALTER TABLE notes DROP COLUMN links", "PRAGMA user_version = 4"} {
 		if _, err := d.conn.Exec(query); err != nil {
 			t.Fatal(err)
 		}
@@ -385,8 +385,49 @@ func TestVersion4DatabaseIsMigratedAndKeepsItsNotes(t *testing.T) {
 	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
 		t.Errorf("note = %v, %v, want %v", got, err, note)
 	}
-	if version, err := d.version(t.Context()); err != nil || version != 5 {
-		t.Errorf("version = %d, %v, want 5", version, err)
+	if version, err := d.version(t.Context()); err != nil || version != schemaVersion {
+		t.Errorf("version = %d, %v, want %d", version, err, schemaVersion)
+	}
+}
+
+func TestVersion5DatabaseGetsTheLinksOfItsNotes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v5.db")
+	d := open(t, path)
+	user := addUser(t, d, "one")
+	target := addNote(t, d, user)
+	note, err := core.NewNote(user.ID, "see [the target](witt://notes/"+target.ShortID+")", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trashed := note
+	trashed.ID, trashed.ShortID = uuid.Must(uuid.NewV7()), core.NewShortID()
+	for _, n := range []core.Note{note, trashed} {
+		if err := d.CreateNote(t.Context(), n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.SetDeletedAt(t.Context(), user.ID, trashed.ShortID, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"ALTER TABLE notes DROP COLUMN links", "PRAGMA user_version = 5"} {
+		if _, err := d.conn.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Close()
+
+	d = open(t, path)
+	all, err := d.AllNotes(t.Context(), user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := map[string][]string{}
+	for _, n := range all {
+		links[n.ShortID] = n.Links
+	}
+	want := map[string][]string{target.ShortID: nil, note.ShortID: {target.ShortID}, trashed.ShortID: {target.ShortID}}
+	if !reflect.DeepEqual(links, want) {
+		t.Errorf("links = %v, want %v", links, want)
 	}
 }
 

@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -73,6 +73,7 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 		{2, 3, func(s store) error { return s.moveTags(ctx, path) }},
 		{3, 4, func(s store) error { return s.exec(ctx, sessionsSchema) }},
 		{4, 5, func(s store) error { return s.exec(ctx, "ALTER TABLE notes ADD COLUMN deleted_at TEXT") }},
+		{5, 6, func(s store) error { return s.addLinks(ctx) }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err
@@ -156,6 +157,33 @@ func (s store) moveTagsOf(ctx context.Context, table string) error {
 			continue
 		}
 		if _, err := s.q.ExecContext(ctx, "UPDATE "+table+" SET tags = ?, content = ? WHERE rowid = ?", encodeTags(t.tags), t.content, t.row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addLinks is for version 5, where the notes had no links: every note, in the
+// trash too, gets those that its content has.
+func (s store) addLinks(ctx context.Context) error {
+	if err := s.exec(ctx, "ALTER TABLE notes ADD COLUMN links TEXT NOT NULL DEFAULT '[]'"); err != nil {
+		return err
+	}
+	type note struct{ id, shortID, content string }
+	rows, err := s.q.QueryContext(ctx, "SELECT id, short_id, content FROM notes")
+	all, err := scanAll(rows, err, func(r row) (n note, err error) {
+		err = r.Scan(&n.id, &n.shortID, &n.content)
+		return n, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, n := range all {
+		links := core.FindLinks(n.content, n.shortID)
+		if len(links) == 0 {
+			continue
+		}
+		if _, err := s.q.ExecContext(ctx, "UPDATE notes SET links = ? WHERE id = ?", encodeTags(links), n.id); err != nil {
 			return err
 		}
 	}

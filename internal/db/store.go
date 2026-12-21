@@ -38,7 +38,7 @@ func (s store) CreateUser(ctx context.Context, user core.User) error {
 	return err
 }
 
-const selectNotes = `SELECT id, short_id, user_id, revision, tags, content, updated_at, deleted_at FROM notes `
+const selectNotes = `SELECT id, short_id, user_id, revision, tags, links, content, updated_at, deleted_at FROM notes `
 
 func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
 	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC`, userID)
@@ -73,26 +73,26 @@ func (s store) ClearDeletedAt(ctx context.Context, userID uuid.UUID, shortID str
 
 func (s store) CreateNote(ctx context.Context, note core.Note) error {
 	result, err := s.q.ExecContext(ctx, `
-		INSERT INTO notes (id, short_id, user_id, revision, tags, content, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO notes (id, short_id, user_id, revision, tags, links, content, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (short_id) DO NOTHING`,
-		note.ID, note.ShortID, note.UserID, note.Revision, encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt))
+		note.ID, note.ShortID, note.UserID, note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content, formatTime(note.UpdatedAt))
 	return changedRow(result, err, core.ErrShortIDTaken)
 }
 
 func (s store) UpdateNote(ctx context.Context, note core.Note) error {
 	result, err := s.q.ExecContext(ctx, `
-		UPDATE notes SET revision = ?, tags = ?, content = ?, updated_at = ?
+		UPDATE notes SET revision = ?, tags = ?, links = ?, content = ?, updated_at = ?
 		WHERE id = ? AND revision = ?`,
-		note.Revision, encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt), note.ID, note.Revision-1)
+		note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content, formatTime(note.UpdatedAt), note.ID, note.Revision-1)
 	return changedRow(result, err, core.ErrRevisionConflict)
 }
 
 func (s store) SetNote(ctx context.Context, note core.Note) error {
 	result, err := s.q.ExecContext(ctx, `
-		UPDATE notes SET revision = ?, tags = ?, content = ?, updated_at = ?
+		UPDATE notes SET revision = ?, tags = ?, links = ?, content = ?, updated_at = ?
 		WHERE id = ?`,
-		note.Revision, encodeTags(note.Tags), note.Content, formatTime(note.UpdatedAt), note.ID)
+		note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content, formatTime(note.UpdatedAt), note.ID)
 	return changedRow(result, err, core.ErrNotFound)
 }
 
@@ -125,7 +125,7 @@ type row interface{ Scan(dest ...any) error }
 
 func scanNote(r row) (core.Note, error) {
 	var note core.Note
-	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, &note.Content, timeColumn{&note.UpdatedAt}, optionalTimeColumn{&note.DeletedAt})
+	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, tagsColumn{&note.Links}, &note.Content, timeColumn{&note.UpdatedAt}, optionalTimeColumn{&note.DeletedAt})
 	return note, notFound(err)
 }
 
@@ -185,7 +185,7 @@ func nullable(text string) sql.NullString {
 	return sql.NullString{String: text, Valid: text != ""}
 }
 
-// tagsColumn reads a JSON list.
+// tagsColumn reads a JSON list. An empty one is nil, as core makes it.
 type tagsColumn struct{ tags *[]string }
 
 func (c tagsColumn) Scan(value any) error {
@@ -193,7 +193,13 @@ func (c tagsColumn) Scan(value any) error {
 	if !ok {
 		return fmt.Errorf("tags are %T, not text", value)
 	}
-	return json.Unmarshal([]byte(text), c.tags)
+	if err := json.Unmarshal([]byte(text), c.tags); err != nil {
+		return err
+	}
+	if len(*c.tags) == 0 {
+		*c.tags = nil
+	}
+	return nil
 }
 
 func encodeTags(tags []string) string {
