@@ -30,7 +30,8 @@ func api(trash, signOut bool) http.Handler {
 	r.Get("/notes", handle(s.search))
 	r.Post("/notes", handle(s.create))
 	r.Get("/notes/{id}", handle(s.read))
-	r.Put("/notes/{id}", handle(s.update))
+	r.Put("/notes/{id}", handle(s.write))
+	r.Patch("/notes/{id}", handle(s.patch))
 	if trash {
 		r.Delete("/notes/{id}", handle(s.delete))
 		r.Get("/trash", handle(s.listTrash))
@@ -139,7 +140,7 @@ func (n notes) read(r *http.Request) (int, any, error) {
 	return http.StatusOK, toNote(note), nil
 }
 
-func (n notes) update(r *http.Request) (int, any, error) {
+func (n notes) write(r *http.Request) (int, any, error) {
 	var body editJSON
 	if err := read(r, &body); err != nil {
 		return 0, nil, err
@@ -150,11 +151,33 @@ func (n notes) update(r *http.Request) (int, any, error) {
 	if body.Tags != nil {
 		return 0, nil, errTagsField
 	}
-	note, err := appOf(r).Update(r.Context(), chi.URLParam(r, "id"), app.Base{Revision: body.Revision, Hash: body.Hash}, body.Content, body.Reason)
+	note, err := appOf(r).Write(r.Context(), chi.URLParam(r, "id"), app.Base{Revision: body.Revision, Hash: body.Hash}, body.Content, body.Reason)
 	if err != nil {
 		return 0, nil, err
 	}
 	return http.StatusOK, toNote(note), nil
+}
+
+func (n notes) patch(r *http.Request) (int, any, error) {
+	var body patchJSON
+	if err := read(r, &body); err != nil {
+		return 0, nil, err
+	}
+	if body.Revision < 1 {
+		return 0, nil, core.Errorf(core.Invalid, "The revision that the edit started from is missing.")
+	}
+	if body.Tags != nil {
+		return 0, nil, errTagsField
+	}
+	edits, err := core.DecodeEdits(body.Edits)
+	if err != nil {
+		return 0, nil, err
+	}
+	result, err := appOf(r).Patch(r.Context(), chi.URLParam(r, "id"), app.Base{Revision: body.Revision, Hash: body.Hash}, edits, body.Reason)
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, result, nil
 }
 
 func (n notes) history(r *http.Request) (int, any, error) {

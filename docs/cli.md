@@ -10,7 +10,8 @@ implementation.
 witt create [-m reason] < content                       # prints the new id
 witt read <id> [--rev n]                                # prints the note
 witt history <id>                                       # revision, time, reason
-witt update <id> [-m reason] < content                  # prints the id
+witt write <id> [-m reason] < content                  # prints the id
+witt patch <id> [-m reason] < edits.json                # prints the patch result
 witt search [--tags a,b] [query]                        # id, title, tags
 witt serve [--addr host:port]                           # notes in a browser
 witt help | -h | --help
@@ -66,13 +67,34 @@ id: 7k3mx9
 
 ## Content
 
-- `create` and `update` read the content from stdin. Blank lines around
+- `create` and `write` read the content from stdin. Blank lines around
   it are dropped. No content, or a terminal as stdin, is an error.
 - Frontmatter with an id at the start of the input is dropped, so the
-  output of `read` can be passed to `update`. A leading `---` block
+  output of `read` can be passed to `write`. A leading `---` block
   without an id, one that is never closed or one that is not valid YAML
   is content.
-- `update` replaces the whole content.
+- `write` replaces the whole content.
+- `patch` takes a JSON array of edits on stdin, and applies them to the
+  current local Markdown content (without the frontmatter that `read`
+  prints). For example:
+
+  ```json
+  [
+    {"op":"replace", "old_text":"old text", "new_text":"new text"},
+    {"op":"append", "text":"another line"},
+    {"op":"prepend", "text":"a new first line"}
+  ]
+  ```
+
+  `replace` matches non-empty `old_text` exactly once, case-sensitively;
+  `new_text` can be empty to delete the match. `append` and `prepend`
+  insert non-empty `text` at the end or beginning on a separate line.
+  Include extra line breaks in `text` when needed. Edits run in order;
+  failure of any edit changes nothing. The error says which edit failed
+  (numbered from 1) and why. Blank lines around the final content are
+  dropped, and the final content must not be empty. A successful patch
+  prints a JSON object with `id`, `revision`, `hash`, `changed` and the
+  applied `edits`.
 
 ## Tags
 
@@ -101,9 +123,10 @@ id: 7k3mx9
 
 ## Revisions
 
-- Every create and update records a revision of the note: its whole
+- Every create, write and patch records a revision of the note: its whole
   content and tags, the time, and the reason given by `-m`. A command
-  that changes nothing records none.
+  that changes nothing records none. A patch records one revision for
+  all its edits.
 - Revisions of a note are numbered from 1. They never change, except that
   the tags of old ones were moved into their content. A revision
   also records its `source`: `cli`, `web`, `api` (a program with the
@@ -114,7 +137,7 @@ id: 7k3mx9
   newest comes first. The reason is empty if there was none.
 - `read --rev n` prints the note as it was in revision `n`. A number that
   the note does not have is an error.
-- To bring an old revision back, pass it to `update`. That makes a new
+- To bring an old revision back, pass it to `write`. That makes a new
   revision.
 
 ## Remote
@@ -129,8 +152,8 @@ skipped. A missing `url` or `token`, or another key, is an error.
 - If group or others have any access to the file, a command does not sync. It
   prints a warning on stderr that names the file and its permissions, and
   does the rest of its work.
-- `read`, `search` and `history` sync before they run. `create` and
-  `update` sync after they have saved and printed their result. `help`
+- `read`, `search` and `history` sync before they run. `create`,
+  `write` and `patch` sync after they have saved and printed their result. `help`
   and `serve` do not sync.
 - A sync is limited to about two seconds. If the server cannot be
   reached, answers with an error or the time runs out, the command still

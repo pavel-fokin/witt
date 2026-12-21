@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"mime"
 	"net/http"
@@ -33,7 +34,11 @@ func read(r *http.Request, into any) error {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
 		return errNotJSON
 	}
-	if err := json.NewDecoder(r.Body).Decode(into); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(into); err != nil {
+		return errBadJSON
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
 		return errBadJSON
 	}
 	return nil

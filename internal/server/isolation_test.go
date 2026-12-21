@@ -36,6 +36,7 @@ func TestUsersSeeOnlyTheirNotes(t *testing.T) {
 			}
 		}
 		c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"taken","revision":1}`, bob...), 404)
+		c.refused(c.send("PATCH", "/api/notes/"+id, `{"edits":[{"op":"append","text":"taken"}],"revision":1}`, bob...), 404)
 		c.refused(c.send("DELETE", "/api/notes/"+id, "", bob...), 404)
 		c.refused(c.send("POST", "/api/trash/"+id+"/restore", "", bob...), 404)
 	}

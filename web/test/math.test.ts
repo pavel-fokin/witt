@@ -12,7 +12,7 @@ test("a note shows its formulas drawn", async () => {
 
 test("an old version marks the formula that changed", async () => {
   const id = create("Formulas\n\n$$\na+b\n$$");
-  cli(["update", id], "Formulas\n\n$$\na-b\n$$");
+  cli(["write", id], "Formulas\n\n$$\na-b\n$$");
   await page.goto(`${site}/notes/${id}/revisions/2`);
   await page.locator('article [data-change="added"] .katex-display').waitFor();
   await page.locator('article [data-change="removed"] .katex-display').waitFor();
@@ -20,7 +20,7 @@ test("an old version marks the formula that changed", async () => {
 
 test("a formula that an agent changed has a marker", async () => {
   const id = create("Formulas\n\n$$\na+b\n$$");
-  cli(["update", id], "Formulas\n\n$$\na-b\n$$");
+  cli(["write", id], "Formulas\n\n$$\na-b\n$$");
   await read(id);
   await page.locator(".change-marker").waitFor();
 });

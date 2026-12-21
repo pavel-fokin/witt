@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -58,15 +59,17 @@ func TestUsageErrors(t *testing.T) {
 	c.refuses("x\n", "create", "-m")
 	c.refuses("x\n", "create", "--tags", "a")
 	c.refuses("", "search", "--tags")
+	c.refuses("x\n", "write")
 	c.refuses("x\n", "update")
+	c.refuses("[]", "patch")
 	c.refuses("", "search", "--bogus")
 }
 
 func TestOptionsGoAnywhere(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("one #x\n")
-	c.witt("one #x\n\nmore\n", "update", "-m", "why", id)
-	c.witt("one #x\n\nagain\n", "update", id, "-m", "why")
+	c.witt("one #x\n\nmore\n", "write", "-m", "why", id)
+	c.witt("one #x\n\nagain\n", "write", id, "-m", "why")
 	equal(t, "ids", c.ids("one", "--tags", "x"), id)
 	equal(t, "ids", c.ids("--tags", "x", "one"), id)
 }
@@ -129,31 +132,88 @@ func TestReadUnknown(t *testing.T) {
 	c.refuses("", "read", "")
 }
 
-// update
+// write
 
-func TestUpdate(t *testing.T) {
+func TestWrite(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("old text\n")
-	equal(t, "output", c.witt("new text\n", "update", id), id+"\n")
+	equal(t, "output", c.witt("new text\n", "write", id), id+"\n")
 	text := c.read(id)
 	contains(t, text, "new text")
 	lacks(t, text, "old text")
 }
 
-func TestUpdateTakesReadOutput(t *testing.T) {
+func TestWriteTakesReadOutput(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("text\n\n#a\n")
 	changed := strings.Replace(c.read(id), "text", "changed", 1)
-	c.witt(changed, "update", id)
+	c.witt(changed, "write", id)
 	equal(t, "note", c.read(id), changed)
 }
 
-func TestUpdateRefuses(t *testing.T) {
+func TestWriteRefuses(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("text\n")
-	c.refuses("x\n", "update", "nope0")
-	c.refuses("", "update", id)
-	c.refuses("x\n", "update", id, "--tags", "a")
+	c.refuses("x\n", "write", "nope0")
+	c.refuses("", "write", id)
+	c.refuses("x\n", "write", id, "--tags", "a")
+}
+
+func TestPatch(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("Title\n\nold #a\n")
+	edits := `[{"op":"replace","old_text":"old #a","new_text":"new #b"},{"op":"append","text":"Later"},{"op":"prepend","text":"Heading"},{"op":"replace","old_text":"Later","new_text":"Done"}]`
+	var result struct {
+		ID       string            `json:"id"`
+		Revision int               `json:"revision"`
+		Changed  bool              `json:"changed"`
+		Edits    []json.RawMessage `json:"edits"`
+	}
+	if err := json.Unmarshal([]byte(c.witt(edits, "patch", id, "-m", "why")), &result); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "id", result.ID, id)
+	equal(t, "revision", result.Revision, 2)
+	equal(t, "changed", result.Changed, true)
+	equal(t, "edits", len(result.Edits), 4)
+	equal(t, "note", c.read(id), "---\nid: "+id+"\n---\n\nHeading\nTitle\n\nnew #b\nDone\n")
+	equal(t, "tags", c.tags(), "b")
+	contains(t, c.witt("", "history", id), "why")
+	equal(t, "old revision", c.witt("", "read", id, "--rev", "1"), "---\nid: "+id+"\n---\n\nTitle\n\nold #a\n")
+}
+
+func TestPatchRefusesInvalidEditsWithoutChangingNote(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("Title\n\naaa\n")
+	before := c.read(id)
+	for _, input := range []string{
+		"", "[]", "null", "{}",
+		`[{"op":"replace","old_text":"aa","new_text":"b"}]`,
+		`[{"op":"replace","old_text":"aaa"}]`,
+		`[{"op":"replace","old_text":"","new_text":"b"}]`,
+		`[{"op":"append","text":"x","extra":true}]`,
+		`[{"op":"prepend","text":""}]`,
+		`[{"op":"replace","old_text":"Title\n\naaa","new_text":""}]`,
+		`[{"op":"replace","old_text":"Title\n\naaa","new_text":"\u00a0"}]`,
+	} {
+		c.refuses(input, "patch", id)
+		equal(t, input, c.read(id), before)
+	}
+	message := c.refuses(`[{"op":"append","text":"x"},{"op":"replace","old_text":"missing","new_text":"b"}]`, "patch", id)
+	contains(t, message, "Edit 2")
+	contains(t, message, "not found")
+	equal(t, "note after failed patch", c.read(id), before)
+	equal(t, "history", len(strings.Split(strings.TrimSpace(c.witt("", "history", id)), "\n")), 1)
+}
+
+func TestPatchNoChangeAndDeletion(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("Title\n\nremove me")
+	out := c.witt(`[{"op":"replace","old_text":"Title","new_text":"Other"},{"op":"replace","old_text":"Other","new_text":"Title"}]`, "patch", id)
+	contains(t, out, `"changed":false`)
+	contains(t, out, `"revision":1`)
+	c.witt(`[{"op":"replace","old_text":"remove me","new_text":""}]`, "patch", id)
+	equal(t, "note", c.read(id), "---\nid: "+id+"\n---\n\nTitle\n")
 }
 
 // tags
@@ -163,9 +223,9 @@ func TestTagsAreFoundInTheContent(t *testing.T) {
 	id := c.create("# About #Go\n\nNot `#code`, #123 or a#b.\n\n#идея #go\n")
 	equal(t, "tags", c.tags(), "go,идея")
 	equal(t, "ids", c.ids("--tags", "Идея"), id)
-	c.witt("text #b-2\n", "update", id)
+	c.witt("text #b-2\n", "write", id)
 	equal(t, "tags", c.tags(), "b-2")
-	c.witt("text\n", "update", id)
+	c.witt("text\n", "write", id)
 	equal(t, "tags", c.tags(), "")
 }
 
@@ -190,7 +250,7 @@ func TestSearchListsNewestFirst(t *testing.T) {
 	two := c.create("Two\twith a tab\n")
 	three := c.create("\n\n## Three\nmore #a #b\n")
 	equal(t, "output", c.witt("", "search"), three+"\tThree\ta,b\n"+two+"\tTwo with a tab\t\n"+one+"\tOne\t\n")
-	c.witt("# One again\n", "update", one)
+	c.witt("# One again\n", "write", one)
 	equal(t, "ids", c.ids(), one+" "+three+" "+two)
 }
 
@@ -235,8 +295,8 @@ func TestSearchEmpty(t *testing.T) {
 func TestEveryChangeIsARevision(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("a\n", "-m", "first")
-	c.witt("b\n", "update", id)
-	c.witt("b #x #y\n", "update", id, "-m", " tagged ")
+	c.witt("b\n", "write", id)
+	c.witt("b #x #y\n", "write", id, "-m", " tagged ")
 	equal(t, "revisions", c.revisions(), strings.Join([]string{
 		`1 [] a (first)`,
 		`2 [] b ()`,
@@ -248,15 +308,15 @@ func TestNoChangeNoRevision(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("text #a\n")
 	before := c.state()
-	c.witt("text #a\n", "update", id, "-m", "why")
-	c.witt(c.read(id), "update", id)
+	c.witt("text #a\n", "write", id, "-m", "why")
+	c.witt(c.read(id), "write", id)
 	equal(t, "state", c.state(), before)
 }
 
 func TestHistory(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("a\n")
-	c.witt("b\n", "update", id, "-m", "new\tfacts")
+	c.witt("b\n", "write", id, "-m", "new\tfacts")
 	c.create("another note\n", "-m", "not here")
 	output := c.witt("", "history", id)
 	times := regexp.MustCompile(`\t\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\t`)
@@ -269,7 +329,7 @@ func TestReadRevision(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("old #a\n")
 	old := c.read(id)
-	c.witt("new #b\n", "update", id)
+	c.witt("new #b\n", "write", id)
 	equal(t, "revision 1", c.witt("", "read", id, "--rev", "1"), old)
 	equal(t, "revision 2", c.witt("", "read", "--rev=2", id), c.read(id))
 	for _, number := range []string{"0", "3", "-1", "x", ""} {
@@ -281,8 +341,8 @@ func TestReadRevision(t *testing.T) {
 func TestRestoreRevision(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("old #a\n")
-	c.witt("new\n", "update", id)
-	c.witt(c.witt("", "read", id, "--rev", "1"), "update", id, "-m", "back")
+	c.witt("new\n", "write", id)
+	c.witt(c.witt("", "read", id, "--rev", "1"), "write", id, "-m", "back")
 	contains(t, c.read(id), "old")
 	equal(t, "revisions", c.revisions(), "1 [\"a\"] old #a ()\n2 [] new ()\n3 [\"a\"] old #a (back)")
 }
@@ -318,7 +378,7 @@ func TestCommandsWaitForEachOther(t *testing.T) {
 
 	id := c.create("text\n")
 	for i := range count {
-		group.Go(func() { c.witt(fmt.Sprintf("text %d\n", i), "update", id) })
+		group.Go(func() { c.witt(fmt.Sprintf("text %d\n", i), "write", id) })
 	}
 	group.Wait()
 	equal(t, "revision", c.query("SELECT revision FROM notes WHERE short_id = ?", id), fmt.Sprint(count+1))

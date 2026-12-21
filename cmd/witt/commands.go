@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -73,8 +74,8 @@ func history(ctx context.Context, a *app.App, args []string) error {
 	return nil
 }
 
-func update(ctx context.Context, a *app.App, args []string) error {
-	flags := newFlags("update")
+func write(ctx context.Context, a *app.App, args []string) error {
+	flags := newFlags("write")
 	reason := addReasonFlag(flags)
 	args, err := parseArgs(flags, args, 1, 1)
 	if err != nil {
@@ -86,11 +87,33 @@ func update(ctx context.Context, a *app.App, args []string) error {
 	}
 
 	id := args[0]
-	if _, err := a.Update(ctx, id, app.Base{}, content, *reason); err != nil {
+	if _, err := a.Write(ctx, id, app.Base{}, content, *reason); err != nil {
 		return err
 	}
 	fmt.Println(id)
 	return nil
+}
+
+func patch(ctx context.Context, a *app.App, args []string) error {
+	flags := newFlags("patch")
+	reason := addReasonFlag(flags)
+	args, err := parseArgs(flags, args, 1, 1)
+	if err != nil {
+		return err
+	}
+	input, err := readContent(os.Stdin)
+	if err != nil {
+		return err
+	}
+	edits, err := core.DecodeEdits([]byte(input))
+	if err != nil {
+		return err
+	}
+	result, err := a.Patch(ctx, args[0], app.Base{}, edits, *reason)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
 func search(ctx context.Context, a *app.App, args []string) error {

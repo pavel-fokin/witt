@@ -269,7 +269,7 @@ test("a link to a missing note says so", async () => {
 
 test("an old version has its links", async () => {
   const { target, id } = linked();
-  cli(["update", id], "Linked\n\nnothing");
+  cli(["write", id], "Linked\n\nnothing");
   await page.goto(`${site}/notes/${id}/revisions/1`);
   await page.locator(`.note-text a[href="/notes/${target}"]`).waitFor();
 });

@@ -26,17 +26,21 @@ Read only when the person asks, or refers to something in witt.
 
 ## Notes
 
-- Operations: search, read, create, update, history.
+- Operations: search, read, create, write, patch, history.
 - Write in the language of the conversation.
 - Before create, search for the topic a few times: a short word stem,
   a synonym, its tags. Read the notes that look close. If one is about
   the same thing, revise it instead.
-- To revise a note, read it, then update it with the full new content.
-  Revise the existing note rather than create a near-copy.
+- To revise a note, read it first. Use patch for local changes and write
+  for a full rewrite. Revise the existing note rather than create a near-copy.
+- A patch has a list of edits, applied in order as one revision. Use
+  replace with exact old_text and new_text (empty to delete), append or
+  prepend with text on a separate line. A replacement must match once.
+  If an edit fails, nothing is saved. Read again and adjust the edits.
 - When the understanding changes, not only the wording, give the reason
-  with the update. History shows it, the record of why the thought moved.
+  with the write or patch. History shows why the thought moved.
 - To see how a thought moved, read old revisions from history. To bring
-  an old revision back, when the person asks, update with its text.
+  an old revision back, when the person asks, write its full text.
 
 ## Tags
 
@@ -48,8 +52,8 @@ word or words joined by `-`. Put tags on the last line, as `#go #witt`.
   they ask for.
 - Before choosing tags, search and reuse the tags already there. Make a
   new tag only when none fits.
-- To change the tags, read the note and update it with the tags changed
-  in the content. Keep the tags it has when you revise the rest.
+- To change the tags, read the note and patch the tags in the content.
+  Keep the tags it has when you revise the rest.
 - Any `#word` in the text becomes a tag. Put one that is not meant as a
   tag, such as `#include`, in backticks.
 - Searching by several tags lists the notes that have all of them.
@@ -85,7 +89,7 @@ person asks.
 ## Reply
 
 After writing, name the note by its first line, id after, and show what
-was saved, so the person can correct it.
+was saved, so the person can correct it. After a patch, show the changes.
 
 ## CLI
 
@@ -102,13 +106,17 @@ witt create [-m reason] <<'EOF'           # prints the new id
 EOF
 witt read <id> [--rev n]                  # the note, or an old revision of it
 witt history <id>                         # revision, time (UTC) and reason, newest first
-witt update <id> [-m reason] <<'EOF'      # replaces the whole content
+witt write <id> [-m reason] <<'EOF'      # replaces the whole content
 ...content...
+EOF
+witt patch <id> [-m reason] <<'EOF'       # applies edits, prints the result as JSON
+[{"op":"replace","old_text":"old text","new_text":"new text"}]
 EOF
 witt search [--tags a,b] [query]          # id, first line and tags, newest first
 ```
 
-- The CLI adds the frontmatter with the id.
+- The CLI adds the frontmatter with the id to read. Patch matches the
+  Markdown below it.
 - `--tags a,b` takes tags without `#`.
 - witt may sync with a hosted witt. Then a command can print a warning
   on stderr, such as that the server could not be reached. The work is

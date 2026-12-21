@@ -138,7 +138,7 @@ func update(t *testing.T, a *app.App, id string, contents ...string) core.Note {
 		t.Fatal(err)
 	}
 	for i, content := range contents {
-		if n, err = a.Update(t.Context(), id, app.Base{Revision: n.Revision}, content, "edit "+string(rune('a'+i))); err != nil {
+		if n, err = a.Write(t.Context(), id, app.Base{Revision: n.Revision}, content, "edit "+string(rune('a'+i))); err != nil {
 			t.Fatal(err)
 		}
 	}

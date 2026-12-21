@@ -63,6 +63,14 @@ type editJSON struct {
 	Hash     string `json:"hash"` // of the content the edit started from, "" to not check
 }
 
+type patchJSON struct {
+	Edits    json.RawMessage `json:"edits"`
+	Reason   string          `json:"reason"`
+	Revision int             `json:"revision"`
+	Hash     string          `json:"hash"`
+	Tags     json.RawMessage `json:"tags"`
+}
+
 // fullRevisionJSON is a revision with its content, as one witt sends it to
 // another.
 type fullRevisionJSON struct {

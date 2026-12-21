@@ -37,7 +37,8 @@ Usage:
   witt create [-m reason] < content                       make a note, print its id
   witt read <id> [--rev n]                                print the note, or an old revision
   witt history <id>                                       list revision, time and reason
-  witt update <id> [-m reason] < content                  replace the content
+  witt write <id> [-m reason] < content                   replace the content
+  witt patch <id> [-m reason] < edits.json                change parts of the content
   witt search [--tags a,b] [query]                        list id, title and tags
   witt serve [--addr host:port]                           open the notes in a browser, at 127.0.0.1:8080 by default
   witt help                                               print this text
@@ -72,8 +73,10 @@ func run(args []string) error {
 		return withApp(read, syncBefore, args)
 	case "history":
 		return withApp(history, syncBefore, args)
-	case "update":
-		return withApp(update, syncAfter, args)
+	case "write":
+		return withApp(write, syncAfter, args)
+	case "patch":
+		return withApp(patch, syncAfter, args)
 	case "search":
 		return withApp(search, syncBefore, args)
 	case "serve":

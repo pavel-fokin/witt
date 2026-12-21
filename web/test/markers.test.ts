@@ -5,7 +5,7 @@ import type { Locator } from "playwright-core";
 import { cli, contentOf, create, done, edit, openPage, page, press, read, site, text, type } from "./helpers.ts";
 
 /** A revision by an agent. */
-const agent = (id: string, content: string, reason = "") => cli(["update", id, ...(reason ? ["-m", reason] : [])], content);
+const agent = (id: string, content: string, reason = "") => cli(["write", id, ...(reason ? ["-m", reason] : [])], content);
 
 const markers = () => page.locator(".change-marker");
 const card = () => page.locator(".change-card:popover-open");

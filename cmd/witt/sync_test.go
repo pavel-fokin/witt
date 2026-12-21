@@ -95,7 +95,7 @@ func TestSyncReadSeesTheServer(t *testing.T) {
 	c := newCLI(t)
 	c.remoteFile(ts.URL, 0o600)
 	id := c.create("one\n")
-	if _, err := server.Update(t.Context(), id, app.Base{Revision: 1}, "two", "web edit"); err != nil {
+	if _, err := server.Write(t.Context(), id, app.Base{Revision: 1}, "two", "web edit"); err != nil {
 		t.Fatal(err)
 	}
 	contains(t, c.read(id), "two")
@@ -113,15 +113,20 @@ func TestSyncSearchSeesTheServer(t *testing.T) {
 	equal(t, "ids", c.ids(), n.ShortID)
 }
 
-func TestSyncUpdateReachesTheServer(t *testing.T) {
+func TestSyncWriteReachesTheServer(t *testing.T) {
 	server, ts := hosted(t)
 	c := newCLI(t)
 	c.remoteFile(ts.URL, 0o600)
 	id := c.create("one\n")
-	c.witt("two\n", "update", "-m", "later", id)
+	c.witt("two\n", "write", "-m", "later", id)
 	note, err := server.Read(t.Context(), id)
 	if err != nil || note.Content != "two" {
 		t.Fatalf("server note = %+v, %v", note, err)
+	}
+	c.witt(`[{"op":"append","text":"three"}]`, "patch", "-m", "append", id)
+	note, err = server.Read(t.Context(), id)
+	if err != nil || note.Content != "two\nthree" || note.Revision != 3 {
+		t.Fatalf("server note after patch = %+v, %v", note, err)
 	}
 }
 

@@ -89,13 +89,17 @@ func (n *Note) Edit(content string, now time.Time) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	return n.editContent(content, now), nil
+}
+
+func (n *Note) editContent(content string, now time.Time) bool {
 	if content == n.Content {
-		return false, nil
+		return false
 	}
 	n.setContent(content)
 	n.UpdatedAt = now
 	n.Revision++
-	return true, nil
+	return true
 }
 
 // EmptyNote returns a note with a given short id and no revisions yet, for

@@ -194,7 +194,7 @@ notes are returned.
   `deletedAt`. Any other value of `deleted` is a 400.
 
 A deleted note is left out of every list and search. Reading it, its
-history or a revision, and updating it, answer 404 as for an unknown id.
+history or a revision, writing or patching it, answer 404 as for an unknown id.
 
 ### `POST /api/notes`
 
@@ -217,10 +217,52 @@ optional, but send it to a local witt that syncs: a sync that resolves a
 conflict can put another text under the same revision number. A body with
 `tags` gets 400, as for `POST`. If the note has another revision or text
 by now, nothing changes and the answer is 409: read it again and redo the
-edit. Answers 200 with the `Note` as it is after the update. Content that
+edit. Answers 200 with the `Note` as it is after the write. Content that
 does not differ makes no revision. If the content is already what is
 sent, the answer is 200 whatever the revision and hash, so a repeated
 request is safe.
+
+### `PATCH /api/notes/{id}`
+
+Edits parts of the Markdown content. The body is
+
+```json
+{
+  "revision": 1,
+  "reason": "correct a detail",
+  "edits": [
+    {"op": "replace", "old_text": "old text", "new_text": "new text"},
+    {"op": "append", "text": "a new line"},
+    {"op": "prepend", "text": "a new first line"}
+  ]
+}
+```
+
+`revision` is required; `reason` and `hash` are optional, as for PUT.
+A changed revision or hash always answers 409, even for an edit that
+would change nothing. Leave `tags` out of the body.
+
+The edits follow the same rules as `witt patch` (see `cli.md`): they run
+in order, in one transaction. Each replace requires exactly one match.
+An invalid edit answers 400 with its number (starting at 1) and the
+reason; a patch that would leave an empty note also answers 400.
+Nothing is saved if any edit fails.
+
+Answers 200 with the id, revision, content hash, whether the note
+changed, and the applied edits:
+
+```json
+{
+  "id": "7k3mx9",
+  "revision": 2,
+  "hash": "<content hash>",
+  "changed": true,
+  "edits": [{"op": "replace", "old_text": "old text", "new_text": "new text"}]
+}
+```
+
+If the resulting text is identical, the revision and hash stay the
+same, and `changed` is false.
 
 ### `GET /api/notes/{id}/revisions`
 

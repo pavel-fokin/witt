@@ -23,6 +23,7 @@ func TestSessionDeletesAndRestoresNotes(t *testing.T) {
 		c.refused(c.send("GET", "/api/notes/"+id+path, "", session...), 404)
 	}
 	c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"new","revision":1}`, session...), 404)
+	c.refused(c.send("PATCH", "/api/notes/"+id, `{"edits":[{"op":"append","text":"new"}],"revision":1}`, session...), 404)
 	equal(t, "the token's notes", len(c.list(c.send("GET", "/api/notes", "", token...), 200)), 0)
 	c.refused(c.send("DELETE", "/api/notes/"+id, "", session...), 404)
 	c.refused(c.send("DELETE", "/api/notes/abc234", "", session...), 404)

@@ -262,22 +262,56 @@ type Base struct {
 	Hash string
 }
 
-// Update replaces the content of a note. If the note is not as in base by now,
-// nothing is changed. It returns the note as it is after the update.
-func (a *App) Update(ctx context.Context, id string, base Base, content, reason string) (core.Note, error) {
+// Write replaces the content of a note. If the note is not as in base by now,
+// nothing is changed. It returns the note as it is after the write.
+func (a *App) Write(ctx context.Context, id string, base Base, content, reason string) (core.Note, error) {
 	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
-		at, before := note.Revision, note.Content
+		before := *note
 		changed, err := note.Edit(content, now)
 		// Checked after the edit: the same content is not a conflict, so a
 		// repeated request is safe.
-		if changed && base.Revision != 0 && base.Revision != at {
-			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: it is at revision %d, the edit started from %d", at, base.Revision)
-		}
-		if changed && base.Hash != "" && base.Hash != core.ContentHash(before) {
-			return false, core.Errorf(core.Conflict, "the note was changed meanwhile: revision %d has another text than the edit started from", at)
+		if changed {
+			return changed, base.check(before)
 		}
 		return changed, err
 	})
+}
+
+func (b Base) check(note core.Note) error {
+	if b.Revision != 0 && b.Revision != note.Revision {
+		return core.Errorf(core.Conflict, "the note was changed meanwhile: it is at revision %d, the edit started from %d", note.Revision, b.Revision)
+	}
+	if b.Hash != "" && b.Hash != core.ContentHash(note.Content) {
+		return core.Errorf(core.Conflict, "the note was changed meanwhile: revision %d has another text than the edit started from", note.Revision)
+	}
+	return nil
+}
+
+// PatchResult tells the caller which edits ran without returning the full note.
+type PatchResult struct {
+	ID       string      `json:"id"`
+	Revision int         `json:"revision"`
+	Hash     string      `json:"hash"`
+	Changed  bool        `json:"changed"`
+	Edits    []core.Edit `json:"edits"`
+}
+
+// Patch checks the base before applying edits: append and prepend, for
+// example, must not be replayed against a different revision.
+func (a *App) Patch(ctx context.Context, id string, base Base, edits []core.Edit, reason string) (PatchResult, error) {
+	var changed bool
+	note, err := a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
+		if err := base.check(*note); err != nil {
+			return false, err
+		}
+		var err error
+		changed, err = note.Patch(edits, now)
+		return changed, err
+	})
+	if err != nil {
+		return PatchResult{}, err
+	}
+	return PatchResult{note.ShortID, note.Revision, core.ContentHash(note.Content), changed, edits}, nil
 }
 
 // change saves what edit does to a note, together with a revision, if edit

@@ -63,7 +63,8 @@ Restart the agent to load the new version.
 echo "a thought #idea" | witt create                   # prints the id
 witt read <id>                                         # --rev 1 for an old revision
 witt history <id>                                      # revisions, when and why
-echo "a revised thought #idea #witt" | witt update <id> -m "why it changed"
+echo "a revised thought #idea #witt" | witt write <id> -m "why it changed"
+echo '[{"op":"replace","old_text":"revised","new_text":"clarified"}]' | witt patch <id>
 witt search [--tags idea,witt] [query]
 witt serve                                             # the notes in a browser, at http://127.0.0.1:8080, with sign-in
 ```
@@ -116,8 +117,8 @@ Run `chmod 600 ~/.witt/remote`. If group or others have any access to the file,
 witt does not sync and says so on stderr. Without the file witt never
 touches the network.
 
-- `read`, `search` and `history` sync before they run. `create` and
-  `update` sync after they have saved and printed.
+- `read`, `search` and `history` sync before they run. `create`,
+  `write` and `patch` sync after they have saved and printed.
 - The Mac app syncs when it starts, after every save and once a minute.
   Its title says `not synced` after a sync that failed; run `witt search`
   to see why.
