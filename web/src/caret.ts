@@ -1,3 +1,6 @@
+/** Old text that a review puts into a note is not the note's, so no place is in it. */
+const old = "[data-old]";
+
 /**
  * A place in a text: before or after one of its characters, and how far from the top of the window the person sees it.
  * The note has the same text when it is read and when it is edited. Only the spaces differ, so they are not counted.
@@ -44,7 +47,9 @@ function charsBefore(root: Node, node: Node, offset: number): number {
   const range = document.createRange();
   range.setStart(root, 0);
   range.setEnd(node, offset);
-  return countChars(range.toString());
+  const part = range.cloneContents();
+  part.querySelectorAll(old).forEach((element) => element.remove());
+  return countChars(part.textContent);
 }
 
 /** The place at a point of the document. */
@@ -73,6 +78,7 @@ export function pointOf(root: HTMLElement, caret: Caret): Point | undefined {
 
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
+    if (node.parentElement!.closest(old)) continue;
     for (const { index } of node.data.matchAll(/\S/g)) {
       if (left-- === 0) return { node, offset: caret.after ? index + 1 : index };
       end = { node, offset: index + 1 };
@@ -91,7 +97,7 @@ export function scrollToPlace(root: HTMLElement, caret: Caret) {
 const topOf = (root: HTMLElement, caret: Caret) => boxOf(root, caret)?.top;
 
 /** The box of the character at a place. An empty text has none. */
-export function boxOf(root: HTMLElement, caret: Pick<Caret, "char">): DOMRect | undefined {
+function boxOf(root: HTMLElement, caret: Pick<Caret, "char">): DOMRect | undefined {
   const point = pointOf(root, { char: caret.char, after: false });
   if (!point) return;
 

@@ -8,8 +8,8 @@ import { Editor } from "../components/editor";
 import { FindBar, findShortcut, useFind } from "../components/find-bar";
 import { ellipsis, Icon } from "../components/icon";
 import { Markdown } from "../components/markdown";
-import { Markers } from "../components/markers";
 import { column, PageHeader } from "../components/page-header";
+import { holdLines, ReviewButton, ReviewPanel } from "../components/review";
 import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
 import { menuClass } from "../components/ui/menu";
@@ -17,8 +17,8 @@ import { ToolbarButton } from "../components/ui/toolbar-button";
 import { copyText } from "../copy";
 import { readDraft } from "../drafts";
 import { useWide } from "../hooks/use-desktop";
-import { useChangeHistory } from "../hooks/use-change-history";
 import { useArrival, useHandOver } from "../hooks/use-handover";
+import { useReview } from "../hooks/use-review";
 import { useSeenTop } from "../hooks/use-seen-top";
 import { isMac } from "../hooks/use-shortcut";
 import { useRoot, type loadNote } from "../loaders";
@@ -91,7 +91,6 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const article = useRef<HTMLElement>(null);
   const actionsId = useId();
   const deleteDialog = useRef<HTMLDialogElement>(null);
-  const pressClosedCard = useRef(false);
   const copyAttempt = useRef(0);
   const [copyResult, setCopyResult] = useState<CopyResult>();
 
@@ -105,8 +104,46 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
   useLayoutEffect(() => void returnToPlace(), []);
 
-  // This is also where the note becomes seen, as what the markers show depends on what was seen before.
-  const changes = useChangeHistory(note);
+  // This is also where the note becomes seen, as what counts as a change depends on what was seen before.
+  // Puts the lines on screen back after more changes have come into the review.
+  const held = useRef<() => void>(undefined);
+  const review = useReview(note, {
+    onReplace: () => (held.current = holdLines(article.current!)),
+    // The counter and the panel go, and the focus must not go with them.
+    onGone: () => {
+      if (document.activeElement === counter.current || document.activeElement?.closest(".review-panel")) (find.input.current ?? actionsButton.current)?.focus({ preventScroll: true });
+    },
+  });
+  const panelId = useId();
+  const counter = useRef<HTMLButtonElement>(null);
+  // The line the person was looking at, when the review opens or closes.
+  const anchor = useRef<Caret>(undefined);
+  const shown = review.open ? review.data : undefined;
+  const reviewing = !!shown;
+
+  const toggleReview = () => {
+    anchor.current = firstSeen(article.current);
+    if (reviewing) review.close();
+    else review.start();
+  };
+
+  const closeReview = () => {
+    toggleReview();
+    // With the find bar open there is no counter.
+    (find.input.current ?? counter.current)?.focus({ preventScroll: true });
+  };
+
+  // Before the paint, so the line stays where it was as old text comes and goes.
+  const keepLine = useEffectEvent(() => {
+    if (anchor.current) scrollToPlace(article.current!, anchor.current);
+    anchor.current = undefined;
+  });
+  useLayoutEffect(() => void keepLine(), [reviewing]);
+
+  useLayoutEffect(() => {
+    held.current?.();
+    held.current = undefined;
+  }, [review.data]);
 
   const find = useFind();
   useSeenTop(find.finding);
@@ -116,11 +153,8 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
     actionsButton.current!.focus({ preventScroll: true });
   };
 
-  /** The first line on screen, to go on from there. An open card can lie over it. */
-  const leaveText = () => {
-    document.querySelector<HTMLElement>(".change-card:popover-open")?.hidePopover();
-    return firstSeen(article.current);
-  };
+  /** The first line on screen, to go on from there. */
+  const leaveText = () => firstSeen(article.current);
 
   const editHere = () => onEdit(leaveText());
 
@@ -147,8 +181,16 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  /** Following a link is not an edit. Neither is a press that closed a card. */
-  const startsEdit = ({ target }: { target: EventTarget | null }) => !pressClosedCard.current && !(target as Element).closest?.("a, button, input");
+  /** Following a link is not an edit. Neither is a press on the old text of a review, which is not there to edit. */
+  const startsEdit = ({ target }: { target: EventTarget | null }) => !(target as Element).closest?.("a, button, input, [data-old]");
+
+  /** A press on old text does nothing, also inside a link that the text still has. */
+  const stopOnOld = (event: React.MouseEvent) => {
+    if (!(event.target as Element).closest("[data-old]")) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const onClick = (event: React.MouseEvent) => {
     // Selecting text on a phone is not an edit either: it has its own menu to copy it.
@@ -179,6 +221,16 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
             <button type="button" onClick={editHere} className={`${buttonClass("ghost")} not-focus:sr-only`}>
               Edit
             </button>
+            {review.data && review.data.places.length > 0 && (
+              <ReviewButton
+                ref={counter}
+                count={review.data.places.length}
+                unread={review.unread}
+                open={reviewing}
+                controls={panelId}
+                onClick={toggleReview}
+              />
+            )}
             <SearchButton />
             <ToolbarButton ref={actionsButton} label="More actions" popoverTarget={actionsId}>
               <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
@@ -241,13 +293,10 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
         }
       />
       <div className={`${column} flex flex-1 flex-col`}>
-        {/* Isolated, so what lies behind the text is still over the page. */}
-        <div className="relative isolate flex flex-1 flex-col">
-          <article ref={article} onMouseDown={onMouseDown} onClick={onClick} className="flex-1 cursor-text">
-            <Markdown text={note.content} history={changes} />
-          </article>
-          {changes && <Markers key={changes.key} article={article} blocked={pressClosedCard} />}
-        </div>
+        <article ref={article} onMouseDown={onMouseDown} onClick={onClick} onClickCapture={stopOnOld} onAuxClickCapture={stopOnOld} className="flex-1 cursor-text">
+          <Markdown text={shown ? shown.content : note.content} places={shown?.places} />
+        </article>
+        {shown && <ReviewPanel id={panelId} article={article} places={shown.places} finding={find.finding} onCloseFind={closeFind} onClose={closeReview} />}
       </div>
       <CopyToast result={copyResult} onClose={() => setCopyResult(undefined)} returnFocus={actionsButton} />
     </>

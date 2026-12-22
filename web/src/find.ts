@@ -8,7 +8,8 @@ const wall = "\0";
 
 /**
  * Where `query` is in the text of `root`, in any case of letters. A match may go through inline elements, as a word that
- * is bold in part, and a space in the query matches any run of spaces. Formulas are not searched.
+ * is bold in part, and a space in the query matches any run of spaces. Formulas are not searched, and neither is the old
+ * text that a review puts into a note.
  */
 export function findText(root: Element, query: string): Range[] {
   if (!query.trim()) return [];
@@ -21,6 +22,7 @@ export function findText(root: Element, query: string): Range[] {
         parts.push({ node, start: text.length, end: text.length + node.length });
         text += node.data;
       } else if (node instanceof Element) {
+        if (node.matches("[data-old]")) continue;
         if (node.matches(".katex, .sr-only")) text += wall;
         else if (node.matches("br")) text += "\n";
         else if (node.matches(blocks)) {
@@ -68,10 +70,11 @@ export function markMatches(matches: Range[], current = 0) {
   if (matches[current]) marks.current.add(matches[current]);
 }
 
-/** What is seen of the page: under the header, and over the keyboard of a phone. */
+/** What is seen of the page: under the header, and over the keyboard of a phone and the panel of a review. */
 function seen() {
   const { offsetTop, height } = window.visualViewport!;
-  return { top: Math.max(0, offsetTop) + 60, bottom: offsetTop + height };
+  const panel = document.querySelector<HTMLElement>(".review-panel");
+  return { top: Math.max(0, offsetTop) + 60, bottom: Math.min(offsetTop + height, panel?.offsetTop ?? Infinity) };
 }
 
 /** The first match at or below the top of what is seen, or else the first one. */

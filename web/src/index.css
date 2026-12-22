@@ -22,10 +22,8 @@
   --color-faint: var(--graphite-400);
   /* Draws attention, so it is never decoration: the caret, the focus ring, the way out of an edit, a note or a part of it changed meanwhile. */
   --color-accent: var(--ink-400);
-  /* What agents changed, in the margin of the text, once it is read: until then it is the accent. The newest is as the text, and the two revisions before it are a step closer to the background each. */
-  --color-change: var(--color-text);
-  --color-change-1: color-mix(in oklab, var(--color-text) 68%, var(--color-bg));
-  --color-change-2: color-mix(in oklab, var(--color-text) 48%, var(--color-bg));
+  /* Behind the change that a review is at. Behind its other changes is the color of what is selected. */
+  --color-now: var(--ink-800);
   /* A tag in the text of a note. A step closer to the text than the accent, so it is seen as a tag but calls for nothing. */
   --color-tag: var(--ink-300);
   --color-border: var(--graphite-800);
@@ -40,6 +38,7 @@
   --color-muted: var(--graphite-700);
   --color-faint: var(--graphite-600);
   --color-accent: var(--ink-600);
+  --color-now: var(--ink-150);
   --color-tag: var(--ink-700);
   --color-border: var(--graphite-300);
   color-scheme: light;
@@ -59,11 +58,13 @@
   --graphite-900: #161a1e;
   --graphite-950: #0e1114;
 
-  /* Hue 262 at the maximum sRGB chroma for each lightness. In use: 400 (dark) and 600 (light) as the accent, 300 (dark) and 700 (light) for tags. */
+  /* Hue 262 at the maximum sRGB chroma for each lightness. In use: 400 (dark) and 600 (light) as the accent, 300 (dark) and 700 (light) for tags, and behind the current change the softer 800 (dark) and 150 (light). */
+  --ink-150: #c3d5f7;
   --ink-300: #a5c5ff;
   --ink-400: #71a2ff;
   --ink-600: #003caf;
   --ink-700: #002c87;
+  --ink-800: #1c3a6e;
 
   color-scheme: dark;
 }
@@ -254,7 +255,8 @@ textarea,
     }
 
     > :first-child,
-    > [data-change]:first-child > :first-child {
+    > [data-change]:first-child > :first-child,
+    > [data-old]:first-child > :first-child {
       @apply mt-0;
     }
 
@@ -285,99 +287,87 @@ textarea,
     [data-change="removed"] {
       @apply text-faint line-through;
     }
-  }
 
-  /*
-   * A change of an agent, in the margin of the text. The button is as tall as the block and takes the whole margin. Only an
-   * icon is seen, at the first line, as a line beside the text would look like a quote.
-   */
-  .change-marker,
-  .change-anchor {
-    --margin: 1.5rem;
-    position: absolute;
-    left: calc(-1 * var(--margin));
-  }
+    /*
+     * A review of what agents changed. Nothing here takes room, so a step from one change to another moves no line. Old
+     * text is not the note's: it is not copied, and a press on it does nothing.
+     */
+    [data-old] {
+      @apply cursor-default text-faint line-through decoration-1 select-none;
 
-  .change-anchor {
-    anchor-name: --change;
-  }
-
-  .change-marker {
-    width: var(--margin);
-    color: var(--color-change);
-    pointer-events: auto;
-    cursor: pointer;
-
-    &[data-level="1"] {
-      color: var(--color-change-1);
+      img,
+      .katex {
+        @apply opacity-50;
+      }
     }
 
-    &[data-level="2"] {
-      color: var(--color-change-2);
+    ol > li[data-old],
+    li[data-old]:has(> [data-old]) {
+      @apply list-none;
     }
 
-    &[data-unread] {
-      color: var(--color-accent);
+    [data-place] {
+      --mark: var(--color-selected);
     }
 
-    > svg {
-      --size: 13px;
-      position: absolute;
-      top: calc(var(--middle) - var(--size) / 2);
-      right: calc((var(--margin) - var(--size)) / 2);
-      width: var(--size);
-      height: var(--size);
+    [data-place][data-current] {
+      --mark: var(--color-now);
     }
 
-    /* Not by the color alone. */
-    &[data-unread]:not([data-gap]) > svg {
-      fill: color-mix(in srgb, currentColor 40%, transparent);
+    :is(ins, del)[data-place] {
+      @apply rounded-xs box-decoration-clone;
     }
 
-    &:is(:hover, [aria-expanded="true"]):not([data-unread]) {
-      color: var(--color-text);
+    ins[data-new] {
+      @apply no-underline;
     }
 
-    /* The margin is at the edge of the window. */
-    &:focus-visible {
-      outline-offset: -2px;
-    }
-  }
-
-  /* The place that the open card is about. It lies behind the text. */
-  .change-place {
-    @apply absolute inset-x-0 -z-1 rounded-xs bg-selected ring-4 ring-selected forced-colors:outline;
-  }
-
-  @media (forced-colors: active) {
-    .change-marker {
-      color: CanvasText;
+    /* A table is often narrower than the text. */
+    [data-box]:has(table) {
+      @apply w-fit max-w-full;
     }
 
-    .change-marker:is([data-level="1"], [data-level="2"]) {
-      color: GrayText;
+    /* Removed text is marked only while the review is at it. */
+    :is([data-new], [data-alone][data-current]):is(ins, del, [data-box]) {
+      @apply forced-colors:outline;
+      background-color: var(--mark);
+      box-shadow: 0 0 0 2px var(--mark);
+
+      :is(code, pre) {
+        background-color: var(--mark);
+      }
+
+      img {
+        box-shadow: 0 0 0 2px var(--mark);
+      }
     }
 
-    .change-marker[data-unread] {
-      color: Highlight;
+    [data-current]:is([data-new], [data-alone]):is(ins, del, [data-box]) {
+      @apply text-text forced-colors:outline-2 forced-colors:outline-[Highlight];
     }
   }
 
-  /* What a marker says, over the text. Without anchors it is at the top. */
-  .change-card {
-    @apply fixed m-0 w-max overflow-y-auto rounded-md border border-border bg-surface p-3 text-text;
-    inset: 5rem 1rem auto;
-    margin-inline: auto;
-    max-width: min(24rem, calc(100vw - 2rem));
-    max-height: min(24rem, 40dvh);
-    overscroll-behavior: contain;
+  /* The reason of the change that the review is at, and the way to the others. From md up it floats over the text. */
+  .review-panel {
+    @apply fixed inset-x-0 bottom-0 z-10 flex flex-col border-t border-border bg-panel pt-4 pr-2 pl-6 outline-none;
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
 
-    @supports (position-area: bottom) {
-      inset: auto;
-      margin: 0.375rem;
-      position-anchor: --change;
-      position-area: bottom span-right;
-      position-try-fallbacks: flip-block;
+    @variant md {
+      @apply bottom-5 left-72 mx-auto flex-row items-end rounded-lg border py-3 pr-3 pl-5;
+      width: min(40rem, 100% - 21rem);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .review-panel {
+      transition:
+        translate 0.2s var(--ease-out),
+        opacity 0.2s;
+
+      @starting-style {
+        translate: 0 1.5rem;
+        opacity: 0;
+      }
     }
   }
 

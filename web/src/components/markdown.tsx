@@ -6,8 +6,9 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { remarkChanges } from "../changes";
-import { remarkMarks, type ChangeHistory } from "../markers";
+import type { Node, Place } from "../agent-changes";
 import { pageOf } from "../note-links";
+import { remarkReview } from "../review";
 import { colorTags } from "../tags";
 
 const components: Components = {
@@ -32,21 +33,35 @@ const components: Components = {
 /** How the text is written, the same in every view. */
 const syntax = [remarkGfm, remarkMath];
 
+let processor: { parse(text: string): unknown };
+// Takes the parser that renders the notes: the changes of a note are counted before it is shown with them.
+ReactMarkdown({
+  remarkPlugins: [
+    ...syntax,
+    function (this: typeof processor) {
+      processor = this;
+    },
+  ],
+});
+
+/** The markdown tree of a text, as it is rendered. */
+export const parse = (text: string) => processor.parse(text) as Node;
+
 /** Only the links that are safe, and those to notes. */
 const urlTransform = (url: string) => (pageOf(url) ? url : defaultUrlTransform(url));
 
 /**
  * Renders GitHub-flavoured markdown, with formulas between $ or $$; raw HTML in the text stays text. With `previous`, shows what changed since that text.
- * With `history`, tells the places that agents changed, for the markers beside them.
+ * With `places`, shows old and new together where agents changed the text.
  */
-export const Markdown = memo(function Markdown({ text, previous, history }: { text: string; previous?: string; history?: ChangeHistory }) {
+export const Markdown = memo(function Markdown({ text, previous, places }: { text: string; previous?: string; places?: Place[] }) {
   const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => colorTags(root.current!), [text, previous, history]);
+  useLayoutEffect(() => colorTags(root.current!), [text, previous, places]);
 
   return (
     <div ref={root} className="note-text">
       <ReactMarkdown
-        remarkPlugins={previous !== undefined ? [...syntax, [remarkChanges, previous]] : history ? [...syntax, [remarkMarks, history]] : syntax}
+        remarkPlugins={previous !== undefined ? [...syntax, [remarkChanges, previous]] : places ? [...syntax, [remarkReview, places]] : syntax}
         rehypePlugins={[rehypeKatex]}
         components={components}
         urlTransform={urlTransform}

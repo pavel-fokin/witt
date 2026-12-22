@@ -18,11 +18,14 @@ test("an old version marks the formula that changed", async () => {
   await page.locator('article [data-change="removed"] .katex-display').waitFor();
 });
 
-test("a formula that an agent changed has a marker", async () => {
+test("a review shows the formula that an agent changed, old and new", async () => {
   const id = create("Formulas\n\n$$\na+b\n$$");
+  await read(id);
   cli(["write", id], "Formulas\n\n$$\na-b\n$$");
   await read(id);
-  await page.locator(".change-marker").waitFor();
+  await page.getByRole("button", { name: /^1 change/ }).click();
+  await page.locator("article [data-old] .katex-display").waitFor();
+  await page.locator("article [data-new][data-box] .katex-display").waitFor();
 });
 
 test("a wide formula scrolls in its own box on a phone", async () => {

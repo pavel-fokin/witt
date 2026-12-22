@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { NoteSummary, RevisionSummary } from "./api";
+import type { NoteSummary } from "./api";
 
 /** The revision of each note that the person read last in this browser. */
 type Seen = Record<string, number>;
@@ -16,7 +16,7 @@ function read(): Seen {
     const stored = localStorage.getItem(key);
     if (stored !== raw) {
       raw = stored;
-      seen = JSON.parse(stored ?? "{}");
+      seen = JSON.parse(stored ?? "{}") ?? {};
     }
   } catch {
     // Blocked or broken: no note counts as read, so none is marked as changed.
@@ -37,53 +37,52 @@ export function markSeen({ id, revision }: Pick<NoteSummary, "id" | "revision">)
   changed.dispatchEvent(new Event("change"));
 }
 
-const readingsKey = "readings";
+const reviewKey = "reviewed";
 
 /**
- * What the last readings of a note say about its changes: those of agents after the revision `after` are new. `from` is
- * the revision read before a reading that does not know yet whose changes it found.
+ * Where the count of a note's changes starts: what agents did after the revision `base` is shown. `viewed` is the
+ * revision whose changes the person has looked at: once an agent goes past it, the count starts there anew.
  */
-type Reading = { after?: number; from?: number };
+export type Reading = { base: number; viewed?: number };
+
+/** Those that could not be stored, because the storage is blocked or full: they are kept as long as the page is. */
+const unstored: Record<string, Reading> = {};
 
 function readings(): Record<string, Reading> {
   try {
-    return JSON.parse(localStorage.getItem(readingsKey) ?? "{}");
+    return JSON.parse(localStorage.getItem(reviewKey) ?? "{}") ?? {};
   } catch {
-    // Blocked or broken: only the latest change counts as new.
+    // Blocked or broken.
     return {};
   }
 }
 
-function keepReading(id: string, reading: Reading) {
+export function reading(id: string): Reading | undefined {
+  const found = unstored[id] ?? readings()[id];
+  return typeof found?.base === "number" ? found : undefined;
+}
+
+export function keepReading(id: string, next: Reading) {
   try {
-    localStorage.setItem(readingsKey, JSON.stringify({ ...readings(), [id]: reading }));
+    localStorage.setItem(reviewKey, JSON.stringify({ ...readings(), [id]: next }));
+    delete unstored[id];
   } catch {
-    // Blocked or full.
+    unstored[id] = next;
   }
 }
 
-/** The person reads the note, so it is seen at once. With `same`, they go on reading, and what was new for them stays so. */
-export function startReading({ id, revision }: Pick<NoteSummary, "id" | "revision">, same: boolean) {
-  const before = read()[id];
-  // An earlier reading that was cut short started lower. A note never opened here has nothing to start from.
-  if (!same && before < revision) keepReading(id, { from: before, ...readings()[id] });
-
+/**
+ * The person opens the note, so it is seen. The first time, the count of changes starts at what they saw last, or at
+ * what is there. A sync conflict can make the revision lower, and then the count starts no later than it.
+ */
+export function startReading({ id, revision }: Pick<NoteSummary, "id" | "revision">) {
+  const last = reading(id);
+  const { base, viewed } = last ?? { base: read()[id] ?? revision };
+  if (!last || base > revision || (viewed ?? 0) > revision) {
+    keepReading(id, { base: Math.min(base, revision), viewed: viewed === undefined ? undefined : Math.min(viewed, revision) });
+  }
   markSeen({ id, revision });
 }
-
-/**
- * With the agents' revisions known, what they changed since the last reading becomes new, and what was new until now is
- * older. The person's own saves change neither. Tells after which revision the changes are new, and if that has moved.
- */
-export function whatIsNew(id: string, agents: RevisionSummary[]): { after?: number; moved: boolean } {
-  const { after, from } = readings()[id] ?? {};
-  const moved = from !== undefined && agents.some(({ number }) => number > from);
-
-  return { after: moved ? from : after, moved };
-}
-
-/** The changes are on screen. Until then the next reading has to find them too. */
-export const finishReading = (id: string, after?: number) => keepReading(id, { after });
 
 function subscribe(update: () => void) {
   changed.addEventListener("change", update);
