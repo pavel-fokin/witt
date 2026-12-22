@@ -469,17 +469,14 @@ export function openText(parent: HTMLElement, content: string, change: (content:
   };
 }
 
-/** Puts the caret or the selection where it was in the text that was read, or at the end, and gives the text the focus. */
+/** Puts the caret where it was in the text that was read, or at the end, and gives the text the focus. */
 export function placeCaret(caret?: Caret) {
   const { doc, tr } = view.state;
-  const resolve = (place?: Caret) => {
-    const point = place && pointOf(view.dom, place);
-    return point && doc.resolve(view.posAtDOM(point.node, point.offset));
-  };
-  const head = resolve(caret);
+  const point = caret && pointOf(view.dom, caret);
+  const head = point && doc.resolve(view.posAtDOM(point.node, point.offset));
   // What the editor adds to the text by itself, as a line after a list, is not for the person to undo.
   tr.setMeta("addToHistory", false);
-  view.dispatch(tr.setSelection(head ? TextSelection.between(resolve(caret?.anchor) ?? head, head) : Selection.atEnd(doc)));
+  view.dispatch(tr.setSelection(head ? Selection.near(head) : Selection.atEnd(doc)));
   view.focus();
   if (caret) scrollToPlace(view.dom, caret);
 }

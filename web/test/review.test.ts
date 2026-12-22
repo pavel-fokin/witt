@@ -217,7 +217,7 @@ test("the person's edit of a place takes it out of the count, also after it was 
 test("the person's edit of a list leaves the changes of its other items", async () => {
   const id = await changed("List\n\n-   one\n    -   nested\n-   two\n-   three", "List\n\n-   one!\n    -   nested\n-   two\n-   three");
   const { x, y } = await onWord("three");
-  await page.mouse.click(x, y);
+  await page.mouse.dblclick(x, y);
   await text().waitFor();
   await type("X");
   await done();
@@ -606,13 +606,13 @@ test("the end of the note is not covered by the panel, also with a long reason o
 
 // Editing, finding and copying.
 
-test("a press on the text of a review edits at that place, past old text above it", async () => {
+test("a double click on the text of a review edits at that place, past old text above it", async () => {
   const before = "Press\n\ngone paragraph of words\n\nsome old words here\n\nthe second line of words";
   const after = "Press\n\nsome new words here\n\nthe second line of words";
   const id = await changed(before, after);
   await open();
   const { x, y } = await onWord("second");
-  await page.mouse.click(x, y);
+  await page.mouse.dblclick(x, y);
   await text().waitFor();
   await type("X");
   await done();
@@ -621,12 +621,12 @@ test("a press on the text of a review edits at that place, past old text above i
   assert.equal(await panel().count(), 0);
 });
 
-test("a press on old text does nothing", async () => {
+test("a double click on old text does nothing", async () => {
   await changed("Note\n\ngone paragraph\n\nsome old words here", "Note\n\nsome new words here");
   await open();
   for (const word of ["gone", "old"]) {
     const { x, y } = await onWord(word, true);
-    await page.mouse.click(x, y);
+    await page.mouse.dblclick(x, y);
   }
   await page.waitForTimeout(300);
   assert.equal(await text().count(), 0);

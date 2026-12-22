@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
-import { caretAt, firstSeen, scrollToPlace, selectedIn, type Caret } from "../caret";
+import { caretAt, firstSeen, scrollToPlace, type Caret } from "../caret";
 import { DeleteDialog } from "../components/delete-note";
 import { CopyToast, type CopyResult } from "../components/copy-toast";
 import { Editor } from "../components/editor";
@@ -83,7 +83,7 @@ type ReadingProps = {
   actionsButton: React.RefObject<HTMLButtonElement | null>;
 };
 
-/** A press on the text starts editing at that place, and so does selecting a part of it with a mouse. `place` is where the last edit ended, or where the history was left. */
+/** A double click or double tap on the text starts editing at that place. `place` is where the last edit ended, or where the history was left. */
 function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const wide = useWide();
   const { trash } = useRoot();
@@ -184,30 +184,61 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   /** Following a link is not an edit. Neither is a press on the old text of a review, which is not there to edit. */
   const startsEdit = ({ target }: { target: EventTarget | null }) => !(target as Element).closest?.("a, button, input, [data-old]");
 
+  const tap = useRef<{ time: number; x: number; y: number }>(undefined);
+  const pointer = useRef({ touch: false, closedMenu: false, dismissed: false, x: 0, y: 0 });
+
   /** A press on old text does nothing, also inside a link that the text still has. */
   const stopOnOld = (event: React.MouseEvent) => {
     if (!(event.target as Element).closest("[data-old]")) return;
 
+    tap.current = undefined;
     event.preventDefault();
     event.stopPropagation();
   };
 
-  const onClick = (event: React.MouseEvent) => {
-    // Selecting text on a phone is not an edit either: it has its own menu to copy it.
-    if (!startsEdit(event) || !getSelection()?.isCollapsed) return;
+  /** A press that only closes an open menu never counts toward editing. */
+  const onPointerDown = (event: React.PointerEvent) => {
+    if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
 
-    onEdit(caretAt(article.current!, event.clientX, event.clientY));
+    const touch = event.pointerType !== "mouse";
+    const closedMenu = document.querySelector("[popover=auto]:popover-open") !== null;
+    pointer.current = {
+      touch,
+      closedMenu,
+      dismissed: closedMenu || pointer.current.dismissed,
+      x: event.clientX,
+      y: event.clientY,
+    };
+    if (!touch || closedMenu) tap.current = undefined;
   };
 
-  /** The click that ends a selection can land outside the text, so it is caught on the whole page. */
-  const onMouseDown = () => {
-    if (!matchMedia("(pointer: fine)").matches) return;
+  const dragged = (event: React.MouseEvent) => Math.hypot(event.clientX - pointer.current.x, event.clientY - pointer.current.y) > 8;
 
-    const onSelected = (event: MouseEvent) => {
-      const selected = article.current && selectedIn(article.current);
-      if (selected && startsEdit(event)) onEdit(selected);
-    };
-    document.addEventListener("click", onSelected, { once: true });
+  /** Touch browsers with touch-action: manipulation do not reliably fire dblclick, so two close taps are matched here. */
+  const onClick = (event: React.MouseEvent) => {
+    const { touch, closedMenu } = pointer.current;
+    if (!closedMenu && event.detail === 1) pointer.current.dismissed = false;
+    if (!touch) return;
+    if (closedMenu || dragged(event) || !startsEdit(event)) {
+      tap.current = undefined;
+      return;
+    }
+
+    const last = tap.current;
+    if (last && event.timeStamp - last.time <= 400 && Math.hypot(event.pageX - last.x, event.pageY - last.y) <= 30) {
+      tap.current = undefined;
+      onEdit(caretAt(article.current!, event.clientX, event.clientY));
+      return;
+    }
+
+    // Selecting text on a phone is not an edit either: it has its own menu to copy it.
+    tap.current = getSelection()?.isCollapsed ? { time: event.timeStamp, x: event.pageX, y: event.pageY } : undefined;
+  };
+
+  const onDoubleClick = (event: React.MouseEvent) => {
+    if (pointer.current.touch || pointer.current.dismissed || dragged(event) || !startsEdit(event)) return;
+
+    onEdit(caretAt(article.current!, event.clientX, event.clientY));
   };
 
   return (
@@ -217,10 +248,6 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
         find={find.finding && <FindBar text={article} input={find.input} onClose={closeFind} />}
         actions={
           <>
-            {/* Seen only when focused: a press on the text needs a pointer. */}
-            <button type="button" onClick={editHere} className={`${buttonClass("ghost")} not-focus:sr-only`}>
-              Edit
-            </button>
             {review.data && review.data.places.length > 0 && (
               <ReviewButton
                 ref={counter}
@@ -250,6 +277,9 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
                     {findShortcut}
                   </kbd>
                 )}
+              </button>
+              <button type="button" aria-keyshortcuts="e" className={`${buttonClass("ghost")} w-full justify-start`} onClick={editHere}>
+                Edit
               </button>
               <button type="button" className={`${buttonClass("ghost")} w-full justify-start`} onClick={() => onEdit(leaveText(), "markdown")}>
                 Edit as Markdown
@@ -293,7 +323,16 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
         }
       />
       <div className={`${column} flex flex-1 flex-col`}>
-        <article ref={article} onMouseDown={onMouseDown} onClick={onClick} onClickCapture={stopOnOld} onAuxClickCapture={stopOnOld} className="flex-1 cursor-text">
+        <article
+          ref={article}
+          onPointerDown={onPointerDown}
+          onPointerCancel={() => (tap.current = undefined)}
+          onClick={onClick}
+          onDoubleClick={onDoubleClick}
+          onClickCapture={stopOnOld}
+          onAuxClickCapture={stopOnOld}
+          className="flex-1 cursor-text touch-manipulation"
+        >
           <Markdown text={shown ? shown.content : note.content} places={shown?.places} />
         </article>
         {shown && <ReviewPanel id={panelId} article={article} places={shown.places} finding={find.finding} onCloseFind={closeFind} onClose={closeReview} />}
