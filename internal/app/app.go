@@ -369,6 +369,54 @@ func (a *App) search(ctx context.Context, list func(context.Context, uuid.UUID) 
 	}), nil
 }
 
+// Export returns the notes with their revisions, as they are at one moment.
+// Those in the trash are left out.
+func (a *App) Export(ctx context.Context) ([]core.NoteHistory, error) {
+	var all []core.NoteHistory
+	err := a.store.InTx(ctx, func(s core.Store) error {
+		notes, err := s.Notes(ctx, a.user.ID)
+		if err != nil {
+			return err
+		}
+		for _, note := range notes {
+			revisions, err := s.Revisions(ctx, note.ID)
+			if err != nil {
+				return err
+			}
+			slices.Reverse(revisions)
+			all = append(all, core.NoteHistory{Note: note, Revisions: revisions})
+		}
+		return nil
+	})
+	return all, err
+}
+
+// Import makes the notes with their short ids and revisions, as Append does.
+// A note whose id is taken, also by one in the trash, is left out, and its id
+// is returned. If any note is invalid, nothing changes.
+func (a *App) Import(ctx context.Context, notes []core.NoteHistory) (skipped []string, err error) {
+	err = a.store.InTx(ctx, func(s core.Store) error {
+		tx := *a
+		tx.store = s
+		for _, n := range notes {
+			id := n.Note.ShortID
+			_, err := tx.Append(ctx, id, 0, n.Revisions)
+			if e, ok := errors.AsType[core.Error](err); ok && e.Kind == core.Conflict {
+				skipped = append(skipped, id)
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("note %q: %w", id, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return skipped, nil
+}
+
 // trashDays is how long a deleted note is listed in the trash.
 const trashDays = 30
 

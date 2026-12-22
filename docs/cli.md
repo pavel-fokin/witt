@@ -13,6 +13,8 @@ witt history <id>                                       # revision, time, reason
 witt write <id> [-m reason] < content                  # prints the id
 witt patch <id> [-m reason] < edits.json                # prints the patch result
 witt search [--tags a,b] [query]                        # id, title, tags
+witt export <file.zip>                                  # saves the notes to a file
+witt import <file.zip>                                  # adds the notes of the file
 witt serve [--addr host:port]                           # notes in a browser
 witt help | -h | --help
 ```
@@ -140,6 +142,32 @@ id: 7k3mx9
 - To bring an old revision back, pass it to `write`. That makes a new
   revision.
 
+## Export and import
+
+`export` saves all the notes with their history to one new file, and
+`import` adds them to another witt, such as a fresh installation.
+
+- `export` prints `exported 42 notes`. It does not overwrite a file that
+  is there. Only its owner can read the new file.
+- The file has the notes that this computer has. If `export` warns that
+  the sync before it failed or stopped, some notes of the server can be
+  missing: export again, to another file.
+- The file is a zip. `witt.json` has every note: its id, and each
+  revision's number, content, reason, source and time. `notes/<id>.md`
+  is the current text as `read` prints it, for people to read. `import`
+  ignores it, so edits to it change nothing.
+- `import` keeps the ids, the revisions and their times. It prints
+  `imported 40 notes, skipped 2`. A note whose id is taken, also by a
+  note in the trash, is skipped: the note that is there stays as it is,
+  and stderr names the id. That is not a failure, and the skipped note
+  may go unchecked.
+- With a remote, a note that is in the server's trash goes back to the
+  trash at the sync after `import`. Restore it on the server instead.
+- If the file is not such a zip, has another version or holds an invalid
+  note, `import` fails and nothing changes.
+- Notes of other users, notes in the trash, accounts and tokens are not in
+  the file. It is not encrypted.
+
 ## Remote
 
 A remote is a hosted witt that the notes are synced with. It is set in
@@ -152,9 +180,9 @@ skipped. A missing `url` or `token`, or another key, is an error.
 - If group or others have any access to the file, a command does not sync. It
   prints a warning on stderr that names the file and its permissions, and
   does the rest of its work.
-- `read`, `search` and `history` sync before they run. `create`,
-  `write` and `patch` sync after they have saved and printed their result. `help`
-  and `serve` do not sync.
+- `read`, `search`, `history` and `export` sync before they run. `create`,
+  `write`, `patch` and `import` sync after they have saved and printed their
+  result. `help` and `serve` do not sync.
 - A sync is limited to about two seconds. If the server cannot be
   reached, answers with an error or the time runs out, the command still
   does its work and prints its usual output. It prints a warning on

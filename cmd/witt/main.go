@@ -40,6 +40,8 @@ Usage:
   witt write <id> [-m reason] < content                   replace the content
   witt patch <id> [-m reason] < edits.json                change parts of the content
   witt search [--tags a,b] [query]                        list id, title and tags
+  witt export <file.zip>                                  save all notes and their history to a new file
+  witt import <file.zip>                                  add the notes of an exported file
   witt serve [--addr host:port]                           open the notes in a browser, at 127.0.0.1:8080 by default
   witt help                                               print this text
 
@@ -79,6 +81,10 @@ func run(args []string) error {
 		return withApp(patch, syncAfter, args)
 	case "search":
 		return withApp(search, syncBefore, args)
+	case "export":
+		return withApp(exportNotes, syncBefore, args)
+	case "import":
+		return withApp(importNotes, syncAfter, args)
 	case "serve":
 		return withSource(core.SourceWeb, serve, args)
 	case "help", "-h", "--help":

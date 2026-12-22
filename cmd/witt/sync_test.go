@@ -130,6 +130,25 @@ func TestSyncWriteReachesTheServer(t *testing.T) {
 	}
 }
 
+func TestSyncExportAndImport(t *testing.T) {
+	server, ts := hosted(t)
+	c := newCLI(t)
+	c.remoteFile(ts.URL, 0o600)
+	n, err := server.Create(t.Context(), "from the server", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := c.export() // syncs first, so it has the note
+
+	otherServer, otherTS := hosted(t)
+	other := freshCLI(t)
+	other.remoteFile(otherTS.URL, 0o600)
+	other.witt("", "import", path)
+	if _, err := otherServer.Read(t.Context(), n.ShortID); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestSyncServerDown(t *testing.T) {
 	c := newCLI(t)
 	c.remoteFile(deadServer(t), 0o600)

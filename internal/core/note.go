@@ -36,6 +36,12 @@ type Note struct {
 	DeletedAt time.Time // when the note was put in the trash, zero for a live note
 }
 
+// NoteHistory is a note with all the states it has had, the oldest first.
+type NoteHistory struct {
+	Note      Note
+	Revisions []Revision
+}
+
 // Where a change came from.
 const (
 	SourceCLI = "cli"

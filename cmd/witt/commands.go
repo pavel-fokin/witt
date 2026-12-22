@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/pavel-fokin/witt/internal/app"
+	"github.com/pavel-fokin/witt/internal/archive"
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
@@ -137,6 +138,68 @@ func search(ctx context.Context, a *app.App, args []string) error {
 		}
 	}
 	return nil
+}
+
+func exportNotes(ctx context.Context, a *app.App, args []string) error {
+	args, err := parseArgs(newFlags("export"), args, 1, 1)
+	if err != nil {
+		return err
+	}
+	notes, err := a.Export(ctx)
+	if err != nil {
+		return err
+	}
+	if err := writeArchive(args[0], notes); err != nil {
+		return err
+	}
+	fmt.Printf("exported %d notes\n", len(notes))
+	return nil
+}
+
+// writeArchive writes the notes to a new file, which only its owner can read.
+// An existing file is not overwritten, and the new one is removed if writing fails.
+func writeArchive(path string, notes []core.NoteHistory) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(archive.Write(file, notes), file.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
+}
+
+func importNotes(ctx context.Context, a *app.App, args []string) error {
+	args, err := parseArgs(newFlags("import"), args, 1, 1)
+	if err != nil {
+		return err
+	}
+	notes, err := readArchive(args[0])
+	if err != nil {
+		return err
+	}
+	skipped, err := a.Import(ctx, notes)
+	if err != nil {
+		return err
+	}
+	for _, id := range skipped {
+		warn(fmt.Sprintf("skipped the note %s: its id is taken", id))
+	}
+	fmt.Printf("imported %d notes, skipped %d\n", len(notes)-len(skipped), len(skipped))
+	return nil
+}
+
+func readArchive(path string) ([]core.NoteHistory, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return archive.Read(file, info.Size())
 }
 
 func help(args []string) error {

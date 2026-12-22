@@ -66,6 +66,8 @@ witt history <id>                                      # revisions, when and why
 echo "a revised thought #idea #witt" | witt write <id> -m "why it changed"
 echo '[{"op":"replace","old_text":"revised","new_text":"clarified"}]' | witt patch <id>
 witt search [--tags idea,witt] [query]
+witt export notes.zip                                  # all notes and their history, to one file
+witt import notes.zip                                  # add them to another witt
 witt serve                                             # the notes in a browser, at http://127.0.0.1:8080, with sign-in
 ```
 
@@ -86,8 +88,12 @@ Tags organize notes. Write one anywhere in a note as `#idea`, and `search
 agent follows when asked.
 
 Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
-of them. To back them up, copy that file. Set `WITT_HOME` to use another
-folder.
+of them. To back them up, copy that file, or run `witt export notes.zip`
+and restore with `witt import notes.zip`. The exported file has the notes
+of one account, the one the CLI uses: to back up a server with several,
+copy its database. It has no trash, accounts or tokens, and is not
+encrypted. `import` reads its `witt.json`: edits to the `.md` files in it
+are ignored. Set `WITT_HOME` to use another folder.
 
 ## Mac app
 
@@ -117,8 +123,8 @@ Run `chmod 600 ~/.witt/remote`. If group or others have any access to the file,
 witt does not sync and says so on stderr. Without the file witt never
 touches the network.
 
-- `read`, `search` and `history` sync before they run. `create`,
-  `write` and `patch` sync after they have saved and printed.
+- `read`, `search`, `history` and `export` sync before they run. `create`,
+  `write`, `patch` and `import` sync after they have saved and printed.
 - The Mac app syncs when it starts, after every save and once a minute.
   It says `Not synced` below the list of notes after a sync that failed;
   run `witt search` to see why.

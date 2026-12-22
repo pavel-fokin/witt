@@ -63,6 +63,11 @@ func TestUsageErrors(t *testing.T) {
 	c.refuses("x\n", "update")
 	c.refuses("[]", "patch")
 	c.refuses("", "search", "--bogus")
+	c.refuses("", "export")
+	c.refuses("", "export", "a.zip", "b.zip")
+	c.refuses("", "import")
+	c.refuses("", "import", "a.zip", "b.zip")
+	c.refuses("", "import", "missing.zip")
 }
 
 func TestOptionsGoAnywhere(t *testing.T) {
@@ -397,6 +402,12 @@ type cli struct {
 func newCLI(t *testing.T) *cli {
 	t.Helper()
 	t.Parallel()
+	return freshCLI(t)
+}
+
+// freshCLI is newCLI for the second witt of a test.
+func freshCLI(t *testing.T) *cli {
+	t.Helper()
 	dir := t.TempDir()
 	c := &cli{t: t, home: filepath.Join(dir, "home"), wittHome: filepath.Join(dir, "witt")}
 	if err := os.Mkdir(c.home, 0o755); err != nil {
