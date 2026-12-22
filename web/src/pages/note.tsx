@@ -182,10 +182,20 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   }, []);
 
   /** Following a link is not an edit. Neither is a press on the old text of a review, which is not there to edit. */
-  const startsEdit = ({ target }: { target: EventTarget | null }) => !(target as Element).closest?.("a, button, input, [data-old]");
+  const startsEdit = (event: React.MouseEvent) => !(event.target as Element).closest("a, button, input, [data-old]");
 
   const tap = useRef<{ time: number; x: number; y: number }>(undefined);
-  const pointer = useRef({ touch: false, closedMenu: false, dismissed: false, x: 0, y: 0 });
+  const pointer = useRef({ touch: false, closedMenu: false, x: 0, y: 0 });
+  const startedOnText = useRef(false);
+
+  // The first click of a double click can press something over the text that goes away, such as a menu, and only the second lands on the text.
+  useEffect(() => {
+    const onFirstClick = (event: MouseEvent) => {
+      if (event.detail === 1) startedOnText.current = article.current!.contains(event.target as Element) && !pointer.current.closedMenu;
+    };
+    document.addEventListener("click", onFirstClick, true);
+    return () => document.removeEventListener("click", onFirstClick, true);
+  }, []);
 
   /** A press on old text does nothing, also inside a link that the text still has. */
   const stopOnOld = (event: React.MouseEvent) => {
@@ -205,7 +215,6 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
     pointer.current = {
       touch,
       closedMenu,
-      dismissed: closedMenu || pointer.current.dismissed,
       x: event.clientX,
       y: event.clientY,
     };
@@ -214,31 +223,29 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
 
   const dragged = (event: React.MouseEvent) => Math.hypot(event.clientX - pointer.current.x, event.clientY - pointer.current.y) > 8;
 
+  const editAt = (event: React.MouseEvent) => onEdit(caretAt(article.current!, event.clientX, event.clientY));
+
   /** Touch browsers with touch-action: manipulation do not reliably fire dblclick, so two close taps are matched here. */
   const onClick = (event: React.MouseEvent) => {
     const { touch, closedMenu } = pointer.current;
-    if (!closedMenu && event.detail === 1) pointer.current.dismissed = false;
-    if (!touch) return;
-    if (closedMenu || dragged(event) || !startsEdit(event)) {
-      tap.current = undefined;
-      return;
-    }
 
     const last = tap.current;
+    tap.current = undefined;
+    if (!touch || closedMenu || dragged(event) || !startsEdit(event)) return;
+
     if (last && event.timeStamp - last.time <= 400 && Math.hypot(event.pageX - last.x, event.pageY - last.y) <= 30) {
-      tap.current = undefined;
-      onEdit(caretAt(article.current!, event.clientX, event.clientY));
+      editAt(event);
       return;
     }
 
     // Selecting text on a phone is not an edit either: it has its own menu to copy it.
-    tap.current = getSelection()?.isCollapsed ? { time: event.timeStamp, x: event.pageX, y: event.pageY } : undefined;
+    if (getSelection()?.isCollapsed) tap.current = { time: event.timeStamp, x: event.pageX, y: event.pageY };
   };
 
   const onDoubleClick = (event: React.MouseEvent) => {
-    if (pointer.current.touch || pointer.current.dismissed || dragged(event) || !startsEdit(event)) return;
+    if (pointer.current.touch || !startedOnText.current || dragged(event) || !startsEdit(event)) return;
 
-    onEdit(caretAt(article.current!, event.clientX, event.clientY));
+    editAt(event);
   };
 
   return (
@@ -280,6 +287,9 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
               </button>
               <button type="button" aria-keyshortcuts="e" className={`${buttonClass("ghost")} w-full justify-start`} onClick={editHere}>
                 Edit
+                <kbd aria-hidden className="ml-auto hidden font-sans text-xs text-faint pointer-fine:inline">
+                  E
+                </kbd>
               </button>
               <button type="button" className={`${buttonClass("ghost")} w-full justify-start`} onClick={() => onEdit(leaveText(), "markdown")}>
                 Edit as Markdown
@@ -331,7 +341,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
           onDoubleClick={onDoubleClick}
           onClickCapture={stopOnOld}
           onAuxClickCapture={stopOnOld}
-          className="flex-1 cursor-text touch-manipulation"
+          className="flex-1 touch-manipulation"
         >
           <Markdown text={shown ? shown.content : note.content} places={shown?.places} />
         </article>

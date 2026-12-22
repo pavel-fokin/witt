@@ -125,7 +125,7 @@ test("in a browser ⌘F is left alone", async () => {
   assert.equal(await page.evaluate(() => document.body.dataset.prevented), "false");
   assert.equal(await bar().count(), 0);
   await page.getByRole("button", { name: "More actions" }).click();
-  assert.equal(await page.locator("[popover] kbd").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Find in note" }).locator("kbd").count(), 0);
 });
 
 test("a match far down or far to the side is scrolled to", async () => {

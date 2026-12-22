@@ -109,3 +109,24 @@ export const done = async () => {
 };
 
 export const text = () => page.locator("[contenteditable=true]");
+
+/** A point on the first line of the current text that has the word, before its third letter or the one at `offset`. */
+export const onWord = (word: string, old = false, offset = 2) =>
+  page.evaluate(
+    ({ word, old, offset }) => {
+      const walker = document.createTreeWalker(document.querySelector("article")!, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        const index = node.data.indexOf(word);
+        if (index === -1 || !!node.parentElement!.closest("[data-old]") !== old) continue;
+
+        const range = new Range();
+        range.setStart(node, index + offset);
+        range.setEnd(node, index + offset + 1);
+        const { x, y, width, height } = range.getBoundingClientRect();
+        return { x: x + width / 4, y: y + height / 2 };
+      }
+      throw new Error(`No ${word}`);
+    },
+    { word, old, offset },
+  );

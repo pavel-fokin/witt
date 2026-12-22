@@ -1,36 +1,15 @@
 /** Checks in Chrome how a note enters editing from reading, as a person would. The notes are in a folder that is thrown away. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contentOf, create, done, openPage, page, read, text, type } from "./helpers.ts";
-
-/** Where a character inside `word` lies in the article. */
-const pointIn = (word: string, offset = 2) =>
-  page.locator("article").evaluate(
-    (article, [target, at]) => {
-      const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
-      while (walker.nextNode()) {
-        const node = walker.currentNode as Text;
-        const start = node.data.indexOf(target);
-        if (start < 0) continue;
-
-        const range = document.createRange();
-        range.setStart(node, start + at);
-        range.setEnd(node, start + at + 1);
-        const box = range.getBoundingClientRect();
-        return { x: box.left + 1, y: box.top + box.height / 2 };
-      }
-      throw new Error(`not found: ${target}`);
-    },
-    [word, offset] as const,
-  );
+import { contentOf, create, done, onWord, openPage, page, read, text, type } from "./helpers.ts";
 
 test("a single click and selecting text stay in reading; a double click edits at that place", async () => {
   const id = create("Read\n\nthe second line of words");
   await read(id);
 
-  const start = await pointIn("second", 0);
-  const inside = await pointIn("second", 2);
-  const end = await pointIn("line", 3);
+  const start = await onWord("second", false, 0);
+  const inside = await onWord("second");
+  const end = await onWord("line", false, 3);
 
   await page.mouse.click(inside.x, inside.y);
   assert.equal(await text().count(), 0);
@@ -61,7 +40,7 @@ test("a single click and selecting text stay in reading; a double click edits at
 test("closing the actions menu on the text does not start editing", async () => {
   const id = create("Menu\n\nthe second line");
   await read(id);
-  const { x, y } = await pointIn("second");
+  const { x, y } = await onWord("second");
   const menu = page.getByRole("group", { name: "Note actions" });
 
   await page.getByRole("button", { name: "More actions" }).click();
@@ -72,6 +51,23 @@ test("closing the actions menu on the text does not start editing", async () => 
 
   await page.mouse.dblclick(x, y);
   await text().waitFor();
+});
+
+test("a double click that starts on a menu over the text does not start editing", async () => {
+  await openPage({ viewport: { width: 800, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
+  await read(create(`Over\n\n${"many words in a long line ".repeat(200)}`));
+  const { x, y } = await onWord("many");
+  // A click on the text before it does not count.
+  await page.mouse.click(x, y);
+
+  for (const name of ["Copy text", "Find in note"]) {
+    await page.getByRole("button", { name: "More actions" }).click();
+    const box = (await page.getByRole("button", { name }).boundingBox())!;
+    const at = [box.x + 20, box.y + box.height / 2] as const;
+    await page.mouse.dblclick(...at, { delay: 50 });
+    assert.equal(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("article"), at), true);
+    assert.equal(await text().count(), 0);
+  }
 });
 
 test("Edit in the actions menu opens the editor", async () => {
@@ -90,8 +86,8 @@ test("on a phone only two quick close taps start editing at that place", async (
 
   assert.equal(await page.locator("article").evaluate((article) => getComputedStyle(article).touchAction), "manipulation");
 
-  const first = await pointIn("first");
-  const second = await pointIn("second");
+  const first = await onWord("first");
+  const second = await onWord("second");
 
   // One tap does not edit, nor do two slow taps.
   await page.touchscreen.tap(second.x, second.y);
@@ -130,7 +126,7 @@ test("on a phone scrolling between two taps at the same screen spot does not edi
   const lines = Array.from({ length: 40 }, (_, index) => `line ${index} of words`).join("\n\n");
   await read(create(`Scroll\n\n${lines}`));
 
-  const spot = await pointIn("line 5");
+  const spot = await onWord("line 5");
   await page.touchscreen.tap(spot.x, spot.y);
   await page.evaluate(() => window.scrollBy(0, 200));
   await page.touchscreen.tap(spot.x, spot.y);

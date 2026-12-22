@@ -1,7 +1,7 @@
 /** Checks in Chrome the counter and the review of what agents changed in a note, as a person sees them. Agents change notes by the CLI. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cli, contentOf, create, done, openPage, page, press, read, site, text, type } from "./helpers.ts";
+import { cli, contentOf, create, done, onWord, openPage, page, press, read, site, text, type } from "./helpers.ts";
 
 /** A revision by an agent. */
 const agent = (id: string, content: string, reason = "") => cli(["write", id, ...(reason ? ["-m", reason] : [])], content);
@@ -83,27 +83,6 @@ const layout = () =>
 
     return { height: article.height, tops };
   });
-
-/** A point on the first line of the current text that has the word, before its third letter. */
-const onWord = (word: string, old = false) =>
-  page.evaluate(
-    ([word, old]) => {
-      const walker = document.createTreeWalker(document.querySelector("article")!, NodeFilter.SHOW_TEXT);
-      while (walker.nextNode()) {
-        const node = walker.currentNode as Text;
-        const index = node.data.indexOf(word as string);
-        if (index === -1 || !!node.parentElement!.closest("[data-old]") !== old) continue;
-
-        const range = new Range();
-        range.setStart(node, index + 2);
-        range.setEnd(node, index + 3);
-        const { x, y, width, height } = range.getBoundingClientRect();
-        return { x: x + width / 4, y: y + height / 2 };
-      }
-      throw new Error(`No ${word}`);
-    },
-    [word, old] as const,
-  );
 
 /** The background of the first element with the word. */
 const background = (selector: string) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).backgroundColor);
