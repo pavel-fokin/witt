@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { NoteSummary } from "./api";
 
-/** The revision of each note that the person read last in this browser. */
+/** The revision of each note that the person read last in this browser, or of one not opened yet, that it had when it was first in the list. */
 type Seen = Record<string, number>;
 
 const key = "seen";
@@ -16,10 +16,11 @@ function read(): Seen {
     const stored = localStorage.getItem(key);
     if (stored !== raw) {
       raw = stored;
-      seen = JSON.parse(stored ?? "{}") ?? {};
+      const value: unknown = JSON.parse(stored ?? "{}");
+      seen = value && typeof value === "object" ? (value as Seen) : {};
     }
   } catch {
-    // Blocked or broken: no note counts as read, so none is marked as changed.
+    // Blocked or broken: no note counts as seen, so none is marked as changed.
   }
 
   return seen;
@@ -35,6 +36,19 @@ export function markSeen({ id, revision }: Pick<NoteSummary, "id" | "revision">)
   }
 
   changed.dispatchEvent(new Event("change"));
+}
+
+/** A note new to this browser counts as seen as it is now. So a new browser marks none, and what changes later is marked also in a note never opened. */
+export function startSeeing(notes: NoteSummary[]) {
+  const known = read();
+  const added = notes.filter(({ id }) => !(id in known));
+  if (!added.length) return;
+
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...Object.fromEntries(added.map(({ id, revision }) => [id, revision])), ...known }));
+  } catch {
+    // Blocked or full: they are not marked when they change.
+  }
 }
 
 const reviewKey = "reviewed";
@@ -95,7 +109,7 @@ function subscribe(update: () => void) {
   };
 }
 
-/** Tells whether a note has changed since the person read it. A note never opened here is not marked: a new browser would mark them all. */
+/** Tells whether a note has changed since the person read it, or since it was first in the list. */
 export function useChangedSinceRead() {
   const last = useSyncExternalStore(subscribe, read);
 

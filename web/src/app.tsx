@@ -1,12 +1,18 @@
+import { useEffect } from "react";
 import { Outlet, ScrollRestoration, useRouteError } from "react-router";
 import { LoadError } from "./components/load-error";
 import { SearchProvider } from "./components/search";
 import { FilterProvider } from "./components/tag-filter";
 import { useAutoRevalidate } from "./hooks/use-auto-revalidate";
+import { useRoot } from "./loaders";
+import { startSeeing } from "./seen";
 
 export default function App() {
   // Agents change notes while the page is open.
   useAutoRevalidate(5000);
+
+  const { notes } = useRoot();
+  useEffect(() => startSeeing(notes), [notes]);
 
   return (
     <SearchProvider>

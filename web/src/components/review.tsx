@@ -87,6 +87,9 @@ export function holdLines(article: HTMLElement) {
   };
 }
 
+/** The first place of the latest change, which is what the person has most likely come for. */
+const newest = (places: Place[]) => places.reduce((found, place, index) => (place.by.number > places[found].by.number ? index : found), 0);
+
 const kind = ({ length, old }: Place) => (!length ? "removed" : old.length ? "changed" : "added");
 
 type PanelProps = {
@@ -108,7 +111,10 @@ export function ReviewPanel({ id, article, places, finding, onCloseFind, onClose
   const panel = useRef<HTMLElement>(null);
   const room = useRef<HTMLDivElement>(null);
   // The place is kept by its id, as more can come before it, and by its number for when it is gone.
-  const [{ at, last }, setCurrent] = useState({ at: places[0].id, last: 0 });
+  const [{ at, last }, setCurrent] = useState(() => {
+    const first = newest(places);
+    return { at: places[first].id, last: first };
+  });
   const found = places.findIndex((place) => place.id === at);
   const index = found >= 0 ? found : Math.min(last, places.length - 1);
   const { by } = places[index];

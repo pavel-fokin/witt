@@ -474,7 +474,7 @@ test("removed text keeps its place when the block after it is changed", async ()
     { old: "gone", now: "" },
     { old: "", now: "!" },
   ]);
-  assert.equal(await reason(), "cut");
+  assert.equal(await reason(), "shout");
 });
 
 test("two removals side by side are one place", async () => {
@@ -490,13 +490,11 @@ test("the panel has the reason, the place and the steps, which go round", async 
   await open();
   assert.ok(await focused(panel()));
   assert.equal(await panel().evaluate((element) => getComputedStyle(element).outlineStyle), "none");
-  assert.equal(await position(), "1 of 2, changed");
-  assert.equal(await reason(), "No reason given");
-  await next();
   assert.equal(await position(), "2 of 2, changed");
   assert.equal(await reason(), "why not");
   await next();
   assert.equal(await position(), "1 of 2, changed");
+  assert.equal(await reason(), "No reason given");
   await panel().getByRole("button", { name: "Previous change" }).click();
   assert.equal(await position(), "2 of 2, changed");
 
@@ -703,7 +701,6 @@ const poll = () => page.evaluate(() => document.dispatchEvent(new Event("visibil
 test("a change that comes during a review joins it, the current place stays, and it is viewed", async () => {
   const id = await changed("Note\n\none\n\ntwo\n\nthree\n\nfour", ["Note\n\none\n\ntwo!\n\nthree\n\nfour", "two"], ["Note\n\none\n\ntwo!\n\nthree!\n\nfour", "three"]);
   await open();
-  await next();
   assert.equal(await reason(), "three");
 
   agent(id, "Note\n\none!\n\ntwo!\n\nthree!\n\nfour", "one");
@@ -739,7 +736,7 @@ test("the dot of a note goes out when it is opened, and its changes stay new", a
   await read(id);
   await read(other);
 
-  const dot = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"] [title="Changed since you read it"]`);
+  const dot = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"] [title="New changes"]`);
   assert.equal(await dot.count(), 0);
   agent(id, "Dotted\n\nbody changed");
   // The page asks for the notes every few seconds.
@@ -750,6 +747,50 @@ test("the dot of a note goes out when it is opened, and its changes stay new", a
   await dot.waitFor({ state: "detached" });
   await counter().waitFor();
   assert.ok(await unread());
+});
+
+test("a change of a note never opened here gives it a dot and a count", async () => {
+  const id = create("Unopened\n\nbody");
+  agent(id, "Unopened\n\nbody before the list");
+  const other = create("Other\n\nbody");
+  const dot = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"] [title="New changes"]`);
+  await read(other);
+  await page.waitForLoadState("networkidle");
+  assert.equal(await dot.count(), 0);
+
+  agent(id, "Unopened\n\nbody after the list");
+  await dot.waitFor({ timeout: 12_000 });
+  // It is not forgotten with the page.
+  await read(other);
+  await dot.waitFor();
+
+  await page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"]`).click();
+  await counter().waitFor();
+  assert.equal(await count(), "1 change");
+  await open();
+  assert.deepEqual(await places(), [{ old: "before", now: "after" }]);
+});
+
+test("a change of the note on screen gives a new count and no dot", async () => {
+  const id = create("On screen\n\nbody");
+  await read(id);
+  agent(id, "On screen\n\nbody changed");
+  await counter().waitFor({ timeout: 12_000 });
+  assert.ok(await unread());
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"] [title="New changes"]`).count(), 0);
+});
+
+test("a review starts at the latest change, and the steps go in the order of the text", async () => {
+  await changed("Note\n\none\n\ntwo\n\nthree", ["Note\n\none!\n\ntwo\n\nthree", "older"], ["Note\n\none!\n\ntwo!\n\nthree!", "latest"]);
+  await open();
+  assert.equal(await position(), "2 of 3, changed");
+  assert.equal(await reason(), "latest");
+  await next();
+  assert.equal(await position(), "3 of 3, changed");
+  await next();
+  assert.equal(await position(), "1 of 3, changed");
+  assert.equal(await reason(), "older");
 });
 
 // When something goes wrong.
@@ -843,12 +884,13 @@ for (const width of [320, 390]) {
     const box = (await panel().boundingBox())!;
     assert.deepEqual([box.x, box.width, Math.round(box.y + box.height)], [0, width, 700]);
     const buttons = () => panel().getByRole("button").evaluateAll((all) => all.map((button) => button.getBoundingClientRect().toJSON() as DOMRect));
-    const short = await buttons();
-    assert.ok(short.every(({ width, height }) => width >= 44 && height >= 44), JSON.stringify(short));
-    await panel().getByRole("button", { name: "Next change" }).tap();
+    const long = await buttons();
+    assert.ok(long.every(({ width, height }) => width >= 44 && height >= 44), JSON.stringify(long));
     assert.match(await reason(), /long enough/);
-    assert.deepEqual(await buttons(), short);
     assert.ok(await inside());
+    await panel().getByRole("button", { name: "Next change" }).tap();
+    assert.equal(await reason(), "short");
+    assert.deepEqual(await buttons(), long);
   });
 }
 

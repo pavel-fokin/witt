@@ -36,7 +36,7 @@ async function load(note: Note, agents: RevisionSummary[], signal: AbortSignal):
 
 /**
  * The changes of agents in the note, for the counter and the review, and the moment the note is read: it is marked as seen
- * only here, as where the count starts depends on what was seen before. It is loaded again only when the note itself
+ * here, after the start of the count was taken from what was seen before. It is loaded again only when the note itself
  * changes, not on every poll. Until the new one has come, `data` is that of the text before. Without it, because it could
  * not be loaded, the note has no changes to show; one that is under review stays as it is until a load succeeds.
  * `onReplace` is called while the text under review is still on screen, and `onGone` while the counter and the panel are.

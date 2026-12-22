@@ -45,7 +45,7 @@ const row =
   `${belowFilter} flex h-11 items-center rounded-md px-3 text-base text-muted hover:bg-selected/60 hover:text-text pointer-fine:h-8 pointer-fine:text-sm aria-[current=page]:bg-selected aria-[current=page]:font-medium aria-[current=page]:text-text aria-[current=page]:forced-colors:border aria-[current=page]:forced-colors:border-current`;
 
 const ChangedDot = () => (
-  <span title="Changed since you read it" className="ml-2 size-1.5 flex-none rounded-full bg-accent forced-colors:bg-[CanvasText]">
-    <span className="sr-only">, changed since you read it</span>
+  <span title="New changes" className="ml-2 size-1.5 flex-none rounded-full bg-accent forced-colors:bg-[CanvasText]">
+    <span className="sr-only">, new changes</span>
   </span>
 );
