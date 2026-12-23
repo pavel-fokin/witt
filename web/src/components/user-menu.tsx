@@ -6,7 +6,7 @@ type Theme = keyof typeof themes;
 
 export const row = "flex h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-sm hover:bg-border/50 pointer-fine:h-8";
 
-/** The button below the list of notes, and the menu that it opens above itself. */
+/** The button at the bottom of the panel, and the menu that it opens above itself. */
 /** `signOut` is whether the page is a signed-in session: the desktop app has none. */
 export function UserMenu({ username, signOut }: { username: string; signOut: boolean }) {
   const id = useId();
@@ -36,7 +36,7 @@ export function UserMenu({ username, signOut }: { username: string; signOut: boo
         popover="auto"
         role="group"
         aria-label="Theme"
-        className="fixed inset-auto bottom-16 left-3 w-56 rounded-md border border-border bg-surface p-1 text-text pointer-fine:bottom-13"
+        className="fixed inset-auto bottom-[calc(max(env(safe-area-inset-bottom),0.75rem)+3.25rem)] left-3 w-56 rounded-md border border-border bg-surface p-1 text-text pointer-fine:bottom-[calc(max(env(safe-area-inset-bottom),0.75rem)+2.5rem)]"
       >
         <p className="px-3 py-1 text-sm text-faint">Theme</p>
         {(Object.keys(themes) as Theme[]).map((choice) => (

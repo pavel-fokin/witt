@@ -2,136 +2,83 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 import { flushSync } from "react-dom";
 import type { NoteSummary } from "../api";
 import { useRoot } from "../loaders";
-import { chevron, cross, Icon } from "./icon";
+import { cross, Icon } from "./icon";
 
 /** Stands among the chosen tags for "has no tags". No tag is empty. */
-const untagged = "";
+export const untagged = "";
 
-type FilterState = { chosen: string[]; setChosen: (tags: string[]) => void; all: boolean; setAll: (all: boolean) => void };
+/**
+ * The tags chosen, as they were pressed, and the order in which the row offers tags, which the first chosen one fixes.
+ * `made` counts the choices made anew.
+ */
+type Choice = { chosen: string[]; order: string[]; made: number };
 
-const Filter = createContext<FilterState>({ chosen: [], setChosen: () => {}, all: false, setAll: () => {} });
+type FilterState = Choice & {
+  /** Shows that tag alone, or without one all notes. */
+  choose: (tag?: string) => void;
+  /** Adds a tag to the chosen ones, or removes it. */
+  toggle: (tag: string) => void;
+};
 
-/** Keeps the chosen tags, and whether all are offered, while the person goes from note to note. A reload forgets them, so that no note looks lost the next day. */
+const Filter = createContext<FilterState>(null!);
+
+export const useFilter = () => useContext(Filter);
+
+/** Keeps the chosen tags while the person goes from note to note. A reload forgets them, so that no note looks lost the next day. */
 export function FilterProvider({ children }: { children: React.ReactNode }) {
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [all, setAll] = useState(false);
+  const { notes } = useRoot();
+  const [choice, setChoice] = useState<Choice>({ chosen: [], order: [], made: 0 });
 
-  return <Filter value={{ chosen, setChosen, all, setAll }}>{children}</Filter>;
+  // A tag that comes to share notes after the choice goes to the end of the row, and nothing else moves.
+  const added = orderFrom(notes, choice.chosen).filter((tag) => !choice.order.includes(tag));
+  if (added.length > 0) setChoice({ ...choice, order: [...choice.order, ...added] });
+
+  const change = (chosen: string[], order = orderFrom(notes, chosen), made = choice.made) => {
+    setChoice({ chosen, order, made });
+    // The column of notes scrolls on its own; on a phone the page is the list.
+    const column = document.querySelector("[data-list-scroll]");
+    if (column) column.scrollTop = 0;
+    else window.scrollTo(0, 0);
+  };
+
+  const choose = (tag?: string) => change(tag === undefined ? [] : [tag], undefined, choice.made + 1);
+
+  const toggle = (tag: string) => {
+    const { chosen, order } = choice;
+    const next = chosen.includes(tag) ? chosen.filter((t) => t !== tag) : [...chosen, tag];
+    change(next, next[0] === chosen[0] ? order : undefined);
+  };
+
+  return <Filter value={{ ...choice, choose, toggle }}>{children}</Filter>;
 }
 
-/** The notes that have all the chosen tags. */
+/** The first chosen tag, then the tags of its notes, by how many notes share them. A chosen one is in it even if none does. */
+function orderFrom(notes: NoteSummary[], chosen: string[]): string[] {
+  if (chosen.length === 0) return [];
+
+  const [first, ...rest] = chosen;
+  const uses = countTags(notes);
+  const shared = countTags(withTags(notes, [first]));
+  shared.delete(first);
+  shared.delete(untagged);
+  const others = [...shared.keys()].sort((a, b) => shared.get(b)! - shared.get(a)! || uses.get(b)! - uses.get(a)! || a.localeCompare(b));
+
+  return [first, ...others, ...rest.filter((tag) => !shared.has(tag))];
+}
+
+/** The notes that have all the tags. */
+const withTags = (notes: NoteSummary[], tags: string[]) =>
+  notes.filter((note) => tags.every((tag) => (tag === untagged ? note.tags.length === 0 : note.tags.includes(tag))));
+
 export function useFilteredNotes(): NoteSummary[] {
   const { notes } = useRoot();
-  const { chosen } = useContext(Filter);
+  const { chosen } = useFilter();
 
-  return notes.filter((note) => chosen.every((tag) => (tag === untagged ? note.tags.length === 0 : note.tags.includes(tag))));
-}
-
-/** How many tags are offered before the person asks for all. */
-const few = 6;
-
-/** How many notes the list has, and under it, once opened, the tags to narrow the list by. Stays over the list as it scrolls. */
-export function TagFilter({ found, large }: { found: NoteSummary[]; large: boolean }) {
-  const { chosen, setChosen, all, setAll } = useContext(Filter);
-  const [open, setOpen] = useState(readOpen);
-  const top = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const tagList = useRef<HTMLDivElement>(null);
-
-  // Only tags that the notes found have, so one more tag never leads to nothing.
-  const uses = countTags(found);
-  const offered = [...uses.keys()]
-    .filter((tag) => tag !== untagged && !chosen.includes(tag))
-    .sort((a, b) => uses.get(b)! - uses.get(a)! || a.localeCompare(b));
-  const offerUntagged = uses.has(untagged) && !chosen.includes(untagged);
-  const row = large ? largeRow : smallRow;
-
-  const toggleTag = (tag: string, button: HTMLButtonElement) => {
-    flushSync(() => setChosen(chosen.includes(tag) ? chosen.filter((t) => t !== tag) : [...chosen, tag]));
-    // A tag no longer shown would take the focus with it.
-    if (!button.isConnected) toggle.current?.focus({ preventScroll: true });
-  };
-
-  const toggleOpen = () => {
-    flushSync(() => setOpen(!open));
-    keepOpen(!open);
-    // The tags are at the start of the list, which may be scrolled far from it.
-    tagList.current?.scrollIntoView();
-  };
-
-  // The chosen tags can take more than one line. The notes keep clear of them by this.
-  useLayoutEffect(() => {
-    top.current!.parentElement!.style.setProperty("--filter-height", `${top.current!.offsetHeight}px`);
-  });
-
-  return (
-    <>
-      <div ref={top} className={`sticky z-5 mb-3 bg-bg ${large ? "top-15" : "top-0"}`}>
-        {/* The button takes a press anywhere in the row but on the tags, which lie over it. */}
-        <div className={`${rowLook} relative flex-wrap py-1 pr-9 ${large ? "min-h-12" : "min-h-11 pointer-fine:min-h-8 pointer-fine:text-sm"}`}>
-          <button
-            ref={toggle}
-            type="button"
-            aria-expanded={open}
-            onClick={toggleOpen}
-            className="cursor-pointer font-medium text-text outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
-          >
-            {/* Beside the chosen tags there is little room, and they tell what the row is about. */}
-            {chosen.length > 0 && !open ? (
-              countNotes(found.length)
-            ) : (
-              <>
-                Tags <span className={count}>({countNotes(found.length)})</span>
-              </>
-            )}
-          </button>
-          {!open &&
-            chosen.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                aria-label={`Remove ${nameOf(tag)}`}
-                onClick={(event) => toggleTag(tag, event.currentTarget)}
-                className="relative flex h-11 max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md bg-selected px-2 text-sm text-text hover:bg-border pointer-fine:h-6 pointer-fine:text-xs"
-              >
-                <span className="truncate">{nameOf(tag)}</span>
-                <Icon d={cross} className="size-3" />
-              </button>
-            ))}
-          <Icon d={chevron} className={`pointer-events-none absolute right-3 size-4 ${open ? "-rotate-90" : "rotate-90"}`} />
-        </div>
-      </div>
-
-      <p role="status" className="sr-only">
-        {countNotes(found.length)}
-      </p>
-
-      {open && (
-        <div ref={tagList} role="group" aria-label="Filter by tag" className="-mt-3 mb-3 scroll-mt-[calc(var(--filter-height)+0.75rem)]">
-          {/* One list, so that a tag keeps the focus as it moves up. */}
-          {[...chosen, ...(all ? offered : offered.slice(0, few)), ...(offerUntagged ? [untagged] : [])].map((tag) => (
-            <button key={tag} type="button" aria-pressed={chosen.includes(tag)} onClick={(event) => toggleTag(tag, event.currentTarget)} className={row}>
-              <span className="min-w-0 flex-1 truncate text-left">{nameOf(tag)}</span>
-              {chosen.includes(tag) && <Icon d={cross} className="size-3" />}
-              <span className={count}>
-                {uses.get(tag) ?? 0}
-                <span className="sr-only">{uses.get(tag) === 1 ? " note" : " notes"}</span>
-              </span>
-            </button>
-          ))}
-          {offered.length > few && (
-            <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className={row}>
-              <span className="text-faint">{all ? "Fewer tags" : `All ${offered.length} tags`}</span>
-            </button>
-          )}
-        </div>
-      )}
-    </>
-  );
+  return withTags(notes, chosen);
 }
 
 /** A note without tags counts under `untagged`. */
-function countTags(notes: NoteSummary[]): Map<string, number> {
+export function countTags(notes: NoteSummary[]): Map<string, number> {
   const uses = new Map<string, number>();
   for (const { tags } of notes) {
     for (const tag of tags.length > 0 ? tags : [untagged]) uses.set(tag, (uses.get(tag) ?? 0) + 1);
@@ -140,31 +87,129 @@ function countTags(notes: NoteSummary[]): Map<string, number> {
   return uses;
 }
 
-const nameOf = (tag: string) => (tag === untagged ? "Untagged" : tag);
+export const nameOf = (tag: string) => (tag === untagged ? "Untagged" : tag);
 
 const countNotes = (count: number) => (count === 1 ? "1 note" : `${count} notes`);
 
-const count = "font-normal text-faint tabular-nums";
+const headingId = "list-heading";
 
-const rowLook =
-  "flex w-full items-center gap-2 rounded-md px-3 text-base text-muted hover:bg-selected/60 hover:text-text aria-pressed:bg-selected aria-pressed:font-medium aria-pressed:text-text aria-pressed:forced-colors:border aria-pressed:forced-colors:border-current";
-const largeRow = `${rowLook} h-12 cursor-pointer`;
-const smallRow = `${rowLook} h-11 cursor-pointer pointer-fine:h-8 pointer-fine:text-sm`;
+export const focusHeading = () => document.getElementById(headingId)?.focus({ preventScroll: true });
 
-const openKey = "tags-open";
+/** How many notes the list has, or that it has them all. The focus goes here after a choice. */
+export function ListHeading({ level: Level, className }: { level: "h1" | "h2"; className: string }) {
+  const { chosen } = useFilter();
+  const count = countNotes(useFilteredNotes().length);
 
-function readOpen(): boolean {
-  try {
-    return localStorage.getItem(openKey) === "true";
-  } catch {
-    return false;
-  }
+  return (
+    <>
+      <Level id={headingId} tabIndex={-1} className={`min-w-0 truncate rounded-md px-1 font-semibold tracking-tight ${className}`}>
+        {chosen.length > 0 ? count : "All notes"}
+      </Level>
+      <p role="status" className="sr-only">
+        {count}
+      </p>
+    </>
+  );
 }
 
-function keepOpen(open: boolean) {
-  try {
-    localStorage.setItem(openKey, String(open));
-  } catch {
-    // Blocked or full: the tags are closed again after a reload.
-  }
+/** With this many notes or fewer under one tag there is nothing to narrow. */
+const few = 10;
+
+/** While something is chosen: the chosen tags, and those that narrow the list further. */
+export function TagRow() {
+  const { chosen, order, made, toggle } = useFilter();
+  const { notes } = useRoot();
+  const found = useFilteredNotes();
+  const row = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+
+  const seen = useRef<HTMLDivElement>(null);
+  const focused = useRef(false);
+
+  // A poll can take away the chip that has the focus. React says nothing of a blur that it causes itself.
+  useLayoutEffect(() => {
+    if (!focused.current || document.activeElement !== document.body) return;
+
+    focused.current = false;
+    focusHeading();
+  });
+
+  const measure = () => {
+    const { scrollLeft, clientWidth, scrollWidth } = row.current!;
+    setMore(scrollLeft + clientWidth < scrollWidth - 4);
+  };
+
+  // The tags and the width can change at any time.
+  useLayoutEffect(() => {
+    if (!row.current) return;
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(row.current);
+    // A row that has just come, as after a visit to a note on a phone, shows the last chosen tag, clear of the fade.
+    if (seen.current !== row.current) {
+      seen.current = row.current;
+      const last = row.current.querySelector(`[data-tag="${chosen.at(-1)}"]`);
+      if (last) row.current.scrollLeft += Math.max(0, last.getBoundingClientRect().right - row.current.getBoundingClientRect().right + 48);
+    }
+    measure();
+    return () => observer.disconnect();
+  });
+
+  if (chosen.length === 0) return null;
+
+  const shown = chosen.length === 1 && found.length <= few ? chosen : order;
+  const uses = countTags(found);
+  // No count of a chip is more than this one, so its digits, or two, give the room for a number that does not change with the choice.
+  const most = countTags(withTags(notes, chosen.slice(0, 1)));
+
+  const press = (tag: string, button: HTMLButtonElement) => {
+    flushSync(() => toggle(tag));
+    // A tag that is gone would take the focus with it.
+    if (!button.isConnected) focusHeading();
+  };
+
+  return (
+    <div
+      // A choice made anew starts at the start of the row.
+      key={`${made} ${order[0]}`}
+      ref={row}
+      role="group"
+      aria-label="Narrow by tag"
+      onScroll={measure}
+      onFocus={() => (focused.current = true)}
+      onBlur={() => (focused.current = false)}
+      // The fade says that there is more to the side.
+      data-more={more || undefined}
+      className="flex scroll-px-10 gap-1.5 overflow-x-auto px-3 py-1 [scrollbar-width:none] data-more:[mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)]"
+    >
+      {shown.map((tag) => {
+        const on = chosen.includes(tag);
+        const count = uses.get(tag) ?? 0;
+        const all = [...chosen, tag].map(nameOf).join(" and ");
+        // Not `disabled`, which would take the focus when a poll fades the chip.
+        const faded = !on && count === 0;
+
+        return (
+          <button
+            key={tag}
+            type="button"
+            data-tag={tag}
+            aria-disabled={faded || undefined}
+            aria-label={on ? `Remove ${nameOf(tag)}` : `Narrow to ${all}, ${countNotes(count)}`}
+            onClick={(event) => !faded && press(tag, event.currentTarget)}
+            className={`${chip} ${on ? "border-text bg-text text-bg" : "border-border text-muted not-aria-disabled:hover:border-faint aria-disabled:opacity-40 aria-disabled:forced-colors:border-[GrayText] aria-disabled:forced-colors:text-[GrayText]"}`}
+          >
+            <span className="max-w-48 truncate">{nameOf(tag)}</span>
+            {/* The number and the cross take the same room. */}
+            <span className="flex justify-center text-xs tabular-nums" style={{ width: `${Math.max(2, String(most.get(tag) ?? 0).length)}ch` }}>
+              {on ? <Icon d={cross} className="size-3" /> : <span className="text-faint">{count > 0 && count}</span>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
+
+const chip =
+  "flex h-11 min-w-11 flex-none cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-sm -outline-offset-2 aria-disabled:cursor-default pointer-fine:h-7 pointer-fine:min-w-0 pointer-fine:px-2.5 pointer-fine:text-xs";

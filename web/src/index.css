@@ -95,6 +95,15 @@ dialog:modal {
   overscroll-behavior: contain;
 }
 
+/* What stands left of the text from md up: the column of notes, and the docked panel. */
+html {
+  --beside: 18rem;
+}
+
+[data-docked] {
+  --beside: 31.5rem;
+}
+
 /* The scrim stays dark in either theme. */
 dialog::backdrop {
   overflow: hidden;
@@ -132,6 +141,26 @@ dialog::backdrop {
 
       @starting-style {
         translate: 0 100%;
+      }
+    }
+  }
+}
+
+/* The panel slides in from the left. Plain values, as for the search. */
+@media (prefers-reduced-motion: no-preference) {
+  .panel-dialog {
+    translate: -100% 0;
+    transition: translate, display, overlay;
+    transition-duration: 0.2s;
+    transition-timing-function: var(--ease-in);
+    transition-behavior: allow-discrete;
+
+    &[open] {
+      translate: 0 0;
+      transition-timing-function: var(--ease-out);
+
+      @starting-style {
+        translate: -100% 0;
       }
     }
   }
@@ -353,8 +382,9 @@ textarea,
     padding-bottom: max(0.25rem, env(safe-area-inset-bottom, 0px));
 
     @variant md {
-      @apply bottom-5 left-72 mx-auto flex-row items-end rounded-lg border py-3 pr-3 pl-5;
-      width: min(40rem, 100% - 21rem);
+      @apply bottom-5 mx-auto flex-row items-end rounded-lg border py-3 pr-3 pl-5;
+      left: var(--beside);
+      width: min(40rem, 100% - var(--beside) - 3rem);
     }
   }
 

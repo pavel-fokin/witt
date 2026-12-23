@@ -2,7 +2,7 @@ import { NavLink } from "react-router";
 import { Icon, trash } from "./icon";
 import { row } from "./user-menu";
 
-/** The way to the trash, above the user menu. */
+/** The way to the trash, above the user menu in the panel. */
 export function TrashLink() {
   return (
     <NavLink

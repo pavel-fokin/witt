@@ -1,16 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
-import { useRoot } from "../loaders";
 import { Icon, plus } from "./icon";
-import { SyncStatus } from "./sync-status";
-import { TrashLink } from "./trash-link";
 import { NoteList } from "./note-list";
+import { PanelButton, PanelContext } from "./panel";
+import { SyncStatus } from "./sync-status";
+import { ListHeading, TagRow } from "./tag-filter";
 import { buttonClass } from "./ui/button";
-import { UserMenu } from "./user-menu";
 
 /** The column of notes, from md up. Below md the home page shows the same. */
 export function Sidebar() {
-  const { username, signOut } = useRoot();
+  const { docked } = useContext(PanelContext);
   const { pathname } = useLocation();
   const list = useRef<HTMLElement>(null);
 
@@ -20,25 +19,23 @@ export function Sidebar() {
   }, [pathname]);
 
   return (
-    <div className="flex h-full flex-col gap-3 p-3">
-      <div className="flex items-center gap-2 pl-3">
-        <Link to="/" className="text-2xl font-semibold tracking-tight whitespace-nowrap app:hidden">
-          witt
-        </Link>
-        <Link to="/new" className={`${buttonClass("ghost")} ml-auto`}>
+    <div className="flex h-full flex-col">
+      {/* Without the dock this is the top left corner of the window. */}
+      <header className={`flex h-15 flex-none items-center gap-1 px-2 ${docked ? "" : "window-buttons:pl-20"}`}>
+        <PanelButton />
+        <ListHeading level="h2" className="flex-1 text-base" />
+        <Link to="/new" aria-label="New note" title="New note" className={`${buttonClass("ghost", "icon")} flex-none pointer-coarse:min-w-11`}>
           <Icon d={plus} />
-          New note
         </Link>
-      </div>
+      </header>
+      <TagRow />
 
-      {/* The list scrolls on its own, so the user menu stays put. Relative, so that its sr-only texts scroll in it and do not stretch the page. */}
-      <nav ref={list} aria-label="Notes" className="scroll-list relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      {/* The list scrolls on its own, so what is around it stays put. Relative, so that its sr-only texts scroll in it and do not stretch the page. */}
+      <nav ref={list} aria-label="Notes" data-list-scroll className="scroll-list relative min-h-0 flex-1 overflow-y-auto px-2 pt-2">
         <NoteList />
       </nav>
 
       <SyncStatus />
-      <TrashLink />
-      <UserMenu username={username} signOut={signOut} />
     </div>
   );
 }

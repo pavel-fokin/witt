@@ -3,15 +3,15 @@ import { useEffect, useEffectEvent } from "react";
 export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /**
- * Runs `action` when ⌘ (Ctrl elsewhere) and the letter are pressed anywhere on the page, even in a field.
- * The key is matched by its place on the keyboard, so it works in any layout. While `active` says no, the keys are left alone.
+ * Runs `action` when ⌘ (Ctrl elsewhere) and the key, a letter or a code such as "Backslash", are pressed anywhere on the
+ * page, even in a field. The key is matched by its place on the keyboard, so it works in any layout. While `active` says no, the keys are left alone.
  */
-export function useShortcut(letter: string, action: () => void, active: () => boolean = () => true) {
+export function useShortcut(key: string, action: () => void, active: () => boolean = () => true) {
   const run = useEffectEvent(action);
   const isActive = useEffectEvent(active);
 
   useEffect(() => {
-    const code = `Key${letter.toUpperCase()}`;
+    const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
 
     const onKey = (e: KeyboardEvent) => {
       const meta = isMac ? e.metaKey : e.ctrlKey;
@@ -25,5 +25,5 @@ export function useShortcut(letter: string, action: () => void, active: () => bo
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [letter]);
+  }, [key]);
 }
