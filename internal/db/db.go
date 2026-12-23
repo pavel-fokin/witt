@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 7
+const schemaVersion = 8
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -75,6 +75,7 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 		{from: 4, to: 5, change: func(s store) error { return s.exec(ctx, "ALTER TABLE notes ADD COLUMN deleted_at TEXT") }},
 		{from: 5, to: 6, change: func(s store) error { return s.addLinks(ctx) }},
 		{from: 6, to: 7, foreignKeysOff: true, change: func(s store) error { return s.addAccounts(ctx, path) }},
+		{from: 7, to: 8, change: func(s store) error { return s.moveToEvents(ctx, path) }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err
@@ -283,6 +284,153 @@ CREATE TABLE tokens (
 ) STRICT;
 INSERT INTO installation (id, user_id) SELECT 1, id FROM users WHERE username = 'local';
 `
+
+// moveToEvents is for version 8, where the history is a log of events: every
+// revision becomes one, and the notes are written from them. Nothing may be
+// lost, so what the events give is compared with what there was, and a
+// difference fails the migration. A copy of the database as it was is left next
+// to it.
+func (s store) moveToEvents(ctx context.Context, path string) error {
+	// The transaction keeps the others from writing until the copy is made.
+	if err := copyTo(ctx, path, path+".v7"); err != nil {
+		return fmt.Errorf("copy the database before changing it: %w", err)
+	}
+	// What refers to a missing row would be dropped without a word.
+	if err := s.checkForeignKeys(ctx); err != nil {
+		return err
+	}
+	notes, err := s.notesV7(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.exec(ctx, "DROP TABLE revisions; DROP TABLE notes;"+eventsChange); err != nil {
+		return err
+	}
+	for _, old := range notes {
+		if err := s.moveNote(ctx, old); err != nil {
+			// Another user may have a note with the same short id.
+			return fmt.Errorf("note %s (%s): %w", old.ShortID, old.ID, err)
+		}
+	}
+	return nil
+}
+
+// eventsChange has the tables of version 8, as schema.sql had them then. The
+// time of deletion has a new name, so that the queries of a witt that was
+// running before the change fail: they would pass by the log.
+const eventsChange = `
+CREATE TABLE events (
+    id           TEXT    PRIMARY KEY,
+    user_id      TEXT    NOT NULL REFERENCES users (id),
+    parent_id    TEXT    UNIQUE,
+    actor        TEXT    NOT NULL,
+    kind         TEXT    NOT NULL,
+    source       TEXT,
+    subject_type TEXT    NOT NULL,
+    subject_id   TEXT    NOT NULL,
+    payload      TEXT    NOT NULL,
+    created_at   TEXT    NOT NULL
+) STRICT;
+CREATE INDEX events_subject ON events (user_id, subject_type, subject_id);
+CREATE TABLE notes (
+    id             TEXT    PRIMARY KEY,
+    short_id       TEXT    NOT NULL,
+    user_id        TEXT    NOT NULL REFERENCES users (id),
+    revision       INTEGER NOT NULL,
+    tags           TEXT    NOT NULL DEFAULT '[]',
+    links          TEXT    NOT NULL DEFAULT '[]',
+    content        TEXT    NOT NULL,
+    updated_at     TEXT    NOT NULL,
+    trashed_at     TEXT,
+    text_event_id  TEXT    NOT NULL,
+    trash_event_id TEXT,
+    UNIQUE (user_id, short_id)
+) STRICT;
+`
+
+// noteV7 is a note of version 7 with its revisions, the oldest first.
+type noteV7 struct {
+	core.Note
+	revisions []core.Revision
+}
+
+// notesV7 reads all the notes of version 7, of every user, the deleted too.
+func (s store) notesV7(ctx context.Context) ([]noteV7, error) {
+	rows, err := s.q.QueryContext(ctx, `SELECT id, short_id, user_id, revision, content, updated_at, deleted_at FROM notes ORDER BY id`)
+	notes, err := scanAll(rows, err, func(r row) (n noteV7, err error) {
+		err = r.Scan(&n.ID, &n.ShortID, &n.UserID, &n.Revision, &n.Content, timeColumn{&n.UpdatedAt}, optionalTimeColumn{&n.DeletedAt})
+		return n, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i, n := range notes {
+		rows, err := s.q.QueryContext(ctx, `SELECT revision, content, reason, source, created_at FROM revisions WHERE note_id = ? ORDER BY revision`, n.ID)
+		notes[i].revisions, err = scanAll(rows, err, func(r row) (revision core.Revision, err error) {
+			err = r.Scan(&revision.Number, &revision.Content, textColumn{&revision.Reason}, textColumn{&revision.Source}, timeColumn{&revision.CreatedAt})
+			return revision, err
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return notes, nil
+}
+
+// moveNote records the events of a note of version 7, and compares what they
+// give with what it was. Only the time of its last change may differ, which
+// becomes that of the last revision. Its tags and links are not compared: they
+// are found in the text anew, as with every edit.
+func (s store) moveNote(ctx context.Context, old noteV7) error {
+	if len(old.revisions) == 0 {
+		return errors.New("the note has no revisions")
+	}
+	note := core.EmptyNote(old.UserID, old.ShortID)
+	note.ID = old.ID
+	var err error
+	for _, revision := range old.revisions {
+		revision.Actor = core.ActorOfSource(revision.Source, old.UserID)
+		if note, err = s.Record(ctx, note.TextEvent(revision)); err != nil {
+			return fmt.Errorf("revision %d: %w", revision.Number, err)
+		}
+	}
+	if old.Deleted() {
+		// Only the person deletes, and only on the page.
+		actor := core.ActorOfSource(core.SourceWeb, old.UserID)
+		if _, err := s.Record(ctx, note.TrashEvent(core.NoteDeleted, actor, core.SourceWeb, old.DeletedAt)); err != nil {
+			return err
+		}
+	}
+
+	got, err := scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE id = ?`, old.ID))
+	if err != nil {
+		return err
+	}
+	if !sameAsV7(got, old.Note) {
+		return errors.New("the note would change")
+	}
+	revisions, err := s.Revisions(ctx, old.UserID, old.ID)
+	if err != nil {
+		return err
+	}
+	slices.Reverse(revisions)
+	if !slices.EqualFunc(revisions, old.revisions, sameRevision) {
+		return errors.New("the revisions of the note would change")
+	}
+	return nil
+}
+
+// sameAsV7 reports whether a note is as it was, but for the time of its last
+// change and what is found in its text.
+func sameAsV7(note, old core.Note) bool {
+	return note.ShortID == old.ShortID && note.UserID == old.UserID && note.Revision == old.Revision &&
+		note.Content == old.Content && note.DeletedAt.Equal(old.DeletedAt)
+}
+
+// sameRevision compares what a revision of version 7 keeps in version 8.
+func sameRevision(a, b core.Revision) bool {
+	return a.Number == b.Number && a.Content == b.Content && a.Reason == b.Reason && a.Source == b.Source && a.CreatedAt.Equal(b.CreatedAt)
+}
 
 // copyTo copies the database in a file to another file, replacing it. The copy
 // gets its name only when it is whole.

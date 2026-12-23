@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pavel-fokin/witt/internal/core"
 )
@@ -30,11 +31,12 @@ type note struct {
 }
 
 type revision struct {
-	Number    int       `json:"number"`
-	Content   string    `json:"content"`
-	Reason    string    `json:"reason"`
-	Source    string    `json:"source"`
-	CreatedAt time.Time `json:"createdAt"`
+	Number    int        `json:"number"`
+	Content   string     `json:"content"`
+	Reason    string     `json:"reason"`
+	Source    string     `json:"source"`
+	Actor     core.Actor `json:"actor,omitzero"` // archives made before have none
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 // Write writes the archive of the notes.
@@ -44,7 +46,7 @@ func Write(w io.Writer, notes []core.NoteHistory) error {
 	for i, n := range notes {
 		all[i] = note{ID: n.Note.ShortID, Revisions: make([]revision, len(n.Revisions))}
 		for j, r := range n.Revisions {
-			all[i].Revisions[j] = revision{r.Number, r.Content, r.Reason, r.Source, r.CreatedAt}
+			all[i].Revisions[j] = revision{r.Number, r.Content, r.Reason, r.Source, r.Actor, r.CreatedAt}
 		}
 		file, err := z.Create("notes/" + n.Note.ShortID + ".md")
 		if err != nil {
@@ -87,6 +89,10 @@ func Read(r io.ReaderAt, size int64) ([]core.NoteHistory, error) {
 	if err != nil {
 		return nil, invalid(err)
 	}
+	// Checked first: the decoder replaces broken bytes.
+	if !utf8.Valid(text) {
+		return nil, core.Errorf(core.Invalid, "the text of the archive is not UTF-8")
+	}
 	var d data
 	if err := json.Unmarshal(text, &d); err != nil {
 		return nil, invalid(err)
@@ -103,7 +109,7 @@ func Read(r io.ReaderAt, size int64) ([]core.NoteHistory, error) {
 		notes[i].Note.ShortID = n.ID
 		for _, r := range n.Revisions {
 			notes[i].Revisions = append(notes[i].Revisions, core.Revision{
-				Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, CreatedAt: r.CreatedAt,
+				Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, Actor: r.Actor, CreatedAt: r.CreatedAt,
 			})
 		}
 	}

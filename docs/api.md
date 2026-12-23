@@ -101,15 +101,17 @@ with it acts as that user and sees only that user's notes. If
   `WWW-Authenticate: Bearer realm="witt"`.
 - A request with neither the header nor a session gets 401.
 - The token works only under `/api`, not for the page.
-- Revisions made with the token have the source `api`. Those made
-  through the page have `web`.
+- Revisions made with the token have the source `api` and an agent
+  without a name as the author. Those made through the page have `web`
+  and the person.
 - A write request whose `Origin` or `Sec-Fetch-Site` header says it
   comes from another site gets 403. A program should send neither.
 
 ## Conventions
 
 - Bodies are JSON. A request with a body must have
-  `Content-Type: application/json`, or it gets 415.
+  `Content-Type: application/json`, or it gets 415. A body that is not
+  valid UTF-8 gets 400, and nothing changes.
 - An error is answered with its status and `{"error": "<message>"}`. The
   message is for a person.
 
@@ -272,8 +274,24 @@ Returns an array of `RevisionSummary`, the newest first.
 
 Returns all revisions with their content, the oldest first, as an array of
 `{"number": 1, "content": "<markdown>", "reason": "", "source": "cli",
-"createdAt": "2026-12-16T10:15:30.000Z"}`. One witt reads it from another
-to sync. Answers 404 for an unknown note.
+"actor": {"type": "agent", "id": "claude-code"}, "createdAt":
+"2026-12-16T10:15:30.000Z"}`. One witt reads it from another to sync.
+Answers 404 for an unknown note.
+
+`actor` is who made the revision:
+
+| `actor`                                 | Who                             |
+| --------------------------------------- | ------------------------------- |
+| `{"type": "user", "id": "<uuid>"}`      | The person                      |
+| `{"type": "agent", "id": "<name>"}`     | An agent that ran the CLI       |
+| `{"type": "agent"}`                     | A program with the API token    |
+| `{"type": "witt"}`                      | witt itself, for what sync makes |
+| `{"type": "unknown"}`                   | Not known                       |
+
+A name has lowercase letters, digits and hyphens, at most 64.
+
+The author in a request is recorded as the sender says and is not
+checked, but for the person the id of the token's owner is recorded.
 
 ### `POST /api/notes/{id}/revisions`
 
@@ -281,13 +299,16 @@ Adds revisions that another witt made, as it reads them from `GET
 /api/notes/{id}/history`. The body is `{"after": <m>, "revisions": [{"number":
 <m+1>, "content": "<markdown>", "reason": "", "source": "cli", "createdAt":
 "2026-12-16T10:15:30.000Z"}, ...]}`. The revisions keep their content
-exactly as sent, and their reason, source and time, and are numbered `m+1`, `m+2` and so on. `after` is the
+exactly as sent, and their reason, source and time, and are numbered
+`m+1`, `m+2` and so on. Each may have an `actor`, which is kept too.
+Without one it gets the one that its source tells: `web` the person,
+`api` an agent without a name, otherwise unknown. `after` is the
 revision that the note has now. If `after` is 0, the note is made, with
 `id` as its id, which must be a short id. Answers 201 with the `Note` when
 it made the note, 200 when it added to one. The answer is 400 for an id
 that is not a short id, no revisions, numbers that do not follow `after`,
-an unknown `source`, a `createdAt` that is not a date in this form, or
-blank content, and 409 if the note is not at revision `after` (a
+an unknown `source` or `actor`, a `createdAt` that is not a date in this
+form, or blank content, and 409 if the note is not at revision `after` (a
 missing note is at 0) or the id is taken by another note.
 
 ### `GET /api/notes/{id}/revisions/{number}`

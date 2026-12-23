@@ -48,6 +48,32 @@ arguments are errors. So is `witt` alone, which shows the usage.
   database users with passwords, and leaves it as it was in `witt.db.v6`.
   Install the CLI and the app together (`just install`): the first one
   to run upgrades the database, and the other one then refuses it.
+- From version 7, which kept the revisions in a table of their own, the
+  first command also moves them into the log of events (see Events),
+  and leaves the database as it was in `witt.db.v7`. Every revision
+  keeps its number, text, reason, source and time, and each note in the
+  trash the time it was deleted. The time of a note's last change becomes
+  that of its last revision, and its tags and links those of its text. If
+  anything else would change, such as a text that is not UTF-8, the
+  command fails and the database stays as it was.
+- If the error is `note 7k3mx9 (<id>): revision 2: the text is not UTF-8`,
+  copy `witt.db` to a safe place and correct that text with `sqlite3`. Take
+  the long `<id>` from the error, as another user may have a note `7k3mx9`:
+
+  ```sh
+  sqlite3 witt.db "SELECT writefile('text.md', content) FROM revisions
+    WHERE note_id = '<id>' AND revision = 2"
+  # save text.md as UTF-8, then
+  sqlite3 witt.db "UPDATE revisions
+    SET content = rtrim(CAST(readfile('text.md') AS TEXT), char(10))
+    WHERE note_id = '<id>' AND revision = 2;
+    UPDATE notes SET content = (SELECT content FROM revisions
+      WHERE note_id = notes.id AND revision = notes.revision)
+    WHERE id = '<id>'"
+  ```
+
+  The second `UPDATE` is for the note's last revision, whose text is in
+  `notes` too. A `the reason is not UTF-8` is in the column `reason`.
 
 ## Notes
 
@@ -71,6 +97,8 @@ id: 7k3mx9
 
 - `create` and `write` read the content from stdin. Blank lines around
   it are dropped. No content, or a terminal as stdin, is an error.
+- Text is UTF-8. A content, edit or reason that is not is refused, also
+  inside the JSON of `patch` and of an imported file.
 - Frontmatter with an id at the start of the input is dropped, so the
   output of `read` can be passed to `write`. A leading `---` block
   without an id, one that is never closed or one that is not valid YAML
@@ -142,6 +170,26 @@ id: 7k3mx9
 - To bring an old revision back, pass it to `write`. That makes a new
   revision.
 
+## Events
+
+- The revisions, and the deletions and restores in the trash, are events
+  in one log, and the notes follow from it. An event has its author: the
+  person, an agent, `witt` itself for what a sync makes, or unknown.
+  Nothing prints it.
+- A command finds the agent that runs it in the environment, the first of
+  these that is there:
+  1. `AI_AGENT`, which Claude Code sets: what is before the first `_`, in
+     lowercase, if that is letters, digits and hyphens, at most 64.
+  2. `CODEX_THREAD_ID`, which Codex sets: the agent is `codex`.
+  3. `ANTIGRAVITY_AGENT`, which Antigravity sets: the agent is
+     `antigravity`.
+
+  Otherwise the author is unknown, not the person. It is what the
+  environment says, not a proof: an agent that another agent starts can
+  come out as the other.
+- On the page and in the app the author is the person, and with the API
+  token an agent without a name.
+
 ## Export and import
 
 `export` saves all the notes with their history to one new file, and
@@ -153,7 +201,9 @@ id: 7k3mx9
   the sync before it failed or stopped, some notes of the server can be
   missing: export again, to another file.
 - The file is a zip. `witt.json` has every note: its id, and each
-  revision's number, content, reason, source and time. `notes/<id>.md`
+  revision's number, content, reason, source, author and time, the author
+  as in `api.md`. A revision without an author, as in a file made before
+  they were recorded, gets the one that its source tells. `notes/<id>.md`
   is the current text as `read` prints it, for people to read. `import`
   ignores it, so edits to it change nothing.
 - `import` keeps the ids, the revisions and their times. It prints
@@ -190,10 +240,12 @@ skipped. A missing `url` or `token`, or another key, is an error.
   alone does not make it non-zero. A write is saved locally whether or not
   the sync works.
 - A note keeps its id and all its revisions on both sides. A revision
-  made by the CLI keeps the source `cli` on the server.
+  made by the CLI keeps the source `cli` on the server, and keeps its
+  author.
 - A note changed on both sides becomes the server's version. The local
-  text is saved as a new note tagged `conflict`, which names the original
-  id, and stderr names both ids. A note with the same id on both sides
+  edits are saved as a new note, with each of them in its history, then
+  one by `witt` that tags it `conflict` and names the original id, and
+  stderr names both ids. A note with the same id on both sides
   but a different first revision is left as it is on both, and stderr
   names the id.
 - Warnings go to stderr only. stdout is the same with and without a

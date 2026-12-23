@@ -290,6 +290,15 @@ func TestUpdateRefuses(t *testing.T) {
 	equal(t, "content", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["content"], any("one"))
 }
 
+func TestTextOfOtherSpacesAloneIsNoContent(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	equal(t, "create", c.refused(c.send("POST", "/api/notes", `{"content":"\u00a0\u2003"}`), 400), "no content")
+	equal(t, "write", c.refused(c.send("PUT", "/api/notes/"+id, `{"content":"\u00a0","revision":1}`), 400), "no content")
+	c.refused(c.send("PATCH", "/api/notes/"+id, `{"revision":1,"edits":[{"op":"replace","old_text":"one","new_text":"\u00a0"}]}`), 400)
+	equal(t, "revision", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["revision"], any(1.0))
+}
+
 func TestStaleUpdateIsAConflict(t *testing.T) {
 	c := newClient(t, built)
 	id := c.create("one")
@@ -367,7 +376,10 @@ func TestFullHistory(t *testing.T) {
 	equal(t, "second content", history[1]["content"], any("two"))
 	equal(t, "second reason", history[1]["reason"], any("second"))
 	equal(t, "createdAt", history[1]["createdAt"] != nil, true)
-	equal(t, "fields", len(history[1]), 5)
+	author := history[1]["actor"].(map[string]any)
+	equal(t, "author", author["type"], any("user"))
+	equal(t, "author id", author["id"], any(c.app.User().ID.String()))
+	equal(t, "fields", len(history[1]), 6)
 }
 
 func TestFullHistoryNotFound(t *testing.T) {

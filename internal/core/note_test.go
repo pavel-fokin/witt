@@ -43,11 +43,11 @@ func TestAppendKeepsTheRevisionAsMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Revision{NoteID: note.ID, Number: 1, Tags: []string{"work"}, Content: content, Reason: "why", Source: SourceAPI, CreatedAt: at}
+	want := Revision{NoteID: note.ID, Number: 1, Content: content, Reason: "why", Source: SourceAPI, Actor: Actor{Type: ActorAgent}, CreatedAt: at}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("revision = %+v, want %+v", got, want)
 	}
-	if note.Revision != 1 || note.Content != want.Content || !reflect.DeepEqual(note.Tags, want.Tags) || !note.UpdatedAt.Equal(at) {
+	if note.Revision != 1 || note.Content != want.Content || !reflect.DeepEqual(note.Tags, []string{"work"}) || !note.UpdatedAt.Equal(at) {
 		t.Errorf("note = %+v, want it at the revision", note)
 	}
 }
@@ -58,6 +58,9 @@ func TestAppendRefusesWhatWittWouldNotMake(t *testing.T) {
 		"the same number":  {Number: 1, Content: "text"},
 		"unknown source":   {Number: 2, Content: "text", Source: "mobile"},
 		"no content":       {Number: 2, Content: " \n"},
+		"broken text":      {Number: 2, Content: "a\xffb"},
+		"broken reason":    {Number: 2, Content: "text", Reason: "a\xffb"},
+		"unknown author":   {Number: 2, Content: "text", Actor: Actor{Type: "robot"}},
 	} {
 		note := Note{Revision: 1, Content: "one"}
 		_, err := note.Append(revision)

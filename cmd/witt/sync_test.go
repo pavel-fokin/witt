@@ -79,6 +79,14 @@ func TestSyncCreateReachesTheServer(t *testing.T) {
 		t.Fatalf("server note = %+v, %v", note, err)
 	}
 	equal(t, "source on the server", firstSource(t, server, id), core.SourceCLI)
+
+	c.setenv("AI_AGENT", "claude-code_2-1-357_agent")
+	c.witt("# Made by an agent\n", "write", id)
+	revisions, err := server.History(t.Context(), id)
+	if err != nil || len(revisions) != 2 {
+		t.Fatalf("server history = %+v, %v", revisions, err)
+	}
+	equal(t, "author on the server", revisions[0].Actor, core.Actor{Type: core.ActorAgent, ID: "claude-code"})
 }
 
 func firstSource(t *testing.T, a *app.App, id string) string {

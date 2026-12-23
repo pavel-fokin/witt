@@ -39,7 +39,7 @@ func TestNoteLinksFollowItsContent(t *testing.T) {
 	if !slices.Equal(note.Links, []string{"aaaaaa"}) {
 		t.Errorf("new note links = %q, want [aaaaaa]", note.Links)
 	}
-	first := note.Snapshot("", SourceCLI, at)
+	first := note.Snapshot("", Actor{}, SourceCLI, at)
 	if _, err := note.Edit("[b](witt://notes/bbbbbb) [me](witt://notes/"+note.ShortID+")", at); err != nil {
 		t.Fatal(err)
 	}

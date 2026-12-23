@@ -22,13 +22,16 @@ const localUsername = "local"
 type App struct {
 	store  core.Store
 	user   core.User
-	source string // recorded in the revisions this App makes
+	source string // recorded in the events this App makes
+	// actor is who makes the changes, the zero Actor for the one that the source
+	// tells.
+	actor core.Actor
 }
 
 // New returns an App for the installation's user, who is created in a new
 // store as a user named "local" without a password. The source is one of the
-// core.Source constants, or "" if unknown. Every revision the App makes has
-// it.
+// core.Source constants, or "" if unknown. Every change the App makes has
+// it, and the author that core.ActorOfSource gives for it.
 func New(ctx context.Context, store core.Store, source string) (*App, error) {
 	user, err := store.Installation(ctx)
 	if errors.Is(err, core.ErrNotFound) {
@@ -70,12 +73,27 @@ func (a *App) ForUser(user core.User) *App {
 	return &other
 }
 
-// WithSource returns an App on the same notes whose revisions have another
-// source.
+// WithSource returns an App on the same notes whose changes have another
+// source, and the author that it tells.
 func (a *App) WithSource(source string) *App {
 	other := *a
-	other.source = source
+	other.source, other.actor = source, core.Actor{}
 	return &other
+}
+
+// WithActor returns an App on the same notes whose changes are by the actor.
+func (a *App) WithActor(actor core.Actor) *App {
+	other := *a
+	other.actor = actor
+	return &other
+}
+
+// author returns who makes the changes of this App.
+func (a *App) author() core.Actor {
+	if a.actor == (core.Actor{}) {
+		return core.ActorOfSource(a.source, a.user.ID)
+	}
+	return a.actor
 }
 
 // User returns the user the App acts as.
@@ -88,29 +106,24 @@ func (a *App) Create(ctx context.Context, content, reason string) (core.Note, er
 	if err != nil {
 		return core.Note{}, err
 	}
-	err = a.store.InTx(ctx, func(s core.Store) error {
-		return a.create(ctx, s, &note, reason, now)
-	})
-	return note, err
+	return create(ctx, a.store, note, note.Snapshot(reason, a.author(), a.source, now))
 }
 
-// create saves a new note with its first revision. If the short id is taken,
-// the note gets another.
-func (a *App) create(ctx context.Context, s core.Store, note *core.Note, reason string, now time.Time) error {
-	err := s.CreateNote(ctx, *note)
+// create records the first revision of a new note and returns the note. If the
+// short id is taken, the note gets another.
+func create(ctx context.Context, s core.Store, note core.Note, revision core.Revision) (core.Note, error) {
+	event := note.TextEvent(revision)
+	made, err := s.Record(ctx, event)
 	for errors.Is(err, core.ErrShortIDTaken) {
-		note.ChangeShortID()
-		err = s.CreateNote(ctx, *note)
+		event.Payload.ShortID = core.NewShortID()
+		made, err = s.Record(ctx, event)
 	}
-	if err != nil {
-		return err
-	}
-	return s.CreateRevision(ctx, note.Snapshot(reason, a.source, now))
+	return made, err
 }
 
 // Append adds revisions that another witt made to a note, numbered from
-// after+1, with their content, reason, source and time. After 0 creates the
-// note with the id. If the note is not at revision after, nothing changes.
+// after+1, with their content, reason, source, author and time. After 0 creates
+// the note with the id. If the note is not at revision after, nothing changes.
 func (a *App) Append(ctx context.Context, id string, after int, revisions []core.Revision) (core.Note, error) {
 	if !core.ValidShortID(id) {
 		return core.Note{}, core.Errorf(core.Invalid, "%q is not a note id", id)
@@ -130,11 +143,7 @@ func (a *App) Append(ctx context.Context, id string, after int, revisions []core
 		if note.Revision != after {
 			return core.Errorf(core.Conflict, "the note %q is at revision %d, not %d", id, note.Revision, after)
 		}
-		save := s.SetNote
-		if after == 0 {
-			save = s.CreateNote
-		}
-		result, err = appendRevisions(ctx, s, note, revisions, save)
+		result, err = appendRevisions(ctx, s, note, revisions)
 		return err
 	})
 	if err != nil {
@@ -144,9 +153,9 @@ func (a *App) Append(ctx context.Context, id string, after int, revisions []core
 }
 
 // ResolveConflict is for a note changed both here and elsewhere since revision
-// common. It keeps the note's text in a new note, which it returns, and makes
-// the revisions after common the ones made elsewhere, as Append does. If
-// another sync has done that already, nothing changes.
+// common. It keeps the local edits after common in a new note, which it returns,
+// and makes the revisions after common the ones made elsewhere, as Append does.
+// If another sync has done that already, nothing changes.
 func (a *App) ResolveConflict(ctx context.Context, id string, common int, theirs []core.Revision) (core.Note, error) {
 	var kept core.Note
 	err := a.store.InTx(ctx, func(s core.Store) error {
@@ -158,7 +167,7 @@ func (a *App) ResolveConflict(ctx context.Context, id string, common int, theirs
 			return core.Errorf(core.Invalid, "the note %q has no revision %d to keep, the last is %d", id, common, note.Revision)
 		}
 		if len(theirs) > 0 {
-			next, err := s.Revision(ctx, note.ID, common+1)
+			next, err := s.Revision(ctx, a.user.ID, note.ID, common+1)
 			if err != nil {
 				return err
 			}
@@ -166,22 +175,14 @@ func (a *App) ResolveConflict(ctx context.Context, id string, common int, theirs
 				return core.Errorf(core.Conflict, "the conflict in the note %q is already resolved", id)
 			}
 		}
-		now := now()
-		text := note.Content + "\n\nConflict copy of " + id + ", changed here and on the server. #conflict"
-		if kept, err = core.NewNote(a.user.ID, text, now); err != nil {
+		if kept, err = a.keep(ctx, s, note, common); err != nil {
 			return err
 		}
-		if err := a.create(ctx, s, &kept, "sync: conflict with "+id, now); err != nil {
-			return err
-		}
-		base, err := s.Revision(ctx, note.ID, common)
+		base, err := s.DeleteRevisionsAfter(ctx, a.user.ID, note.ID, common)
 		if err != nil {
 			return err
 		}
-		if err := s.DeleteRevisionsAfter(ctx, note.ID, common); err != nil {
-			return err
-		}
-		_, err = appendRevisions(ctx, s, note.At(base), theirs, s.SetNote)
+		_, err = appendRevisions(ctx, s, base, theirs)
 		return err
 	})
 	if err != nil {
@@ -190,24 +191,48 @@ func (a *App) ResolveConflict(ctx context.Context, id string, common int, theirs
 	return kept, nil
 }
 
-// appendRevisions saves revisions made elsewhere that follow the note's own.
-// save writes the note as it is after them, before the revisions are written.
-func appendRevisions(ctx context.Context, s core.Store, note core.Note, revisions []core.Revision, save func(context.Context, core.Note) error) (core.Note, error) {
-	if len(revisions) == 0 {
-		return core.Note{}, core.Errorf(core.Invalid, "no revisions to append")
+// keep makes a new note of the edits of a note after revision common, each as
+// it was made, and one more by witt that says where they are from.
+func (a *App) keep(ctx context.Context, s core.Store, note core.Note, common int) (core.Note, error) {
+	all, err := s.Revisions(ctx, a.user.ID, note.ID)
+	if err != nil {
+		return core.Note{}, err
 	}
-	own := make([]core.Revision, len(revisions))
-	for i, revision := range revisions {
-		var err error
-		if own[i], err = note.Append(revision); err != nil {
+	slices.Reverse(all)
+	edits := append(all[common:], core.Revision{
+		Content:   note.Content + "\n\nConflict copy of " + note.ShortID + ", changed here and on the server. #conflict",
+		Reason:    "sync: conflict with " + note.ShortID,
+		Source:    a.source,
+		Actor:     core.Actor{Type: core.ActorWitt},
+		CreatedAt: now(),
+	})
+
+	edits[0].Number = 1
+	kept, err := create(ctx, s, core.EmptyNote(a.user.ID, core.NewShortID()), edits[0])
+	if err != nil {
+		return core.Note{}, err
+	}
+	for i, revision := range edits[1:] {
+		revision.Number = i + 2
+		if kept, err = s.Record(ctx, kept.TextEvent(revision)); err != nil {
 			return core.Note{}, err
 		}
 	}
-	if err := save(ctx, note); err != nil {
-		return core.Note{}, err
+	return kept, nil
+}
+
+// appendRevisions records revisions made elsewhere that follow the note's own,
+// and returns the note after them.
+func appendRevisions(ctx context.Context, s core.Store, note core.Note, revisions []core.Revision) (core.Note, error) {
+	if len(revisions) == 0 {
+		return core.Note{}, core.Errorf(core.Invalid, "no revisions to append")
 	}
-	for _, revision := range own {
-		if err := s.CreateRevision(ctx, revision); err != nil {
+	for _, revision := range revisions {
+		own, err := note.Append(revision)
+		if err != nil {
+			return core.Note{}, err
+		}
+		if note, err = s.Record(ctx, note.TextEvent(own)); err != nil {
 			return core.Note{}, err
 		}
 	}
@@ -237,7 +262,7 @@ func (a *App) Revision(ctx context.Context, id string, number int) (core.Note, c
 	if err != nil {
 		return core.Note{}, core.Revision{}, err
 	}
-	revision, err := a.store.Revision(ctx, note.ID, number)
+	revision, err := a.store.Revision(ctx, a.user.ID, note.ID, number)
 	if errors.Is(err, core.ErrNotFound) {
 		err = core.Errorf(core.NotFound, "the note %q has no revision %d, the last is %d", id, number, note.Revision)
 	}
@@ -250,7 +275,7 @@ func (a *App) History(ctx context.Context, id string) ([]core.Revision, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a.store.Revisions(ctx, note.ID)
+	return a.store.Revisions(ctx, a.user.ID, note.ID)
 }
 
 // Base is the state of a note that an edit started from. A zero field is not
@@ -314,8 +339,8 @@ func (a *App) Patch(ctx context.Context, id string, base Base, edits []core.Edit
 	return PatchResult{note.ShortID, note.Revision, core.ContentHash(note.Content), changed, edits}, nil
 }
 
-// change saves what edit does to a note, together with a revision, if edit
-// reports that the note has changed. It returns the note as it is after that.
+// change records the revision that edit gives a note, if edit reports that the
+// note has changed. It returns the note as it is after that.
 func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Note, time.Time) (bool, error)) (core.Note, error) {
 	var result core.Note
 	err := a.store.InTx(ctx, func(s core.Store) error {
@@ -329,10 +354,8 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 		if err != nil || !changed {
 			return err
 		}
-		if err := s.UpdateNote(ctx, note); err != nil {
-			return err
-		}
-		return s.CreateRevision(ctx, note.Snapshot(reason, a.source, now))
+		result, err = s.Record(ctx, note.TextEvent(note.Snapshot(reason, a.author(), a.source, now)))
+		return err
 	})
 	if err != nil {
 		return core.Note{}, err
@@ -379,7 +402,7 @@ func (a *App) Export(ctx context.Context) ([]core.NoteHistory, error) {
 			return err
 		}
 		for _, note := range notes {
-			revisions, err := s.Revisions(ctx, note.ID)
+			revisions, err := s.Revisions(ctx, a.user.ID, note.ID)
 			if err != nil {
 				return err
 			}
@@ -423,25 +446,28 @@ const trashDays = 30
 // Delete puts a note in the trash, as deleted at the time. Its text and
 // revisions stay.
 func (a *App) Delete(ctx context.Context, id string, at time.Time) error {
-	err := a.store.SetDeletedAt(ctx, a.user.ID, id, at)
-	if errors.Is(err, core.ErrNotFound) {
-		return core.Errorf(core.NotFound, "no note with id %q", id)
-	}
-	return err
+	return a.store.InTx(ctx, func(s core.Store) error {
+		note, err := a.note(ctx, s, id)
+		if err != nil {
+			return err
+		}
+		_, err = s.Record(ctx, note.TrashEvent(core.NoteDeleted, a.author(), a.source, at))
+		return err
+	})
 }
 
 // Restore takes a note out of the trash and returns it.
 func (a *App) Restore(ctx context.Context, id string) (core.Note, error) {
 	var note core.Note
 	err := a.store.InTx(ctx, func(s core.Store) error {
-		err := s.ClearDeletedAt(ctx, a.user.ID, id)
+		deleted, err := s.DeletedNote(ctx, a.user.ID, id)
 		if errors.Is(err, core.ErrNotFound) {
 			return core.Errorf(core.NotFound, "no deleted note with id %q", id)
 		}
 		if err != nil {
 			return err
 		}
-		note, err = s.Note(ctx, a.user.ID, id)
+		note, err = s.Record(ctx, deleted.TrashEvent(core.NoteRestored, a.author(), a.source, now()))
 		return err
 	})
 	return note, err

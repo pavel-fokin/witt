@@ -114,9 +114,20 @@ func syncTwice(t *testing.T, local *app.App, server *app.App, c *Client) []strin
 	return warnings
 }
 
+// same fails if the two do not have the same notes. The person has another id
+// in each.
 func same(t *testing.T, local, server *app.App) {
 	t.Helper()
 	l, s := notes(t, local), notes(t, server)
+	for _, all := range []map[string][]core.Revision{l, s} {
+		for _, revisions := range all {
+			for i := range revisions {
+				if revisions[i].Actor.Type == core.ActorUser {
+					revisions[i].Actor.ID = ""
+				}
+			}
+		}
+	}
 	if !reflect.DeepEqual(l, s) {
 		t.Fatalf("local %+v\nserver %+v", l, s)
 	}
@@ -183,7 +194,7 @@ func TestSyncPullsServerNote(t *testing.T) {
 	if err != nil || got.Revision != 2 || got.Content != "changed" {
 		t.Fatalf("note %+v, %v", got, err)
 	}
-	if history := notes(t, local)[n.ShortID]; history[0].Source != core.SourceAPI || history[0].Tags[0] != "idea" {
+	if history := notes(t, local)[n.ShortID]; history[0].Source != core.SourceAPI || !slices.Contains(core.FindTags(history[0].Content), "idea") {
 		t.Fatalf("history %+v", history)
 	}
 }

@@ -100,11 +100,11 @@ func (p *pair) sync(ctx context.Context, a *app.App, c *Client) (string, error) 
 	localDeleted := p.local != nil && p.local.Deleted()
 	switch {
 	case serverDeleted && p.local != nil && !localDeleted:
-		return "", a.Delete(ctx, p.id, p.server.DeletedAt)
+		return "", thePerson(a).Delete(ctx, p.id, p.server.DeletedAt)
 	case serverDeleted, localDeleted && p.server == nil:
 		return "", nil
 	case localDeleted:
-		if _, err := a.Restore(ctx, p.id); err != nil {
+		if _, err := thePerson(a).Restore(ctx, p.id); err != nil {
 			return "", err
 		}
 	}
@@ -149,6 +149,10 @@ func (p *pair) sync(ctx context.Context, a *app.App, c *Client) (string, error) 
 	}
 	return p.resolve(ctx, a, c, mine, theirs)
 }
+
+// thePerson returns the App that records what sync copies from the server's
+// trash: only the person deletes and restores, and only on the page.
+func thePerson(a *app.App) *app.App { return a.WithSource(core.SourceWeb) }
 
 // resolve handles a note whose last common revision differs on the two sides.
 // If even revision 1 differs, they are two notes with the same id, and both

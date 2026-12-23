@@ -74,11 +74,12 @@ type patchJSON struct {
 // fullRevisionJSON is a revision with its content, as one witt sends it to
 // another.
 type fullRevisionJSON struct {
-	Number    int    `json:"number"`
-	Content   string `json:"content"`
-	Reason    string `json:"reason"`
-	Source    string `json:"source"`
-	CreatedAt string `json:"createdAt"`
+	Number    int        `json:"number"`
+	Content   string     `json:"content"`
+	Reason    string     `json:"reason"`
+	Source    string     `json:"source"`
+	Actor     core.Actor `json:"actor,omitzero"` // who made it, optional
+	CreatedAt string     `json:"createdAt"`
 }
 
 // appendJSON is what another witt sends to add revisions to a note.
@@ -113,7 +114,7 @@ func toRevisionSummary(r core.Revision) revisionSummaryJSON {
 }
 
 func toFullRevision(r core.Revision) fullRevisionJSON {
-	return fullRevisionJSON{r.Number, r.Content, r.Reason, r.Source, timestamp(r.CreatedAt)}
+	return fullRevisionJSON{r.Number, r.Content, r.Reason, r.Source, r.Actor, timestamp(r.CreatedAt)}
 }
 
 // toRevisions reads the revisions that another witt sent.
@@ -124,7 +125,7 @@ func toRevisions(in []fullRevisionJSON) ([]core.Revision, error) {
 		if err != nil {
 			return nil, core.Errorf(core.Invalid, "The time of revision %d is not a date like 2026-12-16T10:15:30.000Z.", r.Number)
 		}
-		out[i] = core.Revision{Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, CreatedAt: created}
+		out[i] = core.Revision{Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, Actor: r.Actor, CreatedAt: created}
 	}
 	return out, nil
 }

@@ -101,7 +101,7 @@ witt.app shows the same notes in a window of its own, without a running
 `witt serve`. It is not in the releases yet: `just install` builds it into
 `~/Applications`, together with the CLI. Update both at once, since they
 share the database: the first command of a new version brings it up to
-date and leaves the old one as `witt.db.v6` next to it, and an older
+date and leaves the old one as `witt.db.v7` next to it, and an older
 witt refuses it. The app needs no sign-in. It opens `~/.witt`: a `WITT_HOME` set in the
 shell does not reach an app started from the Dock.
 
@@ -133,8 +133,9 @@ touches the network.
   exits as it would have and prints a warning on stderr.
 - A note keeps its id and every revision on both sides.
 - If a note was changed on both sides, the server's version stays in
-  the note. Your local text is saved as a new note tagged `#conflict`,
-  which names the original id. witt does not merge them.
+  the note. Your local edits are saved, with their history, as a new note
+  tagged `#conflict`, which names the original id. witt does not merge
+  them.
 - If two different notes have the same id, witt skips that note and
   says so on stderr.
 

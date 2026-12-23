@@ -57,11 +57,12 @@ type summaryJSON struct {
 }
 
 type revisionJSON struct {
-	Number    int    `json:"number"`
-	Content   string `json:"content"`
-	Reason    string `json:"reason"`
-	Source    string `json:"source"`
-	CreatedAt string `json:"createdAt"`
+	Number    int        `json:"number"`
+	Content   string     `json:"content"`
+	Reason    string     `json:"reason"`
+	Source    string     `json:"source"`
+	Actor     core.Actor `json:"actor,omitzero"`
+	CreatedAt string     `json:"createdAt"`
 }
 
 // Notes lists the notes on the server, the deleted ones too.
@@ -98,7 +99,7 @@ func (c *Client) History(ctx context.Context, id string) ([]core.Revision, error
 		if err != nil {
 			return nil, fmt.Errorf("revision %d: bad time %q", r.Number, r.CreatedAt)
 		}
-		revisions[i] = core.Revision{Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, CreatedAt: t}
+		revisions[i] = core.Revision{Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, Actor: r.Actor, CreatedAt: t}
 	}
 	return revisions, nil
 }
@@ -111,7 +112,7 @@ func (c *Client) Append(ctx context.Context, id string, after int, revisions []c
 		Revisions []revisionJSON `json:"revisions"`
 	}{after, make([]revisionJSON, len(revisions))}
 	for i, r := range revisions {
-		body.Revisions[i] = revisionJSON{r.Number, r.Content, r.Reason, r.Source, r.CreatedAt.UTC().Format(timeFormat)}
+		body.Revisions[i] = revisionJSON{r.Number, r.Content, r.Reason, r.Source, r.Actor, r.CreatedAt.UTC().Format(timeFormat)}
 	}
 	return c.do(ctx, http.MethodPost, "/api/notes/"+id+"/revisions", body, nil)
 }

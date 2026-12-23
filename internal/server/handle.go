@@ -7,6 +7,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/pavel-fokin/witt/internal/core"
 )
@@ -34,11 +35,15 @@ func read(r *http.Request, into any) error {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
 		return errNotJSON
 	}
-	decoder := json.NewDecoder(r.Body)
-	if err := decoder.Decode(into); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
 		return errBadJSON
 	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
+	// Checked first: the decoder replaces broken bytes.
+	if !utf8.Valid(body) {
+		return core.Errorf(core.Invalid, "The request body is not UTF-8.")
+	}
+	if err := json.Unmarshal(body, into); err != nil {
 		return errBadJSON
 	}
 	return nil

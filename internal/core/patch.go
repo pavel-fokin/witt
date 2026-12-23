@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Edit is a literal change to the Markdown of a note. Pointers distinguish
@@ -20,6 +21,10 @@ type Edit struct {
 // DecodeEdits reads the array shared by the CLI and API. Reject unexpected
 // fields so a misspelled edit cannot silently take on a different meaning.
 func DecodeEdits(input []byte) ([]Edit, error) {
+	// Checked first: the decoder replaces broken bytes.
+	if !utf8.Valid(input) {
+		return nil, Errorf(Invalid, "Invalid edits JSON: it is not UTF-8")
+	}
 	var raw []json.RawMessage
 	if err := json.Unmarshal(input, &raw); err != nil {
 		return nil, Errorf(Invalid, "Invalid edits JSON: %s", err)
@@ -53,6 +58,9 @@ func (n *Note) Patch(edits []Edit, now time.Time) (bool, error) {
 	// that may legitimately be part of it.
 	if content == n.Content {
 		return false, nil
+	}
+	if !utf8.ValidString(content) {
+		return false, Errorf(Invalid, "The text of the patch is not UTF-8.")
 	}
 	content = trimBlankLines(content)
 	if strings.TrimSpace(content) == "" {

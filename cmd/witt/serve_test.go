@@ -119,10 +119,10 @@ func TestServeMakesRevisionsFromTheWeb(t *testing.T) {
 	res.Body.Close()
 	equal(t, "status", res.StatusCode, 201)
 	s.stop(t, syscall.SIGINT)
-	equal(t, "sources", c.query(`SELECT group_concat(source) FROM revisions`), "web")
+	equal(t, "sources", c.query(`SELECT group_concat(source) FROM events`), "web")
 
 	id := c.create("from the CLI")
-	equal(t, "cli source", c.query(`SELECT source FROM revisions WHERE note_id = (SELECT id FROM notes WHERE short_id = ?)`, id), "cli")
+	equal(t, "cli source", c.query(`SELECT source FROM events WHERE subject_id = (SELECT id FROM notes WHERE short_id = ?)`, id), "cli")
 	lacks(t, c.witt("", "history", id), "cli")
 }
 

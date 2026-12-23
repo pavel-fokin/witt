@@ -1,0 +1,210 @@
+package core
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+var eventTime = time.Date(2026, 12, 16, 10, 15, 30, 0, time.UTC)
+
+func TestPayloadKeepsTextByteForByte(t *testing.T) {
+	text := "\"quotes\" \\ back\t\x00\x01\x1f\x7f\r\n emoji 🌍 <a & b>    \uFFFD"
+	want := Payload{ShortID: "x7k2m9", Revision: 3, Content: text, Reason: text}
+	data, err := want.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Payload
+	if err := json.Unmarshal([]byte(data), &got); err != nil || got != want {
+		t.Errorf("payload = %#v, %v, want %#v", got, err, want)
+	}
+	if data, err := (Payload{}).Encode(); err != nil || data != "{}" {
+		t.Errorf("empty payload = %q, %v, want {}", data, err)
+	}
+}
+
+func TestPayloadRefusesTextThatIsNotUTF8(t *testing.T) {
+	for name, payload := range map[string]Payload{"content": {Content: "a\xffb"}, "reason": {Reason: "\xc3"}} {
+		_, err := payload.Encode()
+		if e, ok := errors.AsType[Error](err); !ok || e.Kind != Invalid || !strings.Contains(e.Message, "not UTF-8") {
+			t.Errorf("%s: %v, want invalid", name, err)
+		}
+	}
+}
+
+func TestEditsOfTextThatIsNotUTF8AreRefused(t *testing.T) {
+	note, err := NewNote(newID(), "one", eventTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := "a\xffb"
+	checks := map[string]error{}
+	_, checks["new"] = NewNote(note.UserID, broken, eventTime)
+	_, checks["edit"] = note.Edit(broken, eventTime)
+	_, checks["patch"] = note.Patch([]Edit{{Op: "append", Text: &broken}}, eventTime)
+	_, checks["edits"] = DecodeEdits([]byte(`[{"op":"append","text":"` + broken + `"}]`))
+	for name, err := range checks {
+		if e, ok := errors.AsType[Error](err); !ok || e.Kind != Invalid || !strings.Contains(e.Message, "not UTF-8") {
+			t.Errorf("%s: %v, want invalid", name, err)
+		}
+	}
+	if note.Content != "one" || note.Revision != 1 {
+		t.Errorf("note = %+v, want unchanged", note)
+	}
+}
+
+func TestActorThroughJSON(t *testing.T) {
+	id := newID()
+	for actor, want := range map[Actor]string{
+		{Type: ActorUser, ID: id.String()}:    `{"type":"user","id":"` + id.String() + `"}`,
+		{Type: ActorAgent, ID: "claude-code"}: `{"type":"agent","id":"claude-code"}`,
+		{Type: ActorAgent}:                    `{"type":"agent"}`,
+		{Type: ActorUnknown}:                  `{"type":"unknown"}`,
+		{Type: ActorWitt}:                     `{"type":"witt"}`,
+	} {
+		data, err := json.Marshal(actor)
+		var got Actor
+		if err == nil {
+			err = json.Unmarshal(data, &got)
+		}
+		if err != nil || string(data) != want || got != actor || !got.Valid() {
+			t.Errorf("actor %+v = %s, %+v, %v", actor, data, got, err)
+		}
+	}
+	for _, actor := range []Actor{
+		{}, {Type: "robot"}, {Type: ActorUser}, {Type: ActorUser, ID: "me"}, {Type: ActorWitt, ID: "x"},
+		{Type: ActorUser, ID: "{" + id.String() + "}"}, {Type: ActorUser, ID: strings.ToUpper(id.String())},
+		{Type: ActorUnknown, ID: "x"}, {Type: ActorAgent, ID: "Claude Code"}, {Type: ActorAgent, ID: strings.Repeat("a", 65)},
+	} {
+		if actor.Valid() {
+			t.Errorf("Valid(%+v) = true", actor)
+		}
+	}
+}
+
+// apply applies events that have to follow.
+func apply(t *testing.T, note Note, events ...Event) Note {
+	t.Helper()
+	for _, event := range events {
+		var err error
+		if note, err = Apply(note, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return note
+}
+
+// textEvent returns the event of the next revision of the note.
+func textEvent(note Note, content string, at time.Time) Event {
+	note.Content, note.Revision = content, note.Revision+1
+	return note.TextEvent(note.Snapshot("why", Actor{Type: ActorUnknown}, SourceCLI, at))
+}
+
+// created returns a note that one note.created made, and that event.
+func created(t *testing.T, content string) (Note, Event) {
+	t.Helper()
+	event := textEvent(EmptyNote(newID(), "x7k2m9"), content, eventTime)
+	return apply(t, Note{}, event), event
+}
+
+func TestApplyEachKind(t *testing.T) {
+	note, first := created(t, "one #a [b](witt://notes/abc234)")
+	want := Note{
+		ID: first.SubjectID, ShortID: "x7k2m9", UserID: first.UserID, Revision: 1, Content: first.Payload.Content,
+		Tags: []string{"a"}, Links: []string{"abc234"}, UpdatedAt: eventTime, TextEventID: first.ID,
+	}
+	if first.Kind != NoteCreated || first.ParentID != uuid.Nil || !reflect.DeepEqual(note, want) {
+		t.Errorf("created = %+v by %+v, want %+v", note, first, want)
+	}
+
+	edit := textEvent(note, "two", eventTime.Add(time.Minute))
+	note = apply(t, note, edit)
+	want.Revision, want.Content, want.Tags, want.Links = 2, "two", nil, nil
+	want.UpdatedAt, want.TextEventID = eventTime.Add(time.Minute), edit.ID
+	if edit.Kind != NoteEdited || edit.ParentID != first.ID || !reflect.DeepEqual(note, want) {
+		t.Errorf("edited = %+v by %+v, want %+v", note, edit, want)
+	}
+
+	deletion := note.TrashEvent(NoteDeleted, Actor{Type: ActorUnknown}, SourceWeb, eventTime.Add(time.Hour))
+	note = apply(t, note, deletion)
+	want.DeletedAt, want.TrashEventID = eventTime.Add(time.Hour), deletion.ID
+	if deletion.ParentID != uuid.Nil || !reflect.DeepEqual(note, want) {
+		t.Errorf("deleted = %+v by %+v, want %+v", note, deletion, want)
+	}
+
+	// An edit and a deletion made at the same time do not clash.
+	note = apply(t, note, textEvent(note, "three", eventTime))
+	if note.Revision != 3 || note.Content != "three" || !note.Deleted() {
+		t.Errorf("edited in the trash = %+v, want revision 3, still deleted", note)
+	}
+
+	restore := note.TrashEvent(NoteRestored, Actor{Type: ActorUnknown}, SourceWeb, eventTime)
+	note = apply(t, note, restore)
+	if restore.ParentID != deletion.ID || note.Deleted() || note.TrashEventID != restore.ID {
+		t.Errorf("restored = %+v by %+v", note, restore)
+	}
+	note = apply(t, note, note.TrashEvent(NoteDeleted, Actor{Type: ActorUnknown}, SourceWeb, eventTime))
+	if !note.Deleted() {
+		t.Errorf("deleted again = %+v", note)
+	}
+}
+
+func TestApplyRefusesWhatDoesNotFollow(t *testing.T) {
+	note, first := created(t, "one")
+	edit := textEvent(note, "two", eventTime)
+	moved := apply(t, note, edit)
+	deletion := moved.TrashEvent(NoteDeleted, Actor{Type: ActorUnknown}, SourceWeb, eventTime)
+	deleted := apply(t, moved, deletion)
+
+	wrongNumber := textEvent(moved, "three", eventTime)
+	wrongNumber.Payload.Revision = 4
+	otherUser := textEvent(moved, "three", eventTime)
+	otherUser.UserID = newID()
+	otherNote := textEvent(moved, "three", eventTime)
+	otherNote.SubjectID = newID()
+	orphan := textEvent(moved, "three", eventTime)
+	orphan.ParentID = uuid.Nil
+
+	for name, c := range map[string]struct {
+		note  Note
+		event Event
+	}{
+		"an edit of an older text":   {moved, textEvent(note, "other", eventTime)},
+		"an edit without a parent":   {moved, orphan},
+		"a wrong revision number":    {moved, wrongNumber},
+		"an edit of no note":         {Note{}, edit},
+		"created again":              {moved, first},
+		"another user":               {moved, otherUser},
+		"another note":               {moved, otherNote},
+		"restored while live":        {moved, moved.TrashEvent(NoteRestored, Actor{}, "", eventTime)},
+		"deleted twice":              {deleted, deleted.TrashEvent(NoteDeleted, Actor{}, "", eventTime)},
+		"restored after an old move": {deleted, moved.TrashEvent(NoteRestored, Actor{}, "", eventTime)},
+	} {
+		if _, err := Apply(c.note, c.event); !errors.Is(err, ErrRevisionConflict) {
+			t.Errorf("%s: %v, want %v", name, err, ErrRevisionConflict)
+		}
+	}
+
+	blank, unknown, other := textEvent(moved, " \n", eventTime), textEvent(moved, "three", eventTime), textEvent(moved, "three", eventTime)
+	unknown.Kind, other.SubjectType = "note.read", "tags"
+	for name, event := range map[string]Event{"no content": blank, "unknown kind": unknown, "not a note": other} {
+		if _, err := Apply(moved, event); err == nil {
+			t.Errorf("%s is applied", name)
+		}
+	}
+}
+
+func TestEventGivesItsRevision(t *testing.T) {
+	note, _ := created(t, "one")
+	event := textEvent(note, "two #a", eventTime)
+	want := Revision{NoteID: note.ID, Number: 2, Content: "two #a", Reason: "why", Source: SourceCLI, Actor: Actor{Type: ActorUnknown}, CreatedAt: eventTime}
+	if got := event.Revision(); !reflect.DeepEqual(got, want) {
+		t.Errorf("revision = %+v, want %+v", got, want)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -34,6 +35,11 @@ type Note struct {
 	Content   string   // without blank lines around it
 	UpdatedAt time.Time
 	DeletedAt time.Time // when the note was put in the trash, zero for a live note
+	// TextEventID and TrashEventID are the last events of the two chains of the
+	// note, which the next event of each follows. TrashEventID is uuid.Nil until
+	// the note is deleted for the first time.
+	TextEventID  uuid.UUID
+	TrashEventID uuid.UUID
 }
 
 // NoteHistory is a note with all the states it has had, the oldest first.
@@ -53,10 +59,10 @@ const (
 type Revision struct {
 	NoteID    uuid.UUID
 	Number    int
-	Tags      []string
 	Content   string
 	Reason    string // why the note was changed, or ""
 	Source    string // where the change came from: a Source constant, or "" if unknown
+	Actor     Actor  // who made it
 	CreatedAt time.Time
 }
 
@@ -74,13 +80,6 @@ func NewNote(userID uuid.UUID, content string, now time.Time) (Note, error) {
 	note := Note{ID: newID(), ShortID: NewShortID(), UserID: userID, Revision: 1, UpdatedAt: now}
 	note.setContent(content)
 	return note, nil
-}
-
-// ChangeShortID gives the note another short id. Its links leave out its own,
-// so they are found again.
-func (n *Note) ChangeShortID() {
-	n.ShortID = NewShortID()
-	n.Links = FindLinks(n.Content, n.ShortID)
 }
 
 // setContent replaces the content, with the tags and links found in it.
@@ -115,8 +114,9 @@ func EmptyNote(userID uuid.UUID, shortID string) Note {
 }
 
 // Append makes the note the revision that follows its own, as another witt
-// made it: with its content, reason, source and time, and tags and links from
-// the content. It returns that revision as this note's.
+// made it: with its content, reason, source, author and time, and tags and links
+// from the content. A revision without an author gets the one that its source
+// tells, and one by the person gets the note's user. It returns that revision as this note's.
 func (n *Note) Append(revision Revision) (Revision, error) {
 	if revision.Number != n.Revision+1 {
 		return Revision{}, Errorf(Invalid, "revision %d does not follow revision %d", revision.Number, n.Revision)
@@ -130,20 +130,34 @@ func (n *Note) Append(revision Revision) (Revision, error) {
 	if strings.TrimSpace(content) == "" {
 		return Revision{}, Errorf(Invalid, "revision %d has no content", revision.Number)
 	}
+	if !utf8.ValidString(content) || !utf8.ValidString(revision.Reason) {
+		return Revision{}, Errorf(Invalid, "revision %d is not UTF-8", revision.Number)
+	}
+	actor := revision.Actor
+	if actor == (Actor{}) {
+		actor = ActorOfSource(revision.Source, n.UserID)
+	}
+	if !actor.Valid() {
+		return Revision{}, Errorf(Invalid, "revision %d has an unknown author", revision.Number)
+	}
+	// The person has another id in each witt.
+	if actor.Type == ActorUser {
+		actor.ID = n.UserID.String()
+	}
 	n.setContent(content)
 	n.Revision, n.UpdatedAt = revision.Number, revision.CreatedAt
-	return n.Snapshot(revision.Reason, revision.Source, revision.CreatedAt), nil
+	return n.Snapshot(revision.Reason, actor, revision.Source, revision.CreatedAt), nil
 }
 
 // Snapshot returns the current state of the note as a revision.
-func (n Note) Snapshot(reason, source string, now time.Time) Revision {
+func (n Note) Snapshot(reason string, actor Actor, source string, now time.Time) Revision {
 	return Revision{
 		NoteID:    n.ID,
 		Number:    n.Revision,
-		Tags:      n.Tags,
 		Content:   n.Content,
 		Reason:    strings.TrimSpace(reason),
 		Source:    source,
+		Actor:     actor,
 		CreatedAt: now,
 	}
 }
@@ -151,8 +165,7 @@ func (n Note) Snapshot(reason, source string, now time.Time) Revision {
 // At returns the note as it was in a revision.
 func (n Note) At(revision Revision) Note {
 	n.Revision = revision.Number
-	n.Tags, n.Content = revision.Tags, revision.Content
-	n.Links = FindLinks(revision.Content, n.ShortID)
+	n.setContent(revision.Content)
 	n.UpdatedAt = revision.CreatedAt
 	return n
 }

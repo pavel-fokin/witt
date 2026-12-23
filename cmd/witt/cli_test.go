@@ -303,9 +303,9 @@ func TestEveryChangeIsARevision(t *testing.T) {
 	c.witt("b\n", "write", id)
 	c.witt("b #x #y\n", "write", id, "-m", " tagged ")
 	equal(t, "revisions", c.revisions(), strings.Join([]string{
-		`1 [] a (first)`,
-		`2 [] b ()`,
-		`3 ["x","y"] b #x #y (tagged)`,
+		`1 a (first)`,
+		`2 b ()`,
+		`3 b #x #y (tagged)`,
 	}, "\n"))
 }
 
@@ -349,7 +349,7 @@ func TestRestoreRevision(t *testing.T) {
 	c.witt("new\n", "write", id)
 	c.witt(c.witt("", "read", id, "--rev", "1"), "write", id, "-m", "back")
 	contains(t, c.read(id), "old")
-	equal(t, "revisions", c.revisions(), "1 [\"a\"] old #a ()\n2 [] new ()\n3 [\"a\"] old #a (back)")
+	equal(t, "revisions", c.revisions(), "1 old #a ()\n2 new ()\n3 old #a (back)")
 }
 
 // storage
@@ -417,6 +417,10 @@ func freshCLI(t *testing.T) *cli {
 	c.setenv("HOME", c.home)
 	c.setenv("WITT_HOME", c.wittHome)
 	c.setenv(runMain, "1")
+	// The tests may be run by an agent, which would be the author.
+	for _, name := range agentVariables {
+		c.setenv(name, "")
+	}
 	return c
 }
 
@@ -525,15 +529,16 @@ func (c *cli) tags() string {
 // revisions returns all revisions, the oldest first.
 func (c *cli) revisions() string {
 	c.t.Helper()
-	return c.query(`SELECT revision || ' ' || tags || ' ' || content || ' (' || coalesce(reason, '') || ')'
-		FROM revisions ORDER BY note_id, revision`)
+	return c.query(`SELECT json_extract(payload, '$.revision') || ' ' || json_extract(payload, '$.content') ||
+		' (' || coalesce(json_extract(payload, '$.reason'), '') || ')'
+		FROM events WHERE kind IN ('note.created', 'note.edited') ORDER BY subject_id, json_extract(payload, '$.revision')`)
 }
 
 // state returns all that the database has about the notes.
 func (c *cli) state() string {
 	c.t.Helper()
 	notes := c.query(`SELECT json_array(id, short_id, revision, tags, content, updated_at) FROM notes ORDER BY id`)
-	return notes + "\n" + c.revisions()
+	return notes + "\n" + c.query(`SELECT json_array(id, subject_id, kind, actor, source, payload, created_at) FROM events ORDER BY rowid`)
 }
 
 // query returns the only column of the rows, one row per line.

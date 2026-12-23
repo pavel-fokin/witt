@@ -2,6 +2,8 @@ package core
 
 import (
 	"regexp"
+	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -15,8 +17,11 @@ func (n Note) Text() string {
 // cleanContent drops the blank lines around the content of a note. Frontmatter
 // with an id is dropped too, so that the Text of a note can be its new content.
 func cleanContent(input string) (string, error) {
+	if !utf8.ValidString(input) {
+		return "", Errorf(Invalid, "the text is not UTF-8")
+	}
 	content := trimBlankLines(dropFrontmatter(trimBlankLines(input)))
-	if content == "" {
+	if strings.TrimSpace(content) == "" {
 		return "", Errorf(Invalid, "no content")
 	}
 	return content, nil

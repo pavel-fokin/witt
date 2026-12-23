@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/pflag"
@@ -98,6 +99,7 @@ func run(args []string) error {
 // the remote when there is one. A write that failed is not synced.
 func withApp(command func(context.Context, *app.App, []string) error, when syncWhen, args []string) error {
 	return withSource(core.SourceCLI, func(ctx context.Context, a *app.App, _ *db.DB, args []string) error {
+		a = a.WithActor(cliActor())
 		client := remoteClient()
 		if client != nil && when == syncBefore {
 			syncNotes(ctx, a, client)
@@ -110,6 +112,25 @@ func withApp(command func(context.Context, *app.App, []string) error, when syncW
 		}
 		return nil
 	}, args)
+}
+
+// cliActor returns the author of what this command changes: the agent that runs
+// it, as far as it makes itself known in the environment. It is what the
+// environment says, not a proof: an agent that another agent starts can come out
+// as the other.
+func cliActor() core.Actor {
+	// Claude Code sets a value such as claude-code_2-1-357_agent.
+	name, _, _ := strings.Cut(os.Getenv("AI_AGENT"), "_")
+	claude := core.Actor{Type: core.ActorAgent, ID: strings.ToLower(name)}
+	switch {
+	case claude.ID != "" && claude.Valid():
+		return claude
+	case os.Getenv("CODEX_THREAD_ID") != "":
+		return core.Actor{Type: core.ActorAgent, ID: "codex"}
+	case os.Getenv("ANTIGRAVITY_AGENT") != "":
+		return core.Actor{Type: core.ActorAgent, ID: "antigravity"}
+	}
+	return core.Actor{Type: core.ActorUnknown}
 }
 
 // remoteClient returns the client of the remote in $WITT_HOME, or nil if

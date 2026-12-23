@@ -60,10 +60,10 @@ func (s store) SetInstallation(ctx context.Context, userID uuid.UUID) error {
 	return err
 }
 
-const selectNotes = `SELECT id, short_id, user_id, revision, tags, links, content, updated_at, deleted_at FROM notes `
+const selectNotes = `SELECT id, short_id, user_id, revision, tags, links, content, updated_at, trashed_at, text_event_id, trash_event_id FROM notes `
 
 func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
-	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC, id DESC`, userID)
+	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC, id DESC`, userID)
 	return scanAll(rows, err, scanNote)
 }
 
@@ -73,73 +73,16 @@ func (s store) AllNotes(ctx context.Context, userID uuid.UUID) ([]core.Note, err
 }
 
 func (s store) DeletedNotes(ctx context.Context, userID uuid.UUID, since time.Time) ([]core.Note, error) {
-	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND deleted_at >= ? ORDER BY deleted_at DESC, id DESC`, userID, formatTime(since))
+	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND trashed_at >= ? ORDER BY trashed_at DESC, id DESC`, userID, formatTime(since))
 	return scanAll(rows, err, scanNote)
 }
 
 func (s store) Note(ctx context.Context, userID uuid.UUID, shortID string) (core.Note, error) {
-	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ? AND deleted_at IS NULL`, userID, shortID))
+	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ? AND trashed_at IS NULL`, userID, shortID))
 }
 
-func (s store) SetDeletedAt(ctx context.Context, userID uuid.UUID, shortID string, at time.Time) error {
-	result, err := s.q.ExecContext(ctx, `UPDATE notes SET deleted_at = ? WHERE user_id = ? AND short_id = ? AND deleted_at IS NULL`,
-		formatTime(at), userID, shortID)
-	return changedRow(result, err, core.ErrNotFound)
-}
-
-func (s store) ClearDeletedAt(ctx context.Context, userID uuid.UUID, shortID string) error {
-	result, err := s.q.ExecContext(ctx, `UPDATE notes SET deleted_at = NULL WHERE user_id = ? AND short_id = ? AND deleted_at IS NOT NULL`,
-		userID, shortID)
-	return changedRow(result, err, core.ErrNotFound)
-}
-
-func (s store) CreateNote(ctx context.Context, note core.Note) error {
-	result, err := s.q.ExecContext(ctx, `
-		INSERT INTO notes (id, short_id, user_id, revision, tags, links, content, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (user_id, short_id) DO NOTHING`,
-		note.ID, note.ShortID, note.UserID, note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content, formatTime(note.UpdatedAt))
-	return changedRow(result, err, core.ErrShortIDTaken)
-}
-
-func (s store) UpdateNote(ctx context.Context, note core.Note) error {
-	result, err := s.q.ExecContext(ctx, `
-		UPDATE notes SET revision = ?, tags = ?, links = ?, content = ?, updated_at = ?
-		WHERE id = ? AND revision = ?`,
-		note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content, formatTime(note.UpdatedAt), note.ID, note.Revision-1)
-	return changedRow(result, err, core.ErrRevisionConflict)
-}
-
-func (s store) SetNote(ctx context.Context, note core.Note) error {
-	result, err := s.q.ExecContext(ctx, `
-		UPDATE notes SET revision = ?, tags = ?, links = ?, content = ?, updated_at = ?
-		WHERE id = ?`,
-		note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content, formatTime(note.UpdatedAt), note.ID)
-	return changedRow(result, err, core.ErrNotFound)
-}
-
-func (s store) DeleteRevisionsAfter(ctx context.Context, noteID uuid.UUID, number int) error {
-	_, err := s.q.ExecContext(ctx, `DELETE FROM revisions WHERE note_id = ? AND revision > ?`, noteID, number)
-	return err
-}
-
-func (s store) CreateRevision(ctx context.Context, revision core.Revision) error {
-	_, err := s.q.ExecContext(ctx, `
-		INSERT INTO revisions (note_id, revision, tags, content, reason, source, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		revision.NoteID, revision.Number, encodeTags(revision.Tags), revision.Content, nullable(revision.Reason), nullable(revision.Source), formatTime(revision.CreatedAt))
-	return err
-}
-
-const selectRevisions = `SELECT note_id, revision, tags, content, reason, source, created_at FROM revisions `
-
-func (s store) Revisions(ctx context.Context, noteID uuid.UUID) ([]core.Revision, error) {
-	rows, err := s.q.QueryContext(ctx, selectRevisions+`WHERE note_id = ? ORDER BY revision DESC`, noteID)
-	return scanAll(rows, err, scanRevision)
-}
-
-func (s store) Revision(ctx context.Context, noteID uuid.UUID, number int) (core.Revision, error) {
-	return scanRevision(s.q.QueryRowContext(ctx, selectRevisions+`WHERE note_id = ? AND revision = ?`, noteID, number))
+func (s store) DeletedNote(ctx context.Context, userID uuid.UUID, shortID string) (core.Note, error) {
+	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ? AND trashed_at IS NOT NULL`, userID, shortID))
 }
 
 // row is a *sql.Row or a *sql.Rows.
@@ -147,14 +90,8 @@ type row interface{ Scan(dest ...any) error }
 
 func scanNote(r row) (core.Note, error) {
 	var note core.Note
-	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, tagsColumn{&note.Links}, &note.Content, timeColumn{&note.UpdatedAt}, optionalTimeColumn{&note.DeletedAt})
+	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, tagsColumn{&note.Links}, &note.Content, timeColumn{&note.UpdatedAt}, optionalTimeColumn{&note.DeletedAt}, &note.TextEventID, &note.TrashEventID)
 	return note, notFound(err)
-}
-
-func scanRevision(r row) (core.Revision, error) {
-	var revision core.Revision
-	err := r.Scan(&revision.NoteID, &revision.Number, tagsColumn{&revision.Tags}, &revision.Content, textColumn{&revision.Reason}, textColumn{&revision.Source}, timeColumn{&revision.CreatedAt})
-	return revision, notFound(err)
 }
 
 // scanAll reads all the rows that a query has returned.

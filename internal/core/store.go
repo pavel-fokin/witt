@@ -15,7 +15,8 @@ var (
 	ErrRevisionConflict = errors.New("the note was changed at the same time")
 )
 
-// Store keeps the users, their notes and the revisions of the notes.
+// Store keeps the users, the log of what they did and the notes that follow
+// from it.
 type Store interface {
 	// User returns ErrNotFound if no user has the username, which it takes as
 	// stored, in lowercase.
@@ -44,33 +45,25 @@ type Store interface {
 	// Note returns ErrNotFound if the user has no note with the short id, or
 	// the note is deleted.
 	Note(ctx context.Context, userID uuid.UUID, shortID string) (Note, error)
-	// CreateNote returns ErrShortIDTaken if a note of the same user has the short id.
-	CreateNote(ctx context.Context, note Note) error
-	// UpdateNote saves the next revision of a note. It returns
-	// ErrRevisionConflict if the note in the store is not one revision behind.
-	UpdateNote(ctx context.Context, note Note) error
+	// DeletedNote returns ErrNotFound if the user has no deleted note with the
+	// short id.
+	DeletedNote(ctx context.Context, userID uuid.UUID, shortID string) (Note, error)
 
-	// SetNote overwrites the revision, tags, content and time of the note with
-	// note.ID, without the check that UpdateNote makes. It returns ErrNotFound
-	// if there is no such note.
-	SetNote(ctx context.Context, note Note) error
+	// Record adds the event to the log of its user and writes the note as Apply
+	// gives it after the event, both or neither. It returns that note. It returns
+	// ErrShortIDTaken for a note.created with the short id of another note of the
+	// user, and then writes nothing, and ErrRevisionConflict for an event that
+	// does not follow.
+	Record(ctx context.Context, event Event) (Note, error)
 
-	// SetDeletedAt marks the user's note with the short id as deleted at the
-	// time. It returns ErrNotFound if the user has no such note, or it is
-	// deleted already.
-	SetDeletedAt(ctx context.Context, userID uuid.UUID, shortID string, at time.Time) error
-	// ClearDeletedAt makes a deleted note live again. It returns ErrNotFound if
-	// the user has no such note, or it is not deleted.
-	ClearDeletedAt(ctx context.Context, userID uuid.UUID, shortID string) error
-
-	CreateRevision(ctx context.Context, revision Revision) error
-	// Revisions returns the revisions of a note, the newest first.
-	Revisions(ctx context.Context, noteID uuid.UUID) ([]Revision, error)
-	// DeleteRevisionsAfter deletes the revisions of a note with a number
-	// greater than number.
-	DeleteRevisionsAfter(ctx context.Context, noteID uuid.UUID, number int) error
+	// Revisions returns the revisions of a note, which its text events give, the
+	// newest first.
+	Revisions(ctx context.Context, userID, noteID uuid.UUID) ([]Revision, error)
 	// Revision returns ErrNotFound if the note has no revision with the number.
-	Revision(ctx context.Context, noteID uuid.UUID, number int) (Revision, error)
+	Revision(ctx context.Context, userID, noteID uuid.UUID, number int) (Revision, error)
+	// DeleteRevisionsAfter takes the edits after revision number out of the log
+	// and returns the note as the events that are left give it.
+	DeleteRevisionsAfter(ctx context.Context, userID, noteID uuid.UUID, number int) (Note, error)
 
 	// InTx runs fn with a Store whose changes are all kept, or all undone if fn
 	// fails. fn must use only that Store.

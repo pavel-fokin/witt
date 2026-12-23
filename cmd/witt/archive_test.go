@@ -3,13 +3,16 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/local"
 )
@@ -38,8 +41,9 @@ func (c *cli) trash(id string) {
 // kept returns what an import has to preserve. The ids of the store are not.
 func (c *cli) kept() string {
 	c.t.Helper()
-	return c.query(`SELECT json_array(n.short_id, n.updated_at, r.revision, r.tags, r.content, r.reason, r.source, r.created_at)
-		FROM notes n JOIN revisions r ON r.note_id = n.id ORDER BY n.short_id, r.revision`) + "\n" +
+	return c.query(`SELECT json_array(n.short_id, n.updated_at, e.kind, e.payload, e.source, e.actor, e.created_at)
+		FROM notes n JOIN events e ON e.subject_id = n.id WHERE e.kind IN ('note.created', 'note.edited')
+		ORDER BY n.short_id, json_extract(e.payload, '$.revision')`) + "\n" +
 		c.query(`SELECT json_array(short_id, revision, tags, links, content) FROM notes ORDER BY short_id`)
 }
 
@@ -197,4 +201,51 @@ func unzip(t *testing.T, path string) map[string]string {
 		files[f.Name] = string(content)
 	}
 	return files
+}
+
+func TestExportAndImportKeepTheAuthors(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("one\n", "-m", "first")
+	c.setenv("AI_AGENT", "claude-code_1")
+	c.witt("two\n", "write", id, "-m", "second")
+	a, store, err := local.Open(t.Context(), c.wittHome, core.SourceWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Write(t.Context(), id, app.Base{}, "three", "third"); err != nil {
+		t.Fatal(err)
+	}
+	here := a.User().ID.String()
+	store.Close()
+
+	other := freshCLI(t)
+	other.witt("", "import", c.export())
+	a, store, err = local.Open(t.Context(), other.wittHome, core.SourceWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The person is the user of the witt that imports.
+	there := a.User().ID.String()
+	store.Close()
+	person := `{"type":"user","id":"` + there + `"}`
+	equal(t, "kept", other.kept(), strings.ReplaceAll(c.kept(), here, there))
+	equal(t, "authors", other.query(`SELECT source || ' ' || actor FROM events ORDER BY rowid`),
+		"cli {\"type\":\"unknown\"}\ncli {\"type\":\"agent\",\"id\":\"claude-code\"}\nweb "+person)
+}
+
+// An archive made before revisions had authors is imported with all of them.
+func TestImportArchiveWithoutAuthors(t *testing.T) {
+	c := newCLI(t)
+	path := filepath.Join(c.home, "old.zip")
+	var revisions []string
+	for i, source := range []string{"cli", "web", "api", ""} {
+		revisions = append(revisions, fmt.Sprintf(`{"number":%d,"content":"text %d","reason":"","source":%q,"createdAt":"2026-12-16T10:15:30Z"}`, i+1, i+1, source))
+	}
+	content := `{"version":1,"notes":[{"id":"x7k2m9","revisions":[` + strings.Join(revisions, ",") + `]}]}`
+	if err := os.WriteFile(path, []byte(zipped(t, "witt.json", content)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "output", c.witt("", "import", path), "imported 1 notes, skipped 0\n")
+	contains(t, c.read("x7k2m9"), "text 4")
+	equal(t, "authors", c.query(`SELECT json_extract(actor, '$.type') FROM events ORDER BY rowid`), "unknown\nuser\nagent\nunknown")
 }

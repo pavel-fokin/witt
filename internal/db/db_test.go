@@ -38,14 +38,64 @@ func addUser(t *testing.T, d *DB, username string) core.User {
 
 func addNote(t *testing.T, d *DB, user core.User) core.Note {
 	t.Helper()
-	note, err := core.NewNote(user.ID, "text #a #b", now)
+	return record(t, d, creation(user.ID, core.NewShortID(), "text #a #b"))
+}
+
+// someone is the author of the events whose author does not matter.
+var someone = core.Actor{Type: core.ActorUnknown}
+
+// creation is the event that makes a new note.
+func creation(userID uuid.UUID, shortID, content string) core.Event {
+	return core.EmptyNote(userID, shortID).TextEvent(core.Revision{Number: 1, Content: content, Actor: someone, CreatedAt: now})
+}
+
+// edit is the event that gives the note another content.
+func edit(t *testing.T, note core.Note, content string) core.Event {
+	t.Helper()
+	if _, err := note.Edit(content, now); err != nil {
+		t.Fatal(err)
+	}
+	return note.TextEvent(note.Snapshot("why", someone, core.SourceWeb, now))
+}
+
+// trashed puts the note in the trash at a time.
+func trashed(t *testing.T, d *DB, note core.Note, at time.Time) core.Note {
+	t.Helper()
+	return record(t, d, note.TrashEvent(core.NoteDeleted, someone, core.SourceWeb, at))
+}
+
+// record records an event that has to follow.
+func record(t *testing.T, d *DB, event core.Event) core.Note {
+	t.Helper()
+	note, err := d.Record(t.Context(), event)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.CreateNote(t.Context(), note); err != nil {
+	return note
+}
+
+// count returns the only number that a query selects.
+func count(t *testing.T, d *DB, query string) (n int) {
+	t.Helper()
+	if err := d.conn.QueryRow(query).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	return note
+	return n
+}
+
+// numbers returns the numbers of the revisions of a note, as the store lists
+// them.
+func numbers(t *testing.T, d *DB, note core.Note) []int {
+	t.Helper()
+	revisions, err := d.Revisions(t.Context(), note.UserID, note.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []int
+	for _, r := range revisions {
+		all = append(all, r.Number)
+	}
+	return all
 }
 
 func TestWhatIsStoredIsReadBack(t *testing.T) {
@@ -80,9 +130,11 @@ func TestNotesOfAnotherUserAreNotFound(t *testing.T) {
 func TestShortIDTaken(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
 	note := addNote(t, d, addUser(t, d, "one"))
-	note.ID = uuid.New()
-	if err := d.CreateNote(t.Context(), note); !errors.Is(err, core.ErrShortIDTaken) {
+	if _, err := d.Record(t.Context(), creation(note.UserID, note.ShortID, "other")); !errors.Is(err, core.ErrShortIDTaken) {
 		t.Errorf("got %v, want %v", err, core.ErrShortIDTaken)
+	}
+	if events := count(t, d, "SELECT count(*) FROM events"); events != 1 {
+		t.Errorf("events = %d, want the one of the first note", events)
 	}
 }
 
@@ -90,11 +142,7 @@ func TestTwoUsersCanHaveTheSameShortID(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
 	one, two := addUser(t, d, "one"), addUser(t, d, "two")
 	first := addNote(t, d, one)
-	second := first
-	second.ID, second.UserID, second.Content = uuid.New(), two.ID, "other"
-	if err := d.CreateNote(t.Context(), second); err != nil {
-		t.Fatal(err)
-	}
+	second := record(t, d, creation(two.ID, first.ShortID, "other"))
 	for _, want := range []core.Note{first, second} {
 		if got, err := d.Note(t.Context(), want.UserID, want.ShortID); err != nil || got.ID != want.ID {
 			t.Errorf("note of %v = %v, %v, want %v", want.UserID, got, err, want.ID)
@@ -102,15 +150,41 @@ func TestTwoUsersCanHaveTheSameShortID(t *testing.T) {
 	}
 }
 
-func TestRevisionConflict(t *testing.T) {
+func TestTwoWritersOfOneNote(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
 	note := addNote(t, d, addUser(t, d, "one"))
-	note.Revision = 2
-	if err := d.UpdateNote(t.Context(), note); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.UpdateNote(t.Context(), note); !errors.Is(err, core.ErrRevisionConflict) {
+	// Both start from the same state of the note.
+	mine, theirs := edit(t, note, "mine"), edit(t, note, "theirs")
+	got := record(t, d, mine)
+	if _, err := d.Record(t.Context(), theirs); !errors.Is(err, core.ErrRevisionConflict) {
 		t.Errorf("got %v, want %v", err, core.ErrRevisionConflict)
+	}
+	if stored, err := d.Note(t.Context(), note.UserID, note.ShortID); err != nil || !reflect.DeepEqual(stored, got) {
+		t.Errorf("note = %+v, %v, want %+v", stored, err, got)
+	}
+	if revisions := numbers(t, d, note); !reflect.DeepEqual(revisions, []int{2, 1}) {
+		t.Errorf("revisions = %v, want [2 1]", revisions)
+	}
+}
+
+func TestEventThatFailsHalfwayChangesNothing(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	note := addNote(t, d, user)
+	first := addNote(t, d, user)
+	// The note is written, then the event is refused: its id is taken.
+	changed, made := edit(t, note, "changed"), creation(user.ID, "x7k2m9", "new")
+	changed.ID, made.ID = first.TextEventID, first.TextEventID
+	for name, event := range map[string]core.Event{"edit": changed, "creation": made} {
+		if _, err := d.Record(t.Context(), event); err == nil {
+			t.Errorf("%s is recorded", name)
+		}
+	}
+	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
+		t.Errorf("note = %+v, %v, want %+v", got, err, note)
+	}
+	if notes, events := count(t, d, "SELECT count(*) FROM notes"), count(t, d, "SELECT count(*) FROM events"); notes != 2 || events != 2 {
+		t.Errorf("%d notes and %d events, want 2 of each", notes, events)
 	}
 }
 
@@ -193,25 +267,23 @@ func TestOldDatabaseIsMigrated(t *testing.T) {
 	path, user, note := makeV1(t)
 	d := open(t, path)
 
-	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
+	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !sameAsV7(got, note) || !got.UpdatedAt.Equal(note.UpdatedAt) {
 		t.Errorf("note = %v, %v, want %v", got, err, note)
 	}
-	old, err := d.Revision(t.Context(), note.ID, 1)
-	if err != nil || old.Content != "text" || len(old.Tags) != 0 || old.Reason != "first" || old.Source != "" {
+	old, err := d.Revision(t.Context(), user.ID, note.ID, 1)
+	if err != nil || old.Content != "text" || old.Reason != "first" || old.Source != "" {
 		t.Errorf("old revision = %+v, %v, want the first one without a source", old, err)
 	}
-	tagged, err := d.Revision(t.Context(), note.ID, 2)
-	if err != nil || tagged.Content != note.Content || !reflect.DeepEqual(tagged.Tags, note.Tags) {
+	tagged, err := d.Revision(t.Context(), user.ID, note.ID, 2)
+	if err != nil || tagged.Content != note.Content {
 		t.Errorf("tagged revision = %+v, %v, want the tags in its content", tagged, err)
 	}
-	note.Revision = 3
-	if err := d.UpdateNote(t.Context(), note); err != nil {
+	got, err := d.Note(t.Context(), user.ID, note.ShortID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.CreateRevision(t.Context(), note.Snapshot("", core.SourceWeb, now)); err != nil {
-		t.Fatal(err)
-	}
-	revisions, err := d.Revisions(t.Context(), note.ID)
+	record(t, d, edit(t, got, "changed"))
+	revisions, err := d.Revisions(t.Context(), user.ID, note.ID)
 	if err != nil || len(revisions) != 3 || revisions[0].Source != core.SourceWeb || revisions[1].Source != "" {
 		t.Errorf("revisions = %+v, %v, want the new one from the web and the old ones from nowhere", revisions, err)
 	}
@@ -271,12 +343,13 @@ func TestMigrationFindsTagsThatTheTextHad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = conn.Exec(`UPDATE notes SET content = 'on #sql and #go'`)
-	if err := errors.Join(err, conn.Close()); err != nil {
+	execAll(t, conn, `UPDATE notes SET content = 'on #sql and #go'; UPDATE revisions SET content = 'on #sql and #go' WHERE revision = 2`)
+	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// Version 3 put the tags that were kept apart first, version 8 has them in the order of the text.
 	got, err := open(t, path).Note(t.Context(), user.ID, note.ShortID)
-	if err != nil || got.Content != "on #sql and #go\n\n#go #a" || !reflect.DeepEqual(got.Tags, []string{"go", "a", "sql"}) {
+	if err != nil || got.Content != "on #sql and #go\n\n#go #a" || !reflect.DeepEqual(got.Tags, []string{"sql", "go", "a"}) {
 		t.Errorf("note = %+v, %v, want the tags of the text too", got, err)
 	}
 }
@@ -321,85 +394,100 @@ func TestOldDatabaseIsMigratedByProcessesAtOnce(t *testing.T) {
 	}
 }
 
-func TestSetNoteSkipsTheRevisionCheck(t *testing.T) {
-	d := open(t, filepath.Join(t.TempDir(), "test.db"))
-	user := addUser(t, d, "one")
-	note := addNote(t, d, user)
-	note.Revision, note.Content, note.Tags = 5, "other #c", []string{"c"}
-	note.UpdatedAt = now.Add(time.Hour)
-	if err := d.SetNote(t.Context(), note); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
-		t.Errorf("note = %v, %v, want %v", got, err, note)
-	}
-	note.Revision = 2 // going back is fine too
-	if err := d.SetNote(t.Context(), note); err != nil {
-		t.Errorf("going back: %v", err)
-	}
-}
-
-func TestSetNoteOfMissingNote(t *testing.T) {
-	d := open(t, filepath.Join(t.TempDir(), "test.db"))
-	note, err := core.NewNote(addUser(t, d, "one").ID, "text", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := d.SetNote(t.Context(), note); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("got %v, want %v", err, core.ErrNotFound)
-	}
-}
-
 func TestDeleteRevisionsAfter(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
 	user := addUser(t, d, "one")
-	note := addNote(t, d, user)
-	other := addNote(t, d, user)
-	for _, n := range []core.Note{note, other} {
-		for i := 1; i <= 4; i++ {
-			rev := core.Revision{NoteID: n.ID, Number: i, Content: "text", CreatedAt: now}
-			if err := d.CreateRevision(t.Context(), rev); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if err := d.DeleteRevisionsAfter(t.Context(), note.ID, 2); err != nil {
+	note, other := addNote(t, d, user), addNote(t, d, user)
+	second := record(t, d, edit(t, note, "two #b"))
+	moved := record(t, d, edit(t, second, "three"))
+	moved = record(t, d, edit(t, moved, "four"))
+	moved = trashed(t, d, moved, now.Add(time.Hour))
+	record(t, d, edit(t, other, "two"))
+
+	got, err := d.DeleteRevisionsAfter(t.Context(), user.ID, note.ID, 2)
+	if err != nil {
 		t.Fatal(err)
 	}
-	numbers := func(n core.Note) []int {
-		revisions, err := d.Revisions(t.Context(), n.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []int
-		for _, r := range revisions {
-			got = append(got, r.Number)
-		}
-		return got
+	// The text goes back, the trash does not.
+	want := second
+	want.DeletedAt, want.TrashEventID = moved.DeletedAt, moved.TrashEventID
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("note = %+v, want %+v", got, want)
 	}
-	if got := numbers(note); !reflect.DeepEqual(got, []int{2, 1}) {
-		t.Errorf("revisions = %v, want [2 1]", got)
+	if stored, err := d.DeletedNote(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(stored, want) {
+		t.Errorf("stored = %+v, %v, want %+v", stored, err, want)
 	}
-	if got := numbers(other); !reflect.DeepEqual(got, []int{4, 3, 2, 1}) {
-		t.Errorf("revisions of the other note = %v, want all four", got)
+	if revisions := numbers(t, d, note); !reflect.DeepEqual(revisions, []int{2, 1}) {
+		t.Errorf("revisions = %v, want [2 1]", revisions)
+	}
+	if revisions := numbers(t, d, other); !reflect.DeepEqual(revisions, []int{2, 1}) {
+		t.Errorf("revisions of the other note = %v, want both", revisions)
+	}
+	// The next edit follows what is left.
+	record(t, d, edit(t, got, "three again"))
+	if _, err := d.DeleteRevisionsAfter(t.Context(), user.ID, uuid.New(), 1); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("missing note: %v, want %v", err, core.ErrNotFound)
+	}
+}
+
+// A witt that was running during the update has only these queries to delete and
+// restore with, and they would pass by the log.
+func TestOlderWittCannotDeleteOrRestore(t *testing.T) {
+	for name, path := range map[string]string{
+		"new":      filepath.Join(t.TempDir(), "test.db"),
+		"migrated": makeHistoryV7(t).path,
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := open(t, path)
+			user := addUser(t, d, "one")
+			live := addNote(t, d, user)
+			gone := trashed(t, d, addNote(t, d, user), now)
+			if _, err := d.conn.Exec(`UPDATE notes SET deleted_at = ? WHERE user_id = ? AND short_id = ? AND deleted_at IS NULL`,
+				formatTime(now), user.ID, live.ShortID); err == nil {
+				t.Error("the old deletion is taken")
+			}
+			if _, err := d.conn.Exec(`UPDATE notes SET deleted_at = NULL WHERE user_id = ? AND short_id = ? AND deleted_at IS NOT NULL`,
+				user.ID, gone.ShortID); err == nil {
+				t.Error("the old restore is taken")
+			}
+			if got, err := d.Note(t.Context(), user.ID, live.ShortID); err != nil || !reflect.DeepEqual(got, live) {
+				t.Errorf("note = %+v, %v, want %+v", got, err, live)
+			}
+			if got, err := d.DeletedNote(t.Context(), user.ID, gone.ShortID); err != nil || !reflect.DeepEqual(got, gone) {
+				t.Errorf("deleted note = %+v, %v, want %+v", got, err, gone)
+			}
+		})
+	}
+}
+
+// A log that does not give a note is broken, not a note that moved meanwhile.
+func TestBrokenLogIsNotAConflict(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	user := addUser(t, d, "one")
+	note := addNote(t, d, user)
+	second := record(t, d, edit(t, note, "two"))
+	record(t, d, edit(t, second, "three"))
+	execAll(t, d.conn, `UPDATE events SET parent_id = '`+uuid.NewString()+`' WHERE id = '`+second.TextEventID.String()+`'`)
+
+	_, err := d.DeleteRevisionsAfter(t.Context(), user.ID, note.ID, 2)
+	if err == nil || errors.Is(err, core.ErrRevisionConflict) || !strings.Contains(err.Error(), note.ID.String()) {
+		t.Errorf("err = %v, want one of the log, not %v", err, core.ErrRevisionConflict)
+	}
+	if revisions := numbers(t, d, note); !reflect.DeepEqual(revisions, []int{3, 2, 1}) {
+		t.Errorf("revisions = %v, want all", revisions)
 	}
 }
 
 func TestVersion4DatabaseIsMigratedAndKeepsItsNotes(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "v4.db")
-	d := open(t, path)
-	user := addUser(t, d, "one")
-	note := addNote(t, d, user)
-	downgradeToV6(t, d)
-	for _, query := range []string{"ALTER TABLE notes DROP COLUMN deleted_at", "ALTER TABLE notes DROP COLUMN links", "PRAGMA user_version = 4"} {
-		if _, err := d.conn.Exec(query); err != nil {
-			t.Fatal(err)
-		}
-	}
-	d.Close()
+	path, conn := makeV7(t)
+	user := addUserV7(t, conn, "local")
+	note := noteV7Of(t, user, "text #a #b")
+	insertV7(t, conn, note, core.Revision{Content: note.Content})
+	downgradeToV6(t, conn)
+	execAll(t, conn, "ALTER TABLE notes DROP COLUMN deleted_at", "ALTER TABLE notes DROP COLUMN links", "PRAGMA user_version = 4")
 
-	d = open(t, path)
-	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
+	d := open(t, path)
+	if got, err := d.Note(t.Context(), user.ID, note.ShortID); err != nil || !sameAsV7(got, note) {
 		t.Errorf("note = %v, %v, want %v", got, err, note)
 	}
 	if version, err := d.version(t.Context()); err != nil || version != schemaVersion {
@@ -408,33 +496,19 @@ func TestVersion4DatabaseIsMigratedAndKeepsItsNotes(t *testing.T) {
 }
 
 func TestVersion5DatabaseGetsTheLinksOfItsNotes(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "v5.db")
-	d := open(t, path)
-	user := addUser(t, d, "one")
-	target := addNote(t, d, user)
-	note, err := core.NewNote(user.ID, "see [the target](witt://notes/"+target.ShortID+")", now)
-	if err != nil {
-		t.Fatal(err)
+	path, conn := makeV7(t)
+	user := addUserV7(t, conn, "local")
+	target := noteV7Of(t, user, "text")
+	note := noteV7Of(t, user, "see [the target](witt://notes/"+target.ShortID+")")
+	gone := noteV7Of(t, user, note.Content)
+	gone.DeletedAt = now
+	for _, n := range []core.Note{target, note, gone} {
+		insertV7(t, conn, n, core.Revision{Content: n.Content})
 	}
-	trashed := note
-	trashed.ID, trashed.ShortID = uuid.Must(uuid.NewV7()), core.NewShortID()
-	for _, n := range []core.Note{note, trashed} {
-		if err := d.CreateNote(t.Context(), n); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := d.SetDeletedAt(t.Context(), user.ID, trashed.ShortID, now); err != nil {
-		t.Fatal(err)
-	}
-	downgradeToV6(t, d)
-	for _, query := range []string{"ALTER TABLE notes DROP COLUMN links", "PRAGMA user_version = 5"} {
-		if _, err := d.conn.Exec(query); err != nil {
-			t.Fatal(err)
-		}
-	}
-	d.Close()
+	downgradeToV6(t, conn)
+	execAll(t, conn, "ALTER TABLE notes DROP COLUMN links", "PRAGMA user_version = 5")
 
-	d = open(t, path)
+	d := open(t, path)
 	all, err := d.AllNotes(t.Context(), user.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -443,7 +517,7 @@ func TestVersion5DatabaseGetsTheLinksOfItsNotes(t *testing.T) {
 	for _, n := range all {
 		links[n.ShortID] = n.Links
 	}
-	want := map[string][]string{target.ShortID: nil, note.ShortID: {target.ShortID}, trashed.ShortID: {target.ShortID}}
+	want := map[string][]string{target.ShortID: nil, note.ShortID: {target.ShortID}, gone.ShortID: {target.ShortID}}
 	if !reflect.DeepEqual(links, want) {
 		t.Errorf("links = %v, want %v", links, want)
 	}
@@ -453,9 +527,7 @@ func TestDeletedNoteIsLeftOutOfNotesAndNote(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
 	user := addUser(t, d, "one")
 	gone, kept := addNote(t, d, user), addNote(t, d, user)
-	if err := d.SetDeletedAt(t.Context(), user.ID, gone.ShortID, now); err != nil {
-		t.Fatal(err)
-	}
+	trashed(t, d, gone, now)
 
 	if _, err := d.Note(t.Context(), user.ID, gone.ShortID); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("Note of a deleted note: error = %v, want ErrNotFound", err)
@@ -473,34 +545,36 @@ func TestDeletedNoteIsLeftOutOfNotesAndNote(t *testing.T) {
 		}
 	}
 	// The short id stays taken.
-	if err := d.CreateNote(t.Context(), gone); !errors.Is(err, core.ErrShortIDTaken) {
-		t.Errorf("CreateNote with the id of a deleted note: error = %v, want ErrShortIDTaken", err)
+	if _, err := d.Record(t.Context(), creation(user.ID, gone.ShortID, "other")); !errors.Is(err, core.ErrShortIDTaken) {
+		t.Errorf("a note with the id of a deleted note: error = %v, want ErrShortIDTaken", err)
 	}
 }
 
-func TestSetAndClearDeletedAt(t *testing.T) {
+func TestDeletedAndRestored(t *testing.T) {
 	d := open(t, filepath.Join(t.TempDir(), "test.db"))
 	user := addUser(t, d, "one")
 	note := addNote(t, d, user)
-	ctx := t.Context()
 
-	if err := d.ClearDeletedAt(ctx, user.ID, note.ShortID); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("clear of a live note: error = %v, want ErrNotFound", err)
+	if _, err := d.DeletedNote(t.Context(), user.ID, note.ShortID); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("a live note: error = %v, want ErrNotFound", err)
 	}
-	if err := d.SetDeletedAt(ctx, user.ID, note.ShortID, now); err != nil {
+	gone := trashed(t, d, note, now)
+	if got, err := d.DeletedNote(t.Context(), user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, gone) {
+		t.Errorf("deleted note = %v, %v, want %v", got, err, gone)
+	}
+	// The text and the revisions stay.
+	if gone.Content != note.Content || gone.Revision != 1 || !reflect.DeepEqual(numbers(t, d, note), []int{1}) {
+		t.Errorf("deleted note = %+v, want its text and revision unchanged", gone)
+	}
+	record(t, d, gone.TrashEvent(core.NoteRestored, someone, core.SourceWeb, now))
+	got, err := d.Note(t.Context(), user.ID, note.ShortID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SetDeletedAt(ctx, user.ID, note.ShortID, now.Add(time.Hour)); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("second delete: error = %v, want ErrNotFound", err)
-	}
-	if err := d.SetDeletedAt(ctx, user.ID, "zzzzzz", now); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("delete of a missing note: error = %v, want ErrNotFound", err)
-	}
-	if err := d.ClearDeletedAt(ctx, user.ID, note.ShortID); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := d.Note(ctx, user.ID, note.ShortID); err != nil || !reflect.DeepEqual(got, note) {
-		t.Errorf("restored note = %v, %v, want %v", got, err, note)
+	want := note
+	want.TrashEventID = got.TrashEventID
+	if !reflect.DeepEqual(got, want) || got.TrashEventID == uuid.Nil {
+		t.Errorf("restored note = %+v, want %+v", got, want)
 	}
 }
 
@@ -512,13 +586,9 @@ func TestDeletedNotesSince(t *testing.T) {
 	addNote(t, d, user) // a live one
 	times := []time.Time{now.Add(-48 * time.Hour), now.Add(-time.Hour), now}
 	for i, note := range []core.Note{old, recent, newest} {
-		if err := d.SetDeletedAt(t.Context(), user.ID, note.ShortID, times[i]); err != nil {
-			t.Fatal(err)
-		}
+		trashed(t, d, note, times[i])
 	}
-	if err := d.SetDeletedAt(t.Context(), other.ID, foreign.ShortID, now); err != nil {
-		t.Fatal(err)
-	}
+	trashed(t, d, foreign, now)
 
 	got, err := d.DeletedNotes(t.Context(), user.ID, now.Add(-24*time.Hour))
 	if err != nil || len(got) != 2 || got[0].ShortID != newest.ShortID || got[1].ShortID != recent.ShortID {
@@ -526,30 +596,11 @@ func TestDeletedNotesSince(t *testing.T) {
 	}
 }
 
-func TestDeletingKeepsTextAndRevisions(t *testing.T) {
-	d := open(t, filepath.Join(t.TempDir(), "test.db"))
-	user := addUser(t, d, "one")
-	note := addNote(t, d, user)
-	if err := d.CreateRevision(t.Context(), note.Snapshot("", "", now)); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.SetDeletedAt(t.Context(), user.ID, note.ShortID, now); err != nil {
-		t.Fatal(err)
-	}
-	if revisions, err := d.Revisions(t.Context(), note.ID); err != nil || len(revisions) != 1 {
-		t.Errorf("revisions = %v, %v, want the one it had", revisions, err)
-	}
-	all, _ := d.AllNotes(t.Context(), user.ID)
-	if len(all) != 1 || all[0].Content != note.Content || all[0].Revision != note.Revision {
-		t.Errorf("deleted note = %+v, want its text and revision unchanged", all)
-	}
-}
-
-// downgradeToV6 changes a database of the current version to what version 6
-// had, with the data kept.
-func downgradeToV6(t *testing.T, d *DB) {
+// downgradeToV6 changes a database of version 7 to what version 6 had, with the
+// data kept.
+func downgradeToV6(t *testing.T, conn *sql.DB) {
 	t.Helper()
-	for _, query := range []string{
+	execAll(t, conn,
 		"PRAGMA foreign_keys = OFF",
 		"DROP TABLE installation",
 		"DROP TABLE tokens",
@@ -566,55 +617,43 @@ func downgradeToV6(t *testing.T, d *DB) {
 		"ALTER TABLE notes_old RENAME TO notes",
 		"PRAGMA foreign_keys = ON",
 		"PRAGMA user_version = 6",
-	} {
-		if _, err := d.conn.Exec(query); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
+	)
 }
 
 func TestVersion6DatabaseIsMigratedAndKeepsNotesAndRevisions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "v6.db")
-	d := open(t, path)
-	local := addUser(t, d, "local")
-	other := addUser(t, d, "other")
-	note := addNote(t, d, local)
-	trashed := addNote(t, d, other)
-	for _, n := range []core.Note{note, trashed} {
-		if err := d.CreateRevision(t.Context(), core.Revision{NoteID: n.ID, Number: 1, Content: n.Content, Reason: "first", CreatedAt: now}); err != nil {
-			t.Fatal(err)
-		}
+	path, conn := makeV7(t)
+	local := addUserV7(t, conn, "local")
+	other := addUserV7(t, conn, "other")
+	note := noteV7Of(t, local, "text #a #b")
+	gone := noteV7Of(t, other, "text #a #b")
+	gone.DeletedAt = now
+	for _, n := range []core.Note{note, gone} {
+		insertV7(t, conn, n, core.Revision{Content: n.Content, Reason: "first"})
 	}
-	if err := d.SetDeletedAt(t.Context(), other.ID, trashed.ShortID, now); err != nil {
-		t.Fatal(err)
-	}
-	downgradeToV6(t, d)
-	d.Close()
+	downgradeToV6(t, conn)
 
-	d = open(t, path)
-	if version, err := d.version(t.Context()); err != nil || version != 7 {
-		t.Fatalf("version = %d, %v, want 7", version, err)
+	d := open(t, path)
+	if version, err := d.version(t.Context()); err != nil || version != schemaVersion {
+		t.Fatalf("version = %d, %v, want %d", version, err, schemaVersion)
 	}
-	for _, n := range []core.Note{note, trashed} {
+	for _, n := range []core.Note{note, gone} {
 		all, err := d.AllNotes(t.Context(), n.UserID)
 		if err != nil || len(all) != 1 || all[0].ID != n.ID || all[0].ShortID != n.ShortID || all[0].Content != n.Content {
 			t.Errorf("notes of %v = %v, %v, want %v", n.UserID, all, err, n)
 		}
-		if revisions, err := d.Revisions(t.Context(), n.ID); err != nil || len(revisions) != 1 || revisions[0].Reason != "first" {
+		if revisions, err := d.Revisions(t.Context(), n.UserID, n.ID); err != nil || len(revisions) != 1 || revisions[0].Reason != "first" {
 			t.Errorf("revisions of %v = %v, %v, want one", n.ID, revisions, err)
 		}
 	}
+	// The installation is the user named local.
 	if got, err := d.Installation(t.Context()); err != nil || got.ID != local.ID {
 		t.Errorf("installation = %v, %v, want %v", got, err, local.ID)
 	}
-	var foreignKeys int
-	if err := d.conn.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
-		t.Errorf("foreign_keys = %d, %v, want 1", foreignKeys, err)
+	if foreignKeys := count(t, d, "PRAGMA foreign_keys"); foreignKeys != 1 {
+		t.Errorf("foreign_keys = %d, want 1", foreignKeys)
 	}
 	// The unique short id is now per user.
-	twin := note
-	twin.ID, twin.UserID = uuid.New(), other.ID
-	if err := d.CreateNote(t.Context(), twin); err != nil {
+	if _, err := d.Record(t.Context(), creation(other.ID, note.ShortID, "twin")); err != nil {
 		t.Errorf("same short id for another user: %v", err)
 	}
 
@@ -626,22 +665,18 @@ func TestVersion6DatabaseIsMigratedAndKeepsNotesAndRevisions(t *testing.T) {
 func TestMigrationWithBrokenReferencesChangesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
 	d := open(t, path)
-	err := d.migrate(t.Context(), migration{from: 7, to: 8, foreignKeysOff: true, change: func(s store) error {
-		// A revision of a note that is not there.
-		return s.exec(t.Context(), `INSERT INTO revisions (note_id, revision, tags, content, created_at) VALUES ('missing', 1, '[]', 'x', 'now')`)
+	err := d.migrate(t.Context(), migration{from: schemaVersion, to: schemaVersion + 1, foreignKeysOff: true, change: func(s store) error {
+		// A token of a user who is not there.
+		return s.exec(t.Context(), `INSERT INTO tokens (token_hash, user_id, created_at) VALUES (x'00', 'missing', 'now')`)
 	}})
 	if err == nil {
 		t.Fatal("the migration is kept")
 	}
-	if version, err := d.version(t.Context()); err != nil || version != 7 {
-		t.Errorf("version = %d, %v, want 7", version, err)
+	if version, err := d.version(t.Context()); err != nil || version != schemaVersion {
+		t.Errorf("version = %d, %v, want %d", version, err, schemaVersion)
 	}
-	var revisions, foreignKeys int
-	if err := d.conn.QueryRow("SELECT count(*) FROM revisions").Scan(&revisions); err != nil || revisions != 0 {
-		t.Errorf("revisions = %d, %v, want 0", revisions, err)
-	}
-	if err := d.conn.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
-		t.Errorf("foreign_keys = %d, %v, want 1", foreignKeys, err)
+	if tokens, foreignKeys := count(t, d, "SELECT count(*) FROM tokens"), count(t, d, "PRAGMA foreign_keys"); tokens != 0 || foreignKeys != 1 {
+		t.Errorf("tokens = %d and foreign_keys = %d, want 0 and 1", tokens, foreignKeys)
 	}
 }
 
