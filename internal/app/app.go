@@ -20,7 +20,10 @@ const localUsername = "local"
 
 // App works on the notes in a store. The ids it takes are short ids.
 type App struct {
-	store  core.Store
+	store core.Store
+	// user is who the App of ForUser acts as. It is the zero User in the App of
+	// the installation, whose user each call looks up: a first sync gives the
+	// user another id.
 	user   core.User
 	source string // recorded in the events this App makes
 	// actor is who makes the changes, the zero Actor for the one that the source
@@ -33,28 +36,27 @@ type App struct {
 // core.Source constants, or "" if unknown. Every change the App makes has
 // it, and the author that core.ActorOfSource gives for it.
 func New(ctx context.Context, store core.Store, source string) (*App, error) {
-	user, err := store.Installation(ctx)
+	_, err := store.Installation(ctx)
 	if errors.Is(err, core.ErrNotFound) {
-		user, err = createInstallationUser(ctx, store)
+		err = createInstallationUser(ctx, store)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &App{store: store, user: user, source: source}, nil
+	return &App{store: store, source: source}, nil
 }
 
 // createInstallationUser makes the installation's user in one transaction, so
 // that two processes that start together make one.
-func createInstallationUser(ctx context.Context, store core.Store) (core.User, error) {
-	var user core.User
-	err := store.InTx(ctx, func(s core.Store) error {
+func createInstallationUser(ctx context.Context, store core.Store) error {
+	return store.InTx(ctx, func(s core.Store) error {
 		// Another process may have just made the user.
-		var err error
-		if user, err = s.Installation(ctx); !errors.Is(err, core.ErrNotFound) {
+		if _, err := s.Installation(ctx); !errors.Is(err, core.ErrNotFound) {
 			return err
 		}
 		// A user named local without the row should not happen; use it if so.
-		if user, err = s.User(ctx, localUsername); errors.Is(err, core.ErrNotFound) {
+		user, err := s.User(ctx, localUsername)
+		if errors.Is(err, core.ErrNotFound) {
 			user = core.NewUser(localUsername, now())
 			err = s.CreateUser(ctx, user)
 		}
@@ -63,7 +65,6 @@ func createInstallationUser(ctx context.Context, store core.Store) (core.User, e
 		}
 		return s.SetInstallation(ctx, user.ID)
 	})
-	return user, err
 }
 
 // ForUser returns an App on the notes of another user, with the same source.
@@ -88,194 +89,219 @@ func (a *App) WithActor(actor core.Actor) *App {
 	return &other
 }
 
-// author returns who makes the changes of this App.
-func (a *App) author() core.Actor {
+// author returns who makes the changes of this App, which acts as the user.
+func (a *App) author(user core.User) core.Actor {
 	if a.actor == (core.Actor{}) {
-		return core.ActorOfSource(a.source, a.user.ID)
+		return core.ActorOfSource(a.source, user.ID)
 	}
 	return a.actor
 }
 
 // User returns the user the App acts as.
-func (a *App) User() core.User { return a.user }
+func (a *App) User(ctx context.Context) (core.User, error) {
+	if a.user.ID != uuid.Nil {
+		return a.user, nil
+	}
+	return a.store.Installation(ctx)
+}
+
+// inTx runs fn in a transaction, with the user that the App acts as.
+func (a *App) inTx(ctx context.Context, fn func(core.Store, core.User) error) error {
+	return a.store.InTx(ctx, a.as(ctx, fn))
+}
+
+// view is inTx for what only reads, which does not wait for who writes.
+func (a *App) view(ctx context.Context, fn func(core.Store, core.User) error) error {
+	return a.store.View(ctx, a.as(ctx, fn))
+}
+
+// as gives fn the user that the App acts as, who is looked up in the same
+// transaction.
+func (a *App) as(ctx context.Context, fn func(core.Store, core.User) error) func(core.Store) error {
+	return func(s core.Store) error {
+		user := a.user
+		if user.ID == uuid.Nil {
+			var err error
+			if user, err = s.Installation(ctx); err != nil {
+				return err
+			}
+		}
+		return fn(s, user)
+	}
+}
 
 // Create makes a note.
 func (a *App) Create(ctx context.Context, content, reason string) (core.Note, error) {
-	now := now()
-	note, err := core.NewNote(a.user.ID, content, now)
-	if err != nil {
-		return core.Note{}, err
-	}
-	return create(ctx, a.store, note, note.Snapshot(reason, a.author(), a.source, now))
-}
-
-// create records the first revision of a new note and returns the note. If the
-// short id is taken, the note gets another.
-func create(ctx context.Context, s core.Store, note core.Note, revision core.Revision) (core.Note, error) {
-	event := note.TextEvent(revision)
-	made, err := s.Record(ctx, event)
-	for errors.Is(err, core.ErrShortIDTaken) {
-		event.Payload.ShortID = core.NewShortID()
-		made, err = s.Record(ctx, event)
-	}
-	return made, err
-}
-
-// Append adds revisions that another witt made to a note, numbered from
-// after+1, with their content, reason, source, author and time. After 0 creates
-// the note with the id. If the note is not at revision after, nothing changes.
-func (a *App) Append(ctx context.Context, id string, after int, revisions []core.Revision) (core.Note, error) {
-	if !core.ValidShortID(id) {
-		return core.Note{}, core.Errorf(core.Invalid, "%q is not a note id", id)
-	}
-	if after < 0 {
-		return core.Note{}, core.Errorf(core.Invalid, "there is no revision %d to append after", after)
-	}
-	var result core.Note
-	err := a.store.InTx(ctx, func(s core.Store) error {
-		note, err := s.Note(ctx, a.user.ID, id)
-		if errors.Is(err, core.ErrNotFound) {
-			note, err = core.EmptyNote(a.user.ID, id), nil
-		}
+	var note core.Note
+	err := a.inTx(ctx, func(s core.Store, user core.User) error {
+		now := now()
+		made, err := core.NewNote(user.ID, content, now)
 		if err != nil {
 			return err
 		}
-		if note.Revision != after {
-			return core.Errorf(core.Conflict, "the note %q is at revision %d, not %d", id, note.Revision, after)
-		}
-		result, err = appendRevisions(ctx, s, note, revisions)
+		note, err = recordNew(ctx, s, made.TextEvent(made.Snapshot(reason, a.author(user), a.source, now)))
 		return err
 	})
 	if err != nil {
-		return core.Note{}, clash(err, id)
-	}
-	return result, nil
-}
-
-// ResolveConflict is for a note changed both here and elsewhere since revision
-// common. It keeps the local edits after common in a new note, which it returns,
-// and makes the revisions after common the ones made elsewhere, as Append does.
-// If another sync has done that already, nothing changes.
-func (a *App) ResolveConflict(ctx context.Context, id string, common int, theirs []core.Revision) (core.Note, error) {
-	var kept core.Note
-	err := a.store.InTx(ctx, func(s core.Store) error {
-		note, err := a.note(ctx, s, id)
-		if err != nil {
-			return err
-		}
-		if common < 1 || common > note.Revision {
-			return core.Errorf(core.Invalid, "the note %q has no revision %d to keep, the last is %d", id, common, note.Revision)
-		}
-		if len(theirs) > 0 {
-			next, err := s.Revision(ctx, a.user.ID, note.ID, common+1)
-			if err != nil {
-				return err
-			}
-			if next.Content == theirs[0].Content {
-				return core.Errorf(core.Conflict, "the conflict in the note %q is already resolved", id)
-			}
-		}
-		if kept, err = a.keep(ctx, s, note, common); err != nil {
-			return err
-		}
-		base, err := s.DeleteRevisionsAfter(ctx, a.user.ID, note.ID, common)
-		if err != nil {
-			return err
-		}
-		_, err = appendRevisions(ctx, s, base, theirs)
-		return err
-	})
-	if err != nil {
-		return core.Note{}, clash(err, id)
-	}
-	return kept, nil
-}
-
-// keep makes a new note of the edits of a note after revision common, each as
-// it was made, and one more by witt that says where they are from.
-func (a *App) keep(ctx context.Context, s core.Store, note core.Note, common int) (core.Note, error) {
-	all, err := s.Revisions(ctx, a.user.ID, note.ID)
-	if err != nil {
 		return core.Note{}, err
-	}
-	slices.Reverse(all)
-	edits := append(all[common:], core.Revision{
-		Content:   note.Content + "\n\nConflict copy of " + note.ShortID + ", changed here and on the server. #conflict",
-		Reason:    "sync: conflict with " + note.ShortID,
-		Source:    a.source,
-		Actor:     core.Actor{Type: core.ActorWitt},
-		CreatedAt: now(),
-	})
-
-	edits[0].Number = 1
-	kept, err := create(ctx, s, core.EmptyNote(a.user.ID, core.NewShortID()), edits[0])
-	if err != nil {
-		return core.Note{}, err
-	}
-	for i, revision := range edits[1:] {
-		revision.Number = i + 2
-		if kept, err = s.Record(ctx, kept.TextEvent(revision)); err != nil {
-			return core.Note{}, err
-		}
-	}
-	return kept, nil
-}
-
-// appendRevisions records revisions made elsewhere that follow the note's own,
-// and returns the note after them.
-func appendRevisions(ctx context.Context, s core.Store, note core.Note, revisions []core.Revision) (core.Note, error) {
-	if len(revisions) == 0 {
-		return core.Note{}, core.Errorf(core.Invalid, "no revisions to append")
-	}
-	for _, revision := range revisions {
-		own, err := note.Append(revision)
-		if err != nil {
-			return core.Note{}, err
-		}
-		if note, err = s.Record(ctx, note.TextEvent(own)); err != nil {
-			return core.Note{}, err
-		}
 	}
 	return note, nil
 }
 
-// clash turns what the store says when a note was changed or created at the
-// same time into an error for the person.
-func clash(err error, id string) error {
-	switch {
-	case errors.Is(err, core.ErrShortIDTaken):
-		return core.Errorf(core.Conflict, "the id %q is taken by another note", id)
-	case errors.Is(err, core.ErrRevisionConflict), errors.Is(err, core.ErrNotFound):
-		return core.Errorf(core.Conflict, "the note %q was changed meanwhile", id)
+// recordNew records the note.created of a note that may have any free short id:
+// if the one in the event is taken, the note gets another.
+func recordNew(ctx context.Context, s core.Store, event core.Event) (core.Note, error) {
+	note, err := s.Record(ctx, event)
+	for errors.Is(err, core.ErrShortIDTaken) {
+		event.Payload.ShortID = core.NewShortID()
+		note, err = s.Record(ctx, event)
 	}
-	return err
+	return note, err
+}
+
+// Accept records an event that another witt made and a sync gives, as it is,
+// but in the log of the App's user. An event that is there already changes
+// nothing. It returns an error that wraps core.ErrRevisionConflict for one that
+// does not follow what is here, core.ErrShortIDTaken for a new note with the
+// short id of another, and a core.Error of kind Invalid for one that no note
+// could have.
+func (a *App) Accept(ctx context.Context, event core.Event) error {
+	return a.inTx(ctx, func(s core.Store, user core.User) error {
+		event.UserID = user.ID
+		known, err := s.Event(ctx, event.ID)
+		if err == nil {
+			if known != event {
+				return core.Errorf(core.Invalid, "another event has this id")
+			}
+			return nil
+		}
+		if !errors.Is(err, core.ErrNotFound) {
+			return err
+		}
+		if err := event.Check(); err != nil {
+			return err
+		}
+		note, err := s.NoteByID(ctx, event.SubjectID)
+		if err != nil && !errors.Is(err, core.ErrNotFound) {
+			return err
+		}
+		own := err == nil && note.UserID == user.ID
+		switch {
+		case event.Kind == core.NoteCreated && err == nil && !own:
+			return core.Errorf(core.Invalid, "another note has this id")
+		case event.Kind != core.NoteCreated && !own, !note.Follows(event):
+			return core.ErrRevisionConflict
+		}
+		// What the store would refuse, told apart from a failure of the store.
+		if _, err := core.Apply(note, event); err != nil {
+			return core.Errorf(core.Invalid, "%v", err)
+		}
+		_, err = s.Record(ctx, event)
+		return err
+	})
+}
+
+// EventsAfter returns the events of the user that follow the one with the
+// number and the receipt, at most limit of them, in the order of their numbers.
+// Number 0 is before the first. If there is no event with this number and
+// receipt, it returns a core.Error of kind Conflict: the number is from a
+// database that this one no longer is.
+func (a *App) EventsAfter(ctx context.Context, after int64, receipt string, limit int) (events []core.Event, err error) {
+	err = a.view(ctx, func(s core.Store, user core.User) error {
+		if after > 0 {
+			have, err := s.Receipt(ctx, user.ID, after)
+			if err != nil && !errors.Is(err, core.ErrNotFound) {
+				return err
+			}
+			if err != nil || have != receipt {
+				return core.Errorf(core.Conflict, "There is no event %d with this receipt.", after)
+			}
+		}
+		events, err = s.EventsAfter(ctx, user.ID, after, limit)
+		return err
+	})
+	return events, err
 }
 
 // Read returns a note.
-func (a *App) Read(ctx context.Context, id string) (core.Note, error) {
-	return a.note(ctx, a.store, id)
+func (a *App) Read(ctx context.Context, id string) (note core.Note, err error) {
+	err = a.view(ctx, func(s core.Store, user core.User) error {
+		note, err = a.note(ctx, s, user, id)
+		return err
+	})
+	return note, err
 }
 
 // Revision returns a note as it was in a revision, and the revision itself.
-func (a *App) Revision(ctx context.Context, id string, number int) (core.Note, core.Revision, error) {
-	note, err := a.note(ctx, a.store, id)
+func (a *App) Revision(ctx context.Context, id string, number int) (note core.Note, revision core.Revision, err error) {
+	err = a.view(ctx, func(s core.Store, user core.User) error {
+		latest, err := a.note(ctx, s, user, id)
+		if err != nil {
+			return err
+		}
+		revision, err = s.Revision(ctx, user.ID, latest.ID, number)
+		if errors.Is(err, core.ErrNotFound) {
+			return core.Errorf(core.NotFound, "the note %q has no revision %d, the last is %d", id, number, latest.Revision)
+		}
+		note = latest.At(revision)
+		return err
+	})
 	if err != nil {
 		return core.Note{}, core.Revision{}, err
 	}
-	revision, err := a.store.Revision(ctx, a.user.ID, note.ID, number)
-	if errors.Is(err, core.ErrNotFound) {
-		err = core.Errorf(core.NotFound, "the note %q has no revision %d, the last is %d", id, number, note.Revision)
-	}
-	return note.At(revision), revision, err
+	return note, revision, nil
 }
 
 // History returns the revisions of a note, the newest first.
-func (a *App) History(ctx context.Context, id string) ([]core.Revision, error) {
-	note, err := a.note(ctx, a.store, id)
-	if err != nil {
-		return nil, err
-	}
-	return a.store.Revisions(ctx, a.user.ID, note.ID)
+func (a *App) History(ctx context.Context, id string) (revisions []core.Revision, err error) {
+	err = a.view(ctx, func(s core.Store, user core.User) error {
+		note, err := a.note(ctx, s, user, id)
+		if err != nil {
+			return err
+		}
+		revisions, err = s.Revisions(ctx, user.ID, note.ID)
+		return err
+	})
+	return revisions, err
+}
+
+// readWait is how long RecordRead waits for the database.
+const readWait = 500 * time.Millisecond
+
+// RecordRead records that the author of this App has read a revision of a note.
+// Reading must not wait for it, so it gives up if the database is not free
+// within half a second.
+func (a *App) RecordRead(ctx context.Context, id string, revision int) error {
+	ctx, cancel := context.WithTimeout(ctx, readWait)
+	defer cancel()
+	return a.inTx(ctx, func(s core.Store, user core.User) error {
+		note, err := a.note(ctx, s, user, id)
+		if err != nil {
+			return err
+		}
+		text, err := s.TextEventID(ctx, user.ID, note.ID, revision)
+		if errors.Is(err, core.ErrNotFound) {
+			return core.Errorf(core.NotFound, "the note %q has no revision %d, the last is %d", id, revision, note.Revision)
+		}
+		if err != nil {
+			return err
+		}
+		_, err = s.Record(ctx, note.ReadEvent(text, a.author(user), a.source, now()))
+		return err
+	})
+}
+
+// Reads returns how often each author has read a note, the person first.
+func (a *App) Reads(ctx context.Context, id string) (reads []core.ReadCount, err error) {
+	err = a.view(ctx, func(s core.Store, user core.User) error {
+		note, err := a.note(ctx, s, user, id)
+		if err != nil {
+			return err
+		}
+		reads, err = s.ReadCounts(ctx, user.ID, note.ID)
+		return err
+	})
+	return reads, err
 }
 
 // Base is the state of a note that an edit started from. A zero field is not
@@ -343,8 +369,8 @@ func (a *App) Patch(ctx context.Context, id string, base Base, edits []core.Edit
 // note has changed. It returns the note as it is after that.
 func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Note, time.Time) (bool, error)) (core.Note, error) {
 	var result core.Note
-	err := a.store.InTx(ctx, func(s core.Store) error {
-		note, err := a.note(ctx, s, id)
+	err := a.inTx(ctx, func(s core.Store, user core.User) error {
+		note, err := a.note(ctx, s, user, id)
 		if err != nil {
 			return err
 		}
@@ -354,7 +380,7 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 		if err != nil || !changed {
 			return err
 		}
-		result, err = s.Record(ctx, note.TextEvent(note.Snapshot(reason, a.author(), a.source, now)))
+		result, err = s.Record(ctx, note.TextEvent(note.Snapshot(reason, a.author(user), a.source, now)))
 		return err
 	})
 	if err != nil {
@@ -366,16 +392,6 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 // Search returns the notes that have the query somewhere in their text, in any
 // case, and all of the tags. The most recently updated come first.
 func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.Note, error) {
-	return a.search(ctx, a.store.Notes, query, tags)
-}
-
-// SearchAll is Search that includes the deleted notes, which have DeletedAt.
-// It is for sync, which must know the notes that are in the trash.
-func (a *App) SearchAll(ctx context.Context, query string, tags []string) ([]core.Note, error) {
-	return a.search(ctx, a.store.AllNotes, query, tags)
-}
-
-func (a *App) search(ctx context.Context, list func(context.Context, uuid.UUID) ([]core.Note, error), query string, tags []string) ([]core.Note, error) {
 	// Unlike LIKE in SQLite, (?i) ignores case in all alphabets. Unlike comparing
 	// lowercased text, it also matches letters with several lowercase forms, such
 	// as the Greek sigma.
@@ -383,7 +399,11 @@ func (a *App) search(ctx context.Context, list func(context.Context, uuid.UUID) 
 	if err != nil {
 		return nil, fmt.Errorf("bad query: %w", err)
 	}
-	notes, err := list(ctx, a.user.ID)
+	var notes []core.Note
+	err = a.view(ctx, func(s core.Store, user core.User) error {
+		notes, err = s.Notes(ctx, user.ID)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -396,13 +416,13 @@ func (a *App) search(ctx context.Context, list func(context.Context, uuid.UUID) 
 // Those in the trash are left out.
 func (a *App) Export(ctx context.Context) ([]core.NoteHistory, error) {
 	var all []core.NoteHistory
-	err := a.store.InTx(ctx, func(s core.Store) error {
-		notes, err := s.Notes(ctx, a.user.ID)
+	err := a.inTx(ctx, func(s core.Store, user core.User) error {
+		notes, err := s.Notes(ctx, user.ID)
 		if err != nil {
 			return err
 		}
 		for _, note := range notes {
-			revisions, err := s.Revisions(ctx, a.user.ID, note.ID)
+			revisions, err := s.Revisions(ctx, user.ID, note.ID)
 			if err != nil {
 				return err
 			}
@@ -414,17 +434,16 @@ func (a *App) Export(ctx context.Context) ([]core.NoteHistory, error) {
 	return all, err
 }
 
-// Import makes the notes with their short ids and revisions, as Append does.
-// A note whose id is taken, also by one in the trash, is left out, and its id
-// is returned. If any note is invalid, nothing changes.
+// Import makes the notes with their short ids and revisions, each with its
+// content, reason, source, author and time. A note whose id is taken, also by
+// one in the trash, is left out, and its id is returned. If any note is invalid,
+// nothing changes.
 func (a *App) Import(ctx context.Context, notes []core.NoteHistory) (skipped []string, err error) {
-	err = a.store.InTx(ctx, func(s core.Store) error {
-		tx := *a
-		tx.store = s
+	err = a.inTx(ctx, func(s core.Store, user core.User) error {
 		for _, n := range notes {
 			id := n.Note.ShortID
-			_, err := tx.Append(ctx, id, 0, n.Revisions)
-			if e, ok := errors.AsType[core.Error](err); ok && e.Kind == core.Conflict {
+			err := importNote(ctx, s, user, id, n.Revisions)
+			if errors.Is(err, core.ErrShortIDTaken) {
 				skipped = append(skipped, id)
 				continue
 			}
@@ -440,18 +459,45 @@ func (a *App) Import(ctx context.Context, notes []core.NoteHistory) (skipped []s
 	return skipped, nil
 }
 
+// importNote makes a note of revisions made elsewhere. It returns
+// core.ErrShortIDTaken, and changes nothing, if the user has a note with the id.
+func importNote(ctx context.Context, s core.Store, user core.User, id string, revisions []core.Revision) error {
+	if !core.ValidShortID(id) {
+		return core.Errorf(core.Invalid, "%q is not a note id", id)
+	}
+	if _, err := s.Note(ctx, user.ID, id); err == nil {
+		return core.ErrShortIDTaken
+	} else if !errors.Is(err, core.ErrNotFound) {
+		return err
+	}
+	if len(revisions) == 0 {
+		return core.Errorf(core.Invalid, "no revisions to append")
+	}
+	note := core.EmptyNote(user.ID, id)
+	for _, revision := range revisions {
+		own, err := note.Append(revision)
+		if err != nil {
+			return err
+		}
+		if note, err = s.Record(ctx, note.TextEvent(own)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // trashDays is how long a deleted note is listed in the trash.
 const trashDays = 30
 
 // Delete puts a note in the trash, as deleted at the time. Its text and
 // revisions stay.
 func (a *App) Delete(ctx context.Context, id string, at time.Time) error {
-	return a.store.InTx(ctx, func(s core.Store) error {
-		note, err := a.note(ctx, s, id)
+	return a.inTx(ctx, func(s core.Store, user core.User) error {
+		note, err := a.note(ctx, s, user, id)
 		if err != nil {
 			return err
 		}
-		_, err = s.Record(ctx, note.TrashEvent(core.NoteDeleted, a.author(), a.source, at))
+		_, err = s.Record(ctx, note.TrashEvent(core.NoteDeleted, a.author(user), a.source, at))
 		return err
 	})
 }
@@ -459,15 +505,15 @@ func (a *App) Delete(ctx context.Context, id string, at time.Time) error {
 // Restore takes a note out of the trash and returns it.
 func (a *App) Restore(ctx context.Context, id string) (core.Note, error) {
 	var note core.Note
-	err := a.store.InTx(ctx, func(s core.Store) error {
-		deleted, err := s.DeletedNote(ctx, a.user.ID, id)
+	err := a.inTx(ctx, func(s core.Store, user core.User) error {
+		deleted, err := s.DeletedNote(ctx, user.ID, id)
 		if errors.Is(err, core.ErrNotFound) {
 			return core.Errorf(core.NotFound, "no deleted note with id %q", id)
 		}
 		if err != nil {
 			return err
 		}
-		note, err = s.Record(ctx, deleted.TrashEvent(core.NoteRestored, a.author(), a.source, now()))
+		note, err = s.Record(ctx, deleted.TrashEvent(core.NoteRestored, a.author(user), a.source, now()))
 		return err
 	})
 	return note, err
@@ -475,12 +521,16 @@ func (a *App) Restore(ctx context.Context, id string) (core.Note, error) {
 
 // Trash returns the notes deleted in the last 30 days, the most recently
 // deleted first. Older ones stay in the store, and Restore still finds them.
-func (a *App) Trash(ctx context.Context) ([]core.Note, error) {
-	return a.store.DeletedNotes(ctx, a.user.ID, now().AddDate(0, 0, -trashDays))
+func (a *App) Trash(ctx context.Context) (notes []core.Note, err error) {
+	err = a.view(ctx, func(s core.Store, user core.User) error {
+		notes, err = s.DeletedNotes(ctx, user.ID, now().AddDate(0, 0, -trashDays))
+		return err
+	})
+	return notes, err
 }
 
-func (a *App) note(ctx context.Context, s core.Store, id string) (core.Note, error) {
-	note, err := s.Note(ctx, a.user.ID, id)
+func (a *App) note(ctx context.Context, s core.Store, user core.User, id string) (core.Note, error) {
+	note, err := s.Note(ctx, user.ID, id)
 	if errors.Is(err, core.ErrNotFound) {
 		return core.Note{}, core.Errorf(core.NotFound, "no note with id %q", id)
 	}

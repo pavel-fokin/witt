@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strconv"
 	"time"
 
@@ -14,32 +13,31 @@ import (
 )
 
 // api returns the handler of the JSON API, to be mounted at /api. It acts on
-// the App that the request carries, see withApp. Only with trash does it let a
-// note be deleted and restored: that is for the signed-in person alone. The
+// the App that the request carries, see withApp. The API of a person, through
+// the page, deletes and restores notes, and is told which the person has read.
+// That of a program does neither, and what a program reads is recorded. The
 // sessions of a signed-in person have signOut, which the page offers.
-func api(trash, signOut bool) http.Handler {
-	s := notes{trash, signOut}
+func api(person, signOut bool) http.Handler {
+	s := notes{person, signOut}
 	r := chi.NewRouter()
 	r.NotFound(handle(func(*http.Request) (int, any, error) {
 		return 0, nil, core.Errorf(core.NotFound, "There is nothing here.")
 	}))
-	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
-		write(w, http.StatusMethodNotAllowed, errorJSON{"This method is not allowed here."})
-	})
+	r.MethodNotAllowed(notAllowed)
 	r.Get("/user", handle(s.user))
 	r.Get("/notes", handle(s.search))
 	r.Post("/notes", handle(s.create))
 	r.Get("/notes/{id}", handle(s.read))
 	r.Put("/notes/{id}", handle(s.write))
 	r.Patch("/notes/{id}", handle(s.patch))
-	if trash {
+	if person {
 		r.Delete("/notes/{id}", handle(s.delete))
 		r.Get("/trash", handle(s.listTrash))
 		r.Post("/trash/{id}/restore", handle(s.restore))
+		r.Get("/notes/{id}/reads", handle(s.reads))
+		r.Post("/notes/{id}/reads", handle(s.opened))
 	}
 	r.Get("/notes/{id}/revisions", handle(s.history))
-	r.Get("/notes/{id}/history", handle(s.fullHistory))
-	r.Post("/notes/{id}/revisions", handle(s.append))
 	r.Get("/notes/{id}/revisions/{number}", handle(s.revision))
 	return r
 }
@@ -48,7 +46,7 @@ var errTagsField = core.Errorf(core.Invalid, "Leave out tags: they are read from
 
 // notes has the handlers of the API.
 type notes struct {
-	trash   bool // whether the API deletes and restores notes
+	person  bool // whether the API is that of the page, for a person
 	signOut bool // whether the API is for a session
 }
 
@@ -62,7 +60,11 @@ func withApp(r *http.Request, a *app.App) *http.Request {
 func appOf(r *http.Request) *app.App { return r.Context().Value(appKey{}).(*app.App) }
 
 func (n notes) user(r *http.Request) (int, any, error) {
-	return http.StatusOK, userJSON{appOf(r).User().Username, n.trash, n.signOut}, nil
+	user, err := appOf(r).User(r.Context())
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, userJSON{user.Username, n.signOut}, nil
 }
 
 func (n notes) delete(r *http.Request) (int, any, error) {
@@ -93,28 +95,11 @@ func (n notes) search(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	switch r.URL.Query().Get("deleted") {
-	case "":
-	case "include":
-		return n.searchAll(r, tags)
-	default:
-		return 0, nil, core.Errorf(core.Invalid, "The only value of deleted is include.")
-	}
 	found, err := appOf(r).Search(r.Context(), r.URL.Query().Get("q"), tags)
 	if err != nil {
 		return 0, nil, err
 	}
 	return http.StatusOK, each(found, toNoteSummary), nil
-}
-
-// searchAll lists the deleted notes with the others, each with when it was
-// deleted. It is what another witt reads to sync.
-func (n notes) searchAll(r *http.Request, tags []string) (int, any, error) {
-	all, err := appOf(r).SearchAll(r.Context(), r.URL.Query().Get("q"), tags)
-	if err != nil {
-		return 0, nil, err
-	}
-	return http.StatusOK, each(all, toDeletedSummary), nil
 }
 
 func (n notes) create(r *http.Request) (int, any, error) {
@@ -137,7 +122,38 @@ func (n notes) read(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	n.countRead(r, note)
 	return http.StatusOK, toNote(note), nil
+}
+
+// countRead records that a program was given the note. The page asks for notes
+// that nobody reads, such as on each poll, so it says itself what was read.
+func (n notes) countRead(r *http.Request, note core.Note) {
+	if n.person {
+		return
+	}
+	// The note is given whether or not that can be recorded.
+	_ = appOf(r).RecordRead(r.Context(), note.ShortID, note.Revision)
+}
+
+// opened records that the person has had a revision of a note on the screen.
+func (n notes) opened(r *http.Request) (int, any, error) {
+	var body openedJSON
+	if err := read(r, &body); err != nil {
+		return 0, nil, err
+	}
+	if err := appOf(r).RecordRead(r.Context(), chi.URLParam(r, "id"), body.Revision); err != nil {
+		return 0, nil, err
+	}
+	return http.StatusNoContent, nil, nil
+}
+
+func (n notes) reads(r *http.Request) (int, any, error) {
+	reads, err := appOf(r).Reads(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, each(reads, toReadCount), nil
 }
 
 func (n notes) write(r *http.Request) (int, any, error) {
@@ -188,40 +204,6 @@ func (n notes) history(r *http.Request) (int, any, error) {
 	return http.StatusOK, each(revisions, toRevisionSummary), nil
 }
 
-// fullHistory returns the revisions with their content, the oldest first. It
-// is what another witt reads to sync.
-func (n notes) fullHistory(r *http.Request) (int, any, error) {
-	revisions, err := appOf(r).History(r.Context(), chi.URLParam(r, "id"))
-	if err != nil {
-		return 0, nil, err
-	}
-	slices.Reverse(revisions)
-	return http.StatusOK, each(revisions, toFullRevision), nil
-}
-
-// append adds revisions that another witt made. It is what that witt does
-// to sync. The revisions keep their source, so the token does not turn them
-// into "api".
-func (n notes) append(r *http.Request) (int, any, error) {
-	var body appendJSON
-	if err := read(r, &body); err != nil {
-		return 0, nil, err
-	}
-	revisions, err := toRevisions(body.Revisions)
-	if err != nil {
-		return 0, nil, err
-	}
-	note, err := appOf(r).Append(r.Context(), chi.URLParam(r, "id"), body.After, revisions)
-	if err != nil {
-		return 0, nil, err
-	}
-	status := http.StatusOK
-	if body.After == 0 {
-		status = http.StatusCreated
-	}
-	return status, toNote(note), nil
-}
-
 func (n notes) revision(r *http.Request) (int, any, error) {
 	id, text := chi.URLParam(r, "id"), chi.URLParam(r, "number")
 	number, err := strconv.Atoi(text)
@@ -232,5 +214,6 @@ func (n notes) revision(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	n.countRead(r, note)
 	return http.StatusOK, toRevision(note, revision), nil
 }

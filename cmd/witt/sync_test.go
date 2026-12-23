@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"database/sql"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,7 +35,7 @@ func hosted(t *testing.T) (*app.App, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.ReplaceTokens(t.Context(), a.User().ID, db.HashToken(syncToken), time.Now()); err != nil {
+	if err := d.ReplaceTokens(t.Context(), userOf(t, a).ID, db.ScopeSync, db.HashToken(syncToken), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	h, err := server.New(a, fstest.MapFS{"index.html": {Data: []byte("x")}}, server.Config{Mode: server.Hosted, Host: "witt.example.com", Store: d})
@@ -237,4 +240,68 @@ func TestHelpAndServeDoNotSync(t *testing.T) {
 	s := c.serve("--addr", "127.0.0.1:0")
 	s.stop(t, os.Interrupt)
 	equal(t, "serve stderr", s.stderr.String(), "")
+}
+
+func TestSyncWithANewerServerSaysToUpdate(t *testing.T) {
+	server, ts := hosted(t)
+	if _, err := server.Create(t.Context(), "from the server", ""); err != nil {
+		t.Fatal(err)
+	}
+	newer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer, err := http.DefaultClient.Do(as(r, ts.URL))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer answer.Body.Close()
+		page, _ := io.ReadAll(answer.Body)
+		w.WriteHeader(answer.StatusCode)
+		w.Write(bytes.Replace(page, []byte(`"note.created"`), []byte(`"note.pinned"`), 1))
+	}))
+	t.Cleanup(newer.Close)
+	c := newCLI(t)
+	id := c.create("made here\n")
+	c.remoteFile(newer.URL, 0o600)
+
+	stdout, stderr, err := c.run("", "search")
+	if err != nil {
+		t.Fatalf("search: %v: %s", err, stderr)
+	}
+	contains(t, stdout, id)
+	contains(t, stderr, "witt: warning: ")
+	contains(t, stderr, "update witt")
+}
+
+// as returns the request to send to another address.
+func as(r *http.Request, url string) *http.Request {
+	out, _ := http.NewRequestWithContext(r.Context(), r.Method, url+r.URL.String(), r.Body)
+	out.Header = r.Header.Clone()
+	return out
+}
+
+func TestSyncLeavesAnOldDatabase(t *testing.T) {
+	requests := 0
+	counting := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests++ }))
+	t.Cleanup(counting.Close)
+	c := newCLI(t)
+	c.create("from before\n")
+	// As the migration marks a database that had notes.
+	conn, err := sql.Open("sqlite", filepath.Join(c.wittHome, "witt.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(t.Context(), "UPDATE installation SET sync = 'old'"); err != nil {
+		t.Fatal(err)
+	}
+	c.remoteFile(counting.URL, 0o600)
+
+	id := strings.TrimSpace(c.witt("one more\n", "create"))
+	stdout, stderr, err := c.run("", "read", id)
+	if err != nil {
+		t.Fatalf("read: %v: %s", err, stderr)
+	}
+	contains(t, stdout, "one more")
+	contains(t, stderr, "docs/cli.md#a-database-from-before-the-exchange-of-events")
+	equal(t, "requests", requests, 0)
 }

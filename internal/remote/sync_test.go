@@ -2,514 +2,809 @@ package remote
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
-	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"testing/fstest"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/db"
-	"github.com/pavel-fokin/witt/internal/server"
 )
 
-// openApp returns an App on a new store.
-func openApp(t *testing.T, source string) *app.App {
+func noWarnings(t *testing.T, warnings []string) {
 	t.Helper()
-	a, _ := openStore(t, source)
-	return a
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %q, want none", warnings)
+	}
 }
 
-// openStore returns an App and the store it is on.
-func openStore(t *testing.T, source string) (*app.App, *db.DB) {
-	t.Helper()
-	d, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
+func TestBothSidesGetWhatTheOtherHas(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	mine := local.create("one #work")
+	agent := core.Actor{Type: core.ActorAgent, ID: "claude-code"}
+	for _, content := range []string{"two", "three"} {
+		_, err := local.app.WithActor(agent).Patch(t.Context(), mine, app.Base{}, []core.Edit{{Op: "replace", OldText: new(local.note(mine).Content), NewText: new(content)}}, "why "+content)
+		local.must(err)
 	}
-	t.Cleanup(func() { d.Close() })
-	a, err := app.New(t.Context(), d, source)
-	if err != nil {
-		t.Fatal(err)
+	theirs := server.create("from ChatGPT")
+
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	history, err := server.app.History(t.Context(), mine)
+	server.must(err)
+	if len(history) != 3 || history[0].Source != core.SourceCLI || history[0].Actor != agent || history[0].Reason != "why three" {
+		t.Errorf("history on the server = %+v", history)
 	}
-	return a, d
+	if got, err := local.app.History(t.Context(), theirs); err != nil || len(got) != 1 || got[0].Source != core.SourceAPI {
+		t.Errorf("history here = %+v, %v", got, err)
+	}
+
+	// The trash goes both ways.
+	local.delete(mine)
+	server.delete(theirs)
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	if !server.note(mine).Deleted() || !local.note(theirs).Deleted() {
+		t.Error("a deletion has not reached the other side")
+	}
+	local.restore(theirs)
+	server.restore(mine)
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	if server.note(theirs).Deleted() || local.note(mine).Deleted() {
+		t.Error("a restore has not reached the other side")
+	}
+
+	// With nothing new, a sync only asks.
+	quiet := &line{server: server}
+	warnings, err := Sync(t.Context(), local.app, quiet.client())
+	if err != nil || len(warnings) != 0 || len(quiet.requests) != 1 {
+		t.Errorf("sync with nothing new = %v, %q, %d requests", err, warnings, len(quiet.requests))
+	}
 }
 
-// hosted serves the real handler as a hosted witt. Its App makes revisions
-// with source api, as the ChatGPT adapter does. Each request goes through
-// wrap first, if it is not nil.
-func hosted(t *testing.T, wrap func(http.Handler) http.Handler) (*app.App, *Client) {
-	t.Helper()
-	a, d := openStore(t, core.SourceAPI)
-	if err := d.ReplaceTokens(t.Context(), a.User().ID, db.HashToken(testToken), time.Now()); err != nil {
-		t.Fatal(err)
+func TestClocksDoNotMatter(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("text")
+	local.sync(server)
+	// Deleted here by a clock that runs an hour ahead, then restored there.
+	local.must(local.app.Delete(t.Context(), id, time.Now().Add(time.Hour)))
+	local.sync(server)
+	server.restore(id)
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	if local.note(id).Deleted() {
+		t.Error("the deletion with the later time has won")
 	}
-	h, err := server.New(a, fstest.MapFS{"index.html": {Data: []byte("x")}}, server.Config{Mode: server.Hosted, Host: "witt.example.com", Store: d})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if wrap != nil {
-		h = wrap(h)
-	}
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Host = "witt.example.com"
-		h.ServeHTTP(w, r)
-	}))
-	t.Cleanup(ts.Close)
-	return a, NewClient(Remote{ts.URL, testToken}, nil)
 }
 
-// notes returns every note of an App with its revisions, oldest first,
-// without the store's own ids.
-func notes(t *testing.T, a *app.App) map[string][]core.Revision {
-	t.Helper()
-	list, err := a.Search(t.Context(), "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	all := map[string][]core.Revision{}
-	for _, n := range list {
-		revisions, err := a.History(t.Context(), n.ShortID)
-		if err != nil {
-			t.Fatal(err)
+// loseAnswer gives one request with the method to the server, and loses what it
+// says.
+func loseAnswer(method string) func(*http.Request, func() *http.Response) (*http.Response, error) {
+	lost := false
+	return func(r *http.Request, pass func() *http.Response) (*http.Response, error) {
+		answer := pass()
+		if r.Method == method && !lost {
+			lost = true
+			return nil, errors.New("the connection broke")
 		}
-		slices.Reverse(revisions)
-		for i := range revisions {
-			revisions[i].NoteID = [16]byte{}
-		}
-		all[n.ShortID] = revisions
+		return answer, nil
 	}
-	return all
 }
 
-// syncTwice runs Sync, wants no error, and returns its warnings. A second sync
-// must then change nothing and warn about the same.
-func syncTwice(t *testing.T, local *app.App, server *app.App, c *Client) []string {
-	t.Helper()
-	warnings, err := Sync(t.Context(), local, c)
-	if err != nil {
-		t.Fatalf("sync: %v (warnings %q)", err, warnings)
+func TestEditAfterALostAnswer(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("one")
+	local.sync(server)
+	local.write(id, "two")
+	warnings, err := Sync(t.Context(), local.app, (&line{server: server, on: loseAnswer("POST")}).client())
+	if err == nil || !strings.Contains(err.Error(), "stopped before it was done") {
+		t.Fatalf("sync = %q, %v, want it stopped", warnings, err)
 	}
-	beforeLocal, beforeServer := notes(t, local), notes(t, server)
-	again, err := Sync(t.Context(), local, c)
-	if err != nil {
-		t.Fatalf("second sync: %v", err)
+	local.write(id, "three")
+
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	if got := server.contents(id); !slices.Equal(got, []string{"one", "two", "three"}) || len(server.notes()) != 1 {
+		t.Errorf("contents = %q of %d notes, want each edit once", got, len(server.notes()))
 	}
-	if !reflect.DeepEqual(notes(t, local), beforeLocal) || !reflect.DeepEqual(notes(t, server), beforeServer) {
-		t.Fatal("a second sync changed the notes")
-	}
-	if len(again) != len(slices.DeleteFunc(slices.Clone(warnings), func(w string) bool {
-		return strings.Contains(w, "changed here and on the server")
-	})) {
-		t.Fatalf("second sync warned %q after %q", again, warnings)
-	}
-	return warnings
 }
 
-// same fails if the two do not have the same notes. The person has another id
-// in each.
-func same(t *testing.T, local, server *app.App) {
-	t.Helper()
-	l, s := notes(t, local), notes(t, server)
-	for _, all := range []map[string][]core.Revision{l, s} {
-		for _, revisions := range all {
-			for i := range revisions {
-				if revisions[i].Actor.Type == core.ActorUser {
-					revisions[i].Actor.ID = ""
+// A sync can run out of time after any request, and after the server has a
+// request whose answer does not arrive.
+func TestSyncStoppedAfterEachStep(t *testing.T) {
+	for _, answered := range []bool{false, true} {
+		for stop := 1; ; stop++ {
+			server, local := newHosted(t), newWitt(t, core.SourceCLI)
+			both := local.create("one")
+			local.sync(server)
+			local.write(both, "mine")
+			server.write(both, "theirs")
+			local.create("made here")
+			server.create("made there")
+
+			ctx, cancel := context.WithCancel(t.Context())
+			l := &line{server: server}
+			l.on = func(r *http.Request, pass func() *http.Response) (*http.Response, error) {
+				answer := pass()
+				if len(l.requests) == stop {
+					cancel()
+					if !answered {
+						return nil, ctx.Err()
+					}
 				}
+				return answer, nil
+			}
+			_, err := Sync(ctx, local.app, l.client())
+			cancel()
+			done := len(l.requests) < stop
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Fatalf("stopped after request %d: %v", stop, err)
+			}
+
+			local.sync(server)
+			local.sync(server)
+			same(t, server.witt, local)
+			if got := len(server.notes()); got != 4 {
+				t.Fatalf("stopped after request %d, answered %v: %d notes, want 4 with one copy", stop, answered, got)
+			}
+			if done {
+				break
 			}
 		}
 	}
-	if !reflect.DeepEqual(l, s) {
-		t.Fatalf("local %+v\nserver %+v", l, s)
-	}
 }
 
-func create(t *testing.T, a *app.App, contents ...string) core.Note {
-	t.Helper()
-	n, err := a.Create(t.Context(), contents[0], "start")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return update(t, a, n.ShortID, contents[1:]...)
-}
-
-func update(t *testing.T, a *app.App, id string, contents ...string) core.Note {
-	t.Helper()
-	n, err := a.Read(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, content := range contents {
-		if n, err = a.Write(t.Context(), id, app.Base{Revision: n.Revision}, content, "edit "+string(rune('a'+i))); err != nil {
-			t.Fatal(err)
+// rewritten changes the pages that the server gives.
+func rewritten(change func(page string) string) func(*http.Request, func() *http.Response) (*http.Response, error) {
+	return func(r *http.Request, pass func() *http.Response) (*http.Response, error) {
+		answer := pass()
+		if r.Method == http.MethodGet {
+			data, err := io.ReadAll(answer.Body)
+			if err != nil {
+				return nil, err
+			}
+			answer.Body = io.NopCloser(strings.NewReader(change(string(data))))
 		}
-	}
-	return n
-}
-
-func TestSyncMergesDifferentNotes(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	a1 := create(t, local, "a1")
-	b2 := create(t, local, "b2")
-	x7 := create(t, srv, "x7")
-	if w := syncTwice(t, local, srv, c); len(w) != 0 {
-		t.Fatalf("warnings %q", w)
-	}
-	same(t, local, srv)
-	if got := notes(t, local); len(got) != 3 || got[a1.ShortID] == nil || got[b2.ShortID] == nil || got[x7.ShortID] == nil {
-		t.Fatalf("notes %v", got)
+		return answer, nil
 	}
 }
 
-func TestSyncPushKeepsHistory(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	n := create(t, local, "one", "two", "three")
-	syncTwice(t, local, srv, c)
-	same(t, local, srv)
-	history := notes(t, srv)[n.ShortID]
-	if len(history) != 3 || history[2].Source != core.SourceCLI || history[2].Reason != "edit b" ||
-		history[0].Reason != "start" || history[2].CreatedAt.IsZero() {
-		t.Fatalf("history %+v", history)
-	}
-}
-
-func TestSyncPullsServerNote(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	n := create(t, srv, "from chatgpt #idea", "changed")
-	syncTwice(t, local, srv, c)
-	same(t, local, srv)
-	got, err := local.Read(t.Context(), n.ShortID)
-	if err != nil || got.Revision != 2 || got.Content != "changed" {
-		t.Fatalf("note %+v, %v", got, err)
-	}
-	if history := notes(t, local)[n.ShortID]; history[0].Source != core.SourceAPI || !slices.Contains(core.FindTags(history[0].Content), "idea") {
-		t.Fatalf("history %+v", history)
-	}
-}
-
-func TestSyncLocalAhead(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	n := create(t, local, "1", "2", "3")
-	syncTwice(t, local, srv, c)
-	update(t, local, n.ShortID, "4", "5")
-	if w := syncTwice(t, local, srv, c); len(w) != 0 {
-		t.Fatalf("warnings %q", w)
-	}
-	same(t, local, srv)
-}
-
-func TestSyncServerAhead(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	n := create(t, local, "1", "2")
-	syncTwice(t, local, srv, c)
-	update(t, srv, n.ShortID, "3", "4")
-	if w := syncTwice(t, local, srv, c); len(w) != 0 {
-		t.Fatalf("warnings %q", w)
-	}
-	same(t, local, srv)
-}
-
-func TestSyncEditedOnBothSides(t *testing.T) {
-	for name, tt := range map[string]struct{ local, server []string }{
-		"same revision":       {[]string{"local 4"}, []string{"server 4"}},
-		"local further ahead": {[]string{"local 4", "local 5"}, []string{"server 4"}},
-		"server further":      {[]string{"local 4"}, []string{"server 4", "server 5"}},
+func TestEventThatThisWittDoesNotKnow(t *testing.T) {
+	// Each changes the second event of the page.
+	for name, change := range map[string][2]string{
+		"kind":  {`"kind":"note.created"`, `"kind":"note.pinned"`},
+		"field": {`"kind":"note.created"`, `"kind":"note.created","color":"red"`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			local := openApp(t, core.SourceCLI)
-			srv, c := hosted(t, nil)
-			n := create(t, local, "1", "2", "3")
-			syncTwice(t, local, srv, c)
-			update(t, local, n.ShortID, tt.local...)
-			update(t, srv, n.ShortID, tt.server...)
-			serverHistory := notes(t, srv)[n.ShortID]
+			server, local := newHosted(t), newWitt(t, core.SourceCLI)
+			first := server.create("first")
+			server.create("second")
+			server.create("third")
+			local.create("made here")
 
-			w := syncTwice(t, local, srv, c)
-			same(t, local, srv)
-			if got := notes(t, local)[n.ShortID]; !reflect.DeepEqual(got, serverHistory) {
-				t.Fatalf("local history %+v, want the server's", got)
+			l := &line{server: server, on: rewritten(func(page string) string {
+				head, tail, _ := strings.Cut(page, change[0])
+				return head + change[0] + strings.Replace(tail, change[0], change[1], 1)
+			})}
+			_, err := Sync(t.Context(), local.app, l.client())
+			if !errors.Is(err, app.ErrNeedsUpdate) || !strings.Contains(err.Error(), "update witt") {
+				t.Fatalf("sync: %v, want to update witt", err)
 			}
-			all := notes(t, local)
-			if len(all) != 2 {
-				t.Fatalf("notes %v", all)
+			// What was before it is kept, and nothing is given.
+			if got := len(local.notes()); got != 2 || local.note(first).Content != "first" {
+				t.Errorf("%d notes here, want the one made here and the first of the server", got)
 			}
-			var copyID string
-			for id := range all {
-				if id != n.ShortID {
-					copyID = id
-				}
+			if len(l.posted()) != 0 || len(server.notes()) != 3 {
+				t.Errorf("posted %v", l.posted())
 			}
-			copied, _ := local.Read(t.Context(), copyID)
-			if !strings.HasPrefix(copied.Content, tt.local[len(tt.local)-1]) ||
-				!strings.Contains(copied.Content, n.ShortID) || !copied.HasTags([]string{"conflict"}) {
-				t.Fatalf("copy %+v", copied)
+
+			noWarnings(t, local.sync(server))
+			same(t, server.witt, local)
+		})
+	}
+}
+
+func TestExchangeInPages(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	for range 120 {
+		local.create("made here")
+		server.create("made there")
+	}
+	l := &line{server: server}
+	warnings, err := Sync(t.Context(), local.app, l.client())
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("sync: %v, %q", err, warnings)
+	}
+	same(t, server.witt, local)
+	if got := l.posted(); !slices.Equal(got, []int{100, 20}) {
+		t.Errorf("posts of %v events, want 100 and 20", got)
+	}
+
+	// About 128 KB go in one request.
+	big := strings.Repeat("x", 90_000)
+	local.create(big)
+	local.create(big)
+	l = &line{server: server}
+	warnings, err = Sync(t.Context(), local.app, l.client())
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("sync: %v, %q", err, warnings)
+	}
+	same(t, server.witt, local)
+	if got := l.posted(); !slices.Equal(got, []int{1, 1}) {
+		t.Errorf("posts of %v events, want one each", got)
+	}
+}
+
+// onFirstPage calls fn when the server has answered the first request, before
+// the answer arrives.
+func onFirstPage(fn func()) func(*http.Request, func() *http.Response) (*http.Response, error) {
+	first := true
+	return func(_ *http.Request, pass func() *http.Response) (*http.Response, error) {
+		answer := pass()
+		if first {
+			first = false
+			fn()
+		}
+		return answer, nil
+	}
+}
+
+func TestPageThatArrivesAfterAnotherSync(t *testing.T) {
+	for name, c := range map[string]struct {
+		between func(server *hosted, local *witt, older, newer string)
+		notes   int // on both sides at the end
+	}{
+		"gone on": {func(server *hosted, local *witt, _, _ string) { local.sync(server) }, 3},
+		// After the numbers are cleared twice the last event known is the one
+		// that the page was asked for again. What the page holds is not on the
+		// server any more, and must not come back from it.
+		"cleared the numbers twice": {func(server *hosted, local *witt, older, newer string) {
+			server.putBack(older)
+			local.sync(server)
+			server.putBack(newer)
+			local.sync(server)
+		}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server, local := newHosted(t), newWitt(t, core.SourceCLI)
+			server.create("first")
+			local.sync(server)
+			older := server.backup()
+			server.create("second")
+			local.sync(server)
+			newer := server.backup()
+
+			l := &line{server: server, on: onFirstPage(func() {
+				c.between(server, local, older, newer)
+			})}
+			server.create("third")
+			warnings, err := Sync(t.Context(), local.app, l.client())
+			if err != nil || len(warnings) != 0 {
+				t.Fatalf("sync: %v, %q", err, warnings)
 			}
-			if len(w) != 1 || !strings.Contains(w[0], n.ShortID) || !strings.Contains(w[0], copyID) {
-				t.Fatalf("warnings %q", w)
+			local.sync(server)
+			same(t, server.witt, local)
+			if got := len(local.notes()); got != c.notes {
+				t.Errorf("%d notes, want %d", got, c.notes)
 			}
 		})
 	}
 }
 
-// The app and the CLI may sync the same notes at once.
-func TestSyncsAtOnceMakeOneConflictCopy(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	// Both syncs have read both sides before either resolves the conflict.
-	var read sync.WaitGroup
-	read.Add(2)
-	srv, c := hosted(t, func(h http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			h.ServeHTTP(w, r)
-			if strings.HasSuffix(r.URL.Path, "/history") {
-				read.Done()
-				read.Wait()
-			}
-		})
-	})
-	n := create(t, local, "1")
-	syncTwice(t, local, srv, c)
-	update(t, local, n.ShortID, "local 2")
-	update(t, srv, n.ShortID, "server 2")
-
-	var syncs sync.WaitGroup
-	for range 2 {
-		syncs.Go(func() {
-			if _, err := Sync(t.Context(), local, c); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	syncs.Wait()
-	syncTwice(t, local, srv, c)
-	same(t, local, srv)
-	if all := notes(t, local); len(all) != 2 {
-		t.Errorf("notes %v, want the note and one copy", all)
-	}
+// conflictLine is what a conflict copy says of where it is from.
+func conflictLine(id string) string {
+	return "\n\nConflict copy of " + id + ", changed here and on the server. #conflict"
 }
 
-func TestSyncSkipsIDCollision(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	n := create(t, local, "mine", "mine 2")
-	at := time.Now().UTC().Truncate(time.Millisecond)
-	if _, err := srv.Append(t.Context(), n.ShortID, 0, []core.Revision{{Number: 1, Content: "theirs", CreatedAt: at}}); err != nil {
-		t.Fatal(err)
-	}
-	beforeLocal, beforeServer := notes(t, local), notes(t, srv)
-	w := syncTwice(t, local, srv, c)
-	if !reflect.DeepEqual(notes(t, local), beforeLocal) || !reflect.DeepEqual(notes(t, srv), beforeServer) {
-		t.Fatal("a note changed")
-	}
-	if len(w) != 1 || !strings.Contains(w[0], n.ShortID) || !strings.Contains(w[0], "different note") {
-		t.Fatalf("warnings %q", w)
-	}
-}
+func TestTextChangedOnBothSides(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("one")
+	local.sync(server)
+	agent := core.Actor{Type: core.ActorAgent, ID: "claude-code"}
+	_, err := local.app.WithActor(agent).Write(t.Context(), id, app.Base{}, "two here", "by an agent")
+	local.must(err)
+	_, err = local.app.WithSource(core.SourceWeb).Write(t.Context(), id, app.Base{}, "three here #mine", "by hand")
+	local.must(err)
+	mine := local.events()[1:]
+	local.read(id, mine[1].ID, time.Now())
+	server.write(id, "two there")
 
-func TestSyncSkipsNoteThatMoved(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, func(h http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost {
-				http.Error(w, `{"error":"moved"}`, http.StatusConflict)
-				return
-			}
-			h.ServeHTTP(w, r)
-		})
-	})
-	create(t, local, "new")
-	w, err := Sync(t.Context(), local, c)
-	if err != nil || len(w) != 0 || len(notes(t, srv)) != 0 {
-		t.Fatalf("warnings %q, err %v", w, err)
+	warnings := local.sync(server)
+	same(t, server.witt, local)
+	if got := local.contents(id); !slices.Equal(got, []string{"one", "two there"}) {
+		t.Errorf("the note = %q, want the server's text", got)
 	}
-}
-
-func TestSyncWarnsAboutAFailedNote(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, func(h http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasSuffix(r.URL.Path, "/history") {
-				http.Error(w, `{"error":"broken"}`, http.StatusInternalServerError)
-				return
-			}
-			h.ServeHTTP(w, r)
-		})
-	})
-	bad := create(t, srv, "on the server")
-	good := create(t, local, "here")
-	w, err := Sync(t.Context(), local, c)
-	if err != nil || len(w) != 1 || !strings.Contains(w[0], bad.ShortID) {
-		t.Fatalf("warnings %q, err %v", w, err)
-	}
-	if _, err := srv.Read(t.Context(), good.ShortID); err != nil {
-		t.Fatalf("the other note was not pushed: %v", err)
-	}
-}
-
-func TestSyncServerUnreachable(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	ts := httptest.NewServer(http.NotFoundHandler())
-	ts.Close()
-	if _, err := Sync(t.Context(), local, NewClient(Remote{ts.URL, testToken}, nil)); err == nil {
-		t.Fatal("no error")
-	}
-}
-
-func TestSyncStopsAtDeadline(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	var hang atomic.Value // the id whose push hangs
-	srv, c := hosted(t, func(h http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if id, _ := hang.Load().(string); id != "" && strings.Contains(r.URL.Path, id) {
-				// The server notices the client is gone only once the body is read.
-				io.Copy(io.Discard, r.Body)
-				select {
-				case <-r.Context().Done():
-				case <-time.After(5 * time.Second):
-				}
-				return
-			}
-			h.ServeHTTP(w, r)
-		})
-	})
-	oldest := create(t, local, "oldest")
-	time.Sleep(2 * time.Millisecond)
-	middle := create(t, local, "middle")
-	time.Sleep(2 * time.Millisecond)
-	newest := create(t, local, "newest")
-	hang.Store(middle.ShortID)
-
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	_, err := Sync(ctx, local, c)
-	if err == nil || time.Since(start) > time.Second {
-		t.Fatalf("err %v after %v", err, time.Since(start))
-	}
-	got := notes(t, srv)
-	if got[newest.ShortID] == nil || got[middle.ShortID] != nil || got[oldest.ShortID] != nil {
-		t.Fatalf("server notes %v", got)
-	}
-
-	hang.Store("")
-	syncTwice(t, local, srv, c)
-	same(t, local, srv)
-}
-
-// deletedIDs returns the ids of the notes an App has in the trash.
-func deletedIDs(t *testing.T, a *app.App) []string {
-	t.Helper()
-	all, err := a.SearchAll(t.Context(), "", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var ids []string
-	for _, n := range all {
-		if n.Deleted() {
-			ids = append(ids, n.ShortID)
+	var copied core.Note
+	for _, note := range local.notes() {
+		if note.ShortID != id {
+			copied = note
 		}
 	}
-	return ids
+	if want := "note " + id + " was changed here and on the server: it now has the server's text, and yours is in note " + copied.ShortID; !slices.Equal(warnings, []string{want}) {
+		t.Errorf("warnings = %q, want %q", warnings, want)
+	}
+	if !copied.HasTags([]string{"mine", "conflict"}) {
+		t.Errorf("tags of the copy = %v", copied.Tags)
+	}
+
+	revisions, err := server.app.History(t.Context(), copied.ShortID)
+	server.must(err)
+	slices.Reverse(revisions)
+	if len(revisions) != 3 {
+		t.Fatalf("revisions of the copy = %+v, want 3", revisions)
+	}
+	for i, event := range mine {
+		got := revisions[i]
+		if got.Content != event.Payload.Content || got.Reason != event.Payload.Reason || got.Source != event.Source ||
+			got.Actor != event.Actor || !got.CreatedAt.Equal(event.CreatedAt) {
+			t.Errorf("revision %d of the copy = %+v, want it as made: %+v", i+1, got, event)
+		}
+	}
+	last := revisions[2]
+	if last.Content != "three here #mine"+conflictLine(id) || last.Reason != "sync: conflict with "+id ||
+		last.Actor != (core.Actor{Type: core.ActorWitt}) || last.Source != core.SourceCLI {
+		t.Errorf("the last revision of the copy = %+v", last)
+	}
+	for _, event := range server.events() {
+		if event.ID == mine[0].ID || event.ID == mine[1].ID {
+			t.Errorf("an event of the copy keeps its id: %+v", event)
+		}
+		// The read stays with the note that was read.
+		if event.Kind == core.NoteRead && (event.SubjectID != local.note(id).ID || event.Payload.TextEventID != mine[1].ID) {
+			t.Errorf("read = %+v", event)
+		}
+	}
+	noWarnings(t, local.sync(server))
 }
 
-func TestSyncCarriesDeletionAndRestoreFromTheServer(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	n := create(t, local, "Проверка sync", "second")
-	syncTwice(t, local, srv, c)
+func TestTrashChangedOnBothSides(t *testing.T) {
+	for name, c := range map[string]struct {
+		here, there []bool // deletes and restores, true to delete
+		deleted     bool
+	}{
+		"deleted on both":        {[]bool{true}, []bool{true}, true},
+		"restored here":          {[]bool{true, false}, []bool{true}, true},
+		"restored there":         {[]bool{true}, []bool{true, false}, false},
+		"restored and once more": {[]bool{true, false, true}, []bool{true, false}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server, local := newHosted(t), newWitt(t, core.SourceCLI)
+			id := local.create("one")
+			local.sync(server)
+			change := func(w *witt, changes []bool) {
+				for _, deletes := range changes {
+					if deletes {
+						w.delete(id)
+					} else {
+						w.restore(id)
+					}
+				}
+			}
+			change(local, c.here)
+			change(server.witt, c.there)
+			want := server.events()
 
-	if err := srv.Delete(t.Context(), n.ShortID, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if w := syncTwice(t, local, srv, c); len(w) != 0 {
-		t.Fatalf("warnings %q", w)
-	}
-	if _, err := local.Read(t.Context(), n.ShortID); !isKind(err, core.NotFound) {
-		t.Errorf("local read after the deletion = %v, want not found", err)
-	}
-	if found, _ := local.Search(t.Context(), "", nil); len(found) != 0 {
-		t.Errorf("local search = %v, want nothing", found)
-	}
-	// Still deleted on the server, not created again, with its history.
-	if got := deletedIDs(t, srv); !slices.Equal(got, []string{n.ShortID}) {
-		t.Errorf("deleted on the server = %v", got)
-	}
-	if got := deletedIDs(t, local); !slices.Equal(got, []string{n.ShortID}) {
-		t.Errorf("deleted locally = %v", got)
+			noWarnings(t, local.sync(server))
+			same(t, server.witt, local)
+			if len(server.events()) != len(want) || len(local.notes()) != 1 || local.note(id).Deleted() != c.deleted {
+				t.Errorf("events = %+v, want the server's changes alone", local.events())
+			}
+		})
 	}
 
-	if _, err := srv.Restore(t.Context(), n.ShortID); err != nil {
-		t.Fatal(err)
-	}
-	syncTwice(t, local, srv, c)
-	same(t, local, srv)
-	if got, err := local.Read(t.Context(), n.ShortID); err != nil || got.Content != "second" {
-		t.Errorf("local read after the restore = %+v, %v", got, err)
+	// Text and trash are apart: neither makes the other clash.
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("one")
+	local.sync(server)
+	local.write(id, "two")
+	server.delete(id)
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	if !local.note(id).Deleted() || local.note(id).Content != "two" || len(local.notes()) != 1 {
+		t.Errorf("note = %+v, want it deleted with the text from here", local.note(id))
 	}
 }
 
-func TestSyncDoesNotPullOrPushDeletedNotes(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	onServer := create(t, srv, "deleted on the server")
-	if err := srv.Delete(t.Context(), onServer.ShortID, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	onlyLocal := create(t, local, "deleted here")
-	if err := local.Delete(t.Context(), onlyLocal.ShortID, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	syncTwice(t, local, srv, c)
+// noteWithHistory makes a note with two texts, a read of each, in the trash.
+func noteWithHistory(local *witt) string {
+	id := local.create("one")
+	first := local.note(id).TextEventID
+	local.write(id, "two")
+	local.read(id, first, time.Now())
+	local.read(id, local.note(id).TextEventID, time.Now())
+	local.delete(id)
+	return id
+}
 
-	if got := deletedIDs(t, local); !slices.Equal(got, []string{onlyLocal.ShortID}) {
-		t.Errorf("local trash = %v, want only the note deleted here", got)
+// carried checks that the local note with the id has moved to another, as
+// noteWithHistory made it, and that the warning names both.
+func carried(t *testing.T, server *hosted, local *witt, id string, old []core.Event, warnings []string) {
+	t.Helper()
+	same(t, server.witt, local)
+	if got := local.note(id).Content; got != "the server's" || len(local.notes()) != 2 {
+		t.Fatalf("note %s = %q among %d notes, want the server's", id, got, len(local.notes()))
 	}
-	if got := deletedIDs(t, srv); !slices.Equal(got, []string{onServer.ShortID}) {
-		t.Errorf("server trash = %v, want only its own", got)
+	var moved core.Note
+	for _, note := range local.notes() {
+		if note.ShortID != id {
+			moved = note
+		}
 	}
-	if _, err := srv.Read(t.Context(), onlyLocal.ShortID); !isKind(err, core.NotFound) {
-		t.Errorf("a locally deleted note reached the server: %v", err)
+	want := "another note on the server has the id " + id + ", so your note " + id + " is now " + moved.ShortID + "; links to " + id + " lead to the server's note"
+	if !slices.Equal(warnings, []string{want}) {
+		t.Errorf("warnings = %q, want %q", warnings, want)
+	}
+	if got := server.contents(moved.ShortID); !slices.Equal(got, []string{"one", "two"}) || !moved.Deleted() {
+		t.Errorf("moved note = %q, deleted %v, want both texts, in the trash", got, moved.Deleted())
+	}
+	var texts, read []uuid.UUID
+	for _, event := range server.events() {
+		if event.SubjectID != moved.ID {
+			continue
+		}
+		if slices.ContainsFunc(old, func(o core.Event) bool { return o.ID == event.ID }) {
+			t.Errorf("event keeps its id: %+v", event)
+		}
+		switch event.Kind {
+		case core.NoteCreated, core.NoteEdited:
+			texts = append(texts, event.ID)
+		case core.NoteRead:
+			read = append(read, event.Payload.TextEventID)
+		}
+	}
+	if !slices.Equal(read, texts) {
+		t.Errorf("reads of %v, want of the moved texts %v", read, texts)
 	}
 }
 
-func TestSyncKeepsALocalEditThatTheDeletionOvertook(t *testing.T) {
-	local := openApp(t, core.SourceCLI)
-	srv, c := hosted(t, nil)
-	n := create(t, local, "one", "two")
-	syncTwice(t, local, srv, c)
+func TestTwoNotesWithOneShortID(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := noteWithHistory(local)
+	old := local.events()
+	server.must(server.createWithID(id, "the server's"))
 
-	update(t, local, n.ShortID, "three, local")
-	if err := srv.Delete(t.Context(), n.ShortID, time.Now()); err != nil {
-		t.Fatal(err)
+	warnings := local.sync(server)
+	carried(t, server, local, id, old, warnings)
+	noWarnings(t, local.sync(server))
+}
+
+func TestShortIDTakenDuringTheSync(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := noteWithHistory(local)
+	old := local.events()
+	l := &line{server: server}
+	l.on = func(r *http.Request, pass func() *http.Response) (*http.Response, error) {
+		if r.Method == http.MethodPost {
+			server.must(server.createWithID(id, "the server's"))
+		}
+		return pass(), nil
 	}
-	syncTwice(t, local, srv, c)
-	if h := notes(t, srv)[n.ShortID]; len(h) != 0 {
-		t.Fatalf("server history %+v, want the deleted note out of the list", h)
+	warnings, err := Sync(t.Context(), local.app, l.client())
+	if err != nil {
+		t.Fatalf("sync: %v, %q", err, warnings)
 	}
-	// The local revision is kept, not pushed, until the note is restored.
-	if _, err := srv.Restore(t.Context(), n.ShortID); err != nil {
-		t.Fatal(err)
-	}
-	if h := notes(t, srv)[n.ShortID]; len(h) != 2 {
-		t.Fatalf("server history %+v, want 2 revisions while the local one waits", h)
+	// The server takes nothing of the local note; the same sync, taking once
+	// more, gives it another short id.
+	if got := len(server.events()); got != 1 {
+		t.Fatalf("the server has %d events, want its own alone", got)
 	}
 
-	syncTwice(t, local, srv, c)
-	same(t, local, srv)
-	if h := notes(t, srv)[n.ShortID]; len(h) != 3 || h[2].Content != "three, local" {
-		t.Fatalf("server history %+v, want the local revision pushed", h)
+	noWarnings(t, local.sync(server))
+	carried(t, server, local, id, old, warnings)
+}
+
+// The app and a command can sync one database at once.
+func TestTwoSyncsMakeOneConflictNote(t *testing.T) {
+	for range 5 {
+		server, local := newHosted(t), newWitt(t, core.SourceCLI)
+		id := local.create("one")
+		local.sync(server)
+		local.write(id, "mine")
+		server.write(id, "theirs")
+		other := openWitt(t, local.path, core.SourceWeb)
+
+		var done sync.WaitGroup
+		for _, w := range []*witt{local, other} {
+			done.Go(func() {
+				l := &line{server: server}
+				if _, err := Sync(t.Context(), w.app, l.client()); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		done.Wait()
+		local.sync(server)
+		same(t, server.witt, local)
+		if got := len(local.notes()); got != 2 {
+			t.Fatalf("%d notes, want the note and one copy", got)
+		}
+	}
+}
+
+func TestFirstSyncTakesTheUserOfTheServer(t *testing.T) {
+	server := newHosted(t)
+	server.create("there")
+
+	empty := newWitt(t, core.SourceCLI)
+	noWarnings(t, empty.sync(server))
+	same(t, server.witt, empty)
+	if empty.user() != server.user() {
+		t.Errorf("user = %v, want %v", empty.user(), server.user())
+	}
+
+	// A database used without a remote, with the app and a session open.
+	used := newWitt(t, core.SourceWeb)
+	id := used.create("here")
+	used.write(id, "here too")
+	used.delete(id)
+	old := used.user()
+	now := time.Now()
+	used.must(used.db.CreateSession(t.Context(), db.HashToken("session"), old, now, now.Add(time.Hour)))
+	used.must(used.db.ReplaceTokens(t.Context(), old, db.ScopeAPI, db.HashToken(testToken), now))
+	command := openWitt(t, used.path, core.SourceCLI)
+
+	noWarnings(t, command.sync(server))
+	// The App that was open goes on, on the notes of both sides.
+	found, err := used.app.Search(t.Context(), "", nil)
+	if err != nil || len(found) != 1 {
+		t.Errorf("notes = %+v, %v, want the server's", found, err)
+	}
+	used.restore(id)
+	used.write(id, "after the sync")
+	noWarnings(t, command.sync(server))
+	noWarnings(t, empty.sync(server))
+	same(t, server.witt, empty, used)
+
+	user, err := used.db.SessionUser(t.Context(), db.HashToken("session"), now)
+	if err != nil || user.ID != server.user() {
+		t.Errorf("user of the session = %v, %v, want %v", user.ID, err, server.user())
+	}
+	user, err = used.db.TokenUser(t.Context(), db.HashToken(testToken), db.ScopeAPI)
+	if err != nil || user.ID != server.user() {
+		t.Errorf("user of the token = %v, %v, want %v", user.ID, err, server.user())
+	}
+	for _, event := range server.events() {
+		if event.Actor.Type == core.ActorUser && event.Actor.ID != server.user().String() {
+			t.Errorf("author = %+v, want the server's user", event.Actor)
+		}
+	}
+}
+
+func TestNeverToAnotherAccount(t *testing.T) {
+	gotNothing := func(t *testing.T, other *hosted, l *line, warnings []string, err error) {
+		t.Helper()
+		if !errors.Is(err, app.ErrOtherAccount) || len(l.posted()) != 0 || len(other.events()) != 1 {
+			t.Errorf("sync = %q, %v, posts %v, %d events there", warnings, err, l.posted(), len(other.events()))
+		}
+	}
+
+	t.Run("remote changed", func(t *testing.T) {
+		server, other, local := newHosted(t), newHosted(t), newWitt(t, core.SourceCLI)
+		local.create("synced")
+		local.sync(server)
+		local.create("not yet")
+		other.create("theirs")
+
+		l := &line{server: other}
+		warnings, err := Sync(t.Context(), local.app, l.client())
+		gotNothing(t, other, l, warnings, err)
+		if len(local.notes()) != 2 {
+			t.Error("notes of the other account have come here")
+		}
+	})
+
+	t.Run("remote changed after an interrupted recovery", func(t *testing.T) {
+		server, other, local := newHosted(t), newHosted(t), newWitt(t, core.SourceCLI)
+		local.create("first")
+		local.sync(server)
+		backup := server.backup()
+		local.create("second")
+		local.sync(server)
+		server.putBack(backup)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stopping := &line{server: server}
+		stopping.on = func(_ *http.Request, pass func() *http.Response) (*http.Response, error) {
+			if len(stopping.requests) > 1 {
+				cancel()
+				return nil, ctx.Err()
+			}
+			return pass(), nil
+		}
+		if _, err := Sync(ctx, local.app, stopping.client()); !errors.Is(err, context.Canceled) {
+			t.Fatalf("sync: %v, want it stopped", err)
+		}
+		mark, err := local.app.Mark(t.Context())
+		if err != nil || mark.Seq != 0 || mark.Resets != 1 {
+			t.Fatalf("mark = %+v, %v, want the numbers cleared", mark, err)
+		}
+		other.create("theirs")
+
+		l := &line{server: other}
+		warnings, err := Sync(t.Context(), local.app, l.client())
+		gotNothing(t, other, l, warnings, err)
+	})
+
+	// The server starts anew with another database and the same token.
+	t.Run("account changed during a sync", func(t *testing.T) {
+		server, other, local := newHosted(t), newHosted(t), newWitt(t, core.SourceCLI)
+		local.create("one")
+		on := func(r *http.Request, pass func() *http.Response) (*http.Response, error) {
+			if r.Method == http.MethodPost {
+				server.serve(other.witt)
+			}
+			return pass(), nil
+		}
+		l := &line{server: server, on: on}
+		_, err := Sync(t.Context(), local.app, l.client())
+		if err == nil || !strings.Contains(err.Error(), "403") || len(other.events()) != 0 {
+			t.Errorf("sync: %v, %d events there, want them refused", err, len(other.events()))
+		}
+	})
+}
+
+func TestOldDatabaseSendsNothing(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	local.create("from before")
+	// As the migration to version 9 marks a database with notes.
+	conn, err := sql.Open("sqlite", local.path)
+	local.must(err)
+	defer conn.Close()
+	_, err = conn.ExecContext(t.Context(), "UPDATE installation SET sync = 'old'")
+	local.must(err)
+	want := local.state()
+
+	l := &line{server: server}
+	_, err = Sync(t.Context(), local.app, l.client())
+	if !errors.Is(err, app.ErrOldDatabase) || !regexp.MustCompile(`docs/cli\.md#a-database-from-before-the-exchange-of-events$`).MatchString(err.Error()) {
+		t.Errorf("sync: %v, want to be told how to move the notes", err)
+	}
+	if len(l.requests) != 0 || local.state() != want {
+		t.Errorf("%d requests", len(l.requests))
+	}
+}
+
+// synced returns a server and a local witt that have the same note, a backup of
+// the server from then, and changes made since that both have.
+func synced(t *testing.T) (server *hosted, local *witt, backup string) {
+	server, local = newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("yesterday")
+	gone := local.create("to be deleted")
+	local.sync(server)
+	backup = server.backup()
+	local.write(id, "today here")
+	local.create("made today")
+	server.create("made today there")
+	server.delete(gone)
+	local.sync(server)
+	return server, local, backup
+}
+
+func TestServerPutBack(t *testing.T) {
+	server, local, backup := synced(t)
+	want := len(local.events()) + 1
+	server.putBack(backup)
+	server.create("made after it was put back")
+
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	if got := len(server.events()); got != want {
+		t.Errorf("%d events, want %d: all of before and the new one", got, want)
+	}
+}
+
+func TestRecoveryStoppedHalfway(t *testing.T) {
+	for stop := 1; ; stop++ {
+		server, local, backup := synced(t)
+		want := len(local.events()) + 1
+		server.putBack(backup)
+		server.create("made after it was put back")
+
+		ctx, cancel := context.WithCancel(t.Context())
+		l := &line{server: server}
+		l.on = func(_ *http.Request, pass func() *http.Response) (*http.Response, error) {
+			if len(l.requests) == stop {
+				pass()
+				cancel()
+				return nil, ctx.Err()
+			}
+			return pass(), nil
+		}
+		_, err := Sync(ctx, local.app, l.client())
+		cancel()
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("stopped at request %d: %v", stop, err)
+		}
+		noWarnings(t, local.sync(server))
+		same(t, server.witt, local)
+		if got := len(server.events()); got != want {
+			t.Fatalf("stopped at request %d: %d events, want %d", stop, got, want)
+		}
+		if len(l.requests) < stop {
+			break
+		}
+	}
+}
+
+// Another computer gives the events back first, under the numbers that they had
+// and with other receipts.
+func TestServerPutBackWithTwoComputers(t *testing.T) {
+	server, a := newHosted(t), newWitt(t, core.SourceCLI)
+	b := newWitt(t, core.SourceCLI)
+	a.create("before")
+	a.sync(server)
+	b.sync(server)
+	backup := server.backup()
+	a.create("of a")
+	a.sync(server)
+	b.sync(server)
+	b.create("of b")
+	b.sync(server)
+	a.sync(server)
+	want := len(a.events()) + 1
+
+	server.putBack(backup)
+	server.create("new on the server")
+	noWarnings(t, b.sync(server))
+	noWarnings(t, a.sync(server))
+	noWarnings(t, b.sync(server))
+	same(t, server.witt, a, b)
+	if got := len(server.events()); got != want {
+		t.Errorf("%d events, want %d", got, want)
+	}
+}
+
+func TestSyncWithAServerThatCannotBeReached(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	l := &line{server: server, on: func(*http.Request, func() *http.Response) (*http.Response, error) {
+		return nil, errors.New("no route")
+	}}
+	_, err := Sync(t.Context(), local.app, l.client())
+	if err == nil || !strings.HasPrefix(err.Error(), "sync with the server failed: ") {
+		t.Errorf("sync: %v", err)
+	}
+}
+
+func TestServerThatDoesNotTakeAChange(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("one")
+	local.create("two")
+	l := &line{server: server}
+	l.on = func(r *http.Request, pass func() *http.Response) (*http.Response, error) {
+		if r.Method != http.MethodPost {
+			return pass(), nil
+		}
+		results := `{"results":[{"status":"invalid","error":"it is too long"},{"status":"accepted"}]}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(results))}, nil
+	}
+	warnings, err := Sync(t.Context(), local.app, l.client())
+	want := "the server does not take a change of note " + id + ": it is too long"
+	if err != nil || !slices.Equal(warnings, []string{want}) {
+		t.Errorf("sync = %q, %v, want %q", warnings, err, want)
+	}
+}
+
+// A sync that asks from the start has nothing to clear, so it does not ask again.
+func TestServerThatRefusesTheStart(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	l := &line{server: server}
+	l.on = func(*http.Request, func() *http.Response) (*http.Response, error) {
+		if len(l.requests) > 1 {
+			return nil, errors.New("asked again")
+		}
+		return &http.Response{StatusCode: 409, Body: io.NopCloser(strings.NewReader(`{"error":"no"}`))}, nil
+	}
+	if _, err := Sync(t.Context(), local.app, l.client()); !errors.Is(err, ErrPutBack) {
+		t.Errorf("sync: %v, want %v", err, ErrPutBack)
 	}
 }

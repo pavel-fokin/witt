@@ -9,6 +9,7 @@ import { FindBar, findShortcut, useFind } from "../components/find-bar";
 import { ellipsis, Icon } from "../components/icon";
 import { Markdown } from "../components/markdown";
 import { column, PageHeader } from "../components/page-header";
+import { Reads } from "../components/reads";
 import { holdLines, ReviewButton, ReviewPanel } from "../components/review";
 import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
@@ -18,10 +19,11 @@ import { copyText } from "../copy";
 import { readDraft } from "../drafts";
 import { useWide } from "../hooks/use-desktop";
 import { useArrival, useHandOver } from "../hooks/use-handover";
+import { useReadMark } from "../hooks/use-read-mark";
 import { useReview } from "../hooks/use-review";
 import { useSeenTop } from "../hooks/use-seen-top";
 import { isMac } from "../hooks/use-shortcut";
-import { useRoot, type loadNote } from "../loaders";
+import type { loadNote } from "../loaders";
 
 export function Note() {
   const note = useLoaderData<Awaited<ReturnType<typeof loadNote>>>();
@@ -49,6 +51,8 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   // Where the person is in the text, kept from reading to editing and back. An edit without one starts at the end.
   const [place, setPlace] = useState(left);
   const actionsButton = useRef<HTMLButtonElement>(null);
+  // Here, above reading and editing, which are one opening.
+  useReadMark(note.id, note.revision);
 
   // The history was opened from this button.
   const returnFocus = useEffectEvent(() => fromHistory && actionsButton.current?.focus({ preventScroll: true }));
@@ -86,9 +90,10 @@ type ReadingProps = {
 /** A double click or double tap on the text starts editing at that place. `place` is where the last edit ended, or where the history was left. */
 function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const wide = useWide();
-  const { trash } = useRoot();
   const handOver = useHandOver();
   const article = useRef<HTMLElement>(null);
+  // The text and all the room under it, where a double click edits too.
+  const sheet = useRef<HTMLDivElement>(null);
   const actionsId = useId();
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const copyAttempt = useRef(0);
@@ -182,7 +187,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   }, []);
 
   /** Following a link is not an edit. Neither is a press on the old text of a review, which is not there to edit. */
-  const startsEdit = (event: React.MouseEvent) => !(event.target as Element).closest("a, button, input, [data-old]");
+  const startsEdit = (event: React.MouseEvent) => !(event.target as Element).closest("a, button, input, [data-old], [popover]");
 
   const tap = useRef<{ time: number; x: number; y: number }>(undefined);
   const pointer = useRef({ touch: false, closedMenu: false, x: 0, y: 0 });
@@ -191,7 +196,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   // The first click of a double click can press something over the text that goes away, such as a menu, and only the second lands on the text.
   useEffect(() => {
     const onFirstClick = (event: MouseEvent) => {
-      if (event.detail === 1) startedOnText.current = article.current!.contains(event.target as Element) && !pointer.current.closedMenu;
+      if (event.detail === 1) startedOnText.current = sheet.current!.contains(event.target as Element) && !pointer.current.closedMenu;
     };
     document.addEventListener("click", onFirstClick, true);
     return () => document.removeEventListener("click", onFirstClick, true);
@@ -316,25 +321,23 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
               <Link to={history} onClick={openHistory} className={`${buttonClass("ghost")} w-full justify-start`}>
                 History
               </Link>
-              {trash && (
-                <button
-                  type="button"
-                  popoverTarget={actionsId}
-                  popoverTargetAction="hide"
-                  className={`${buttonClass("ghost")} w-full justify-start`}
-                  onClick={() => deleteDialog.current?.showModal()}
-                >
-                  Delete
-                </button>
-              )}
+              <button
+                type="button"
+                popoverTarget={actionsId}
+                popoverTargetAction="hide"
+                className={`${buttonClass("ghost")} w-full justify-start`}
+                onClick={() => deleteDialog.current?.showModal()}
+              >
+                Delete
+              </button>
             </div>
-            {trash && <DeleteDialog id={note.id} ref={deleteDialog} />}
+            <DeleteDialog id={note.id} ref={deleteDialog} />
           </>
         }
       />
       <div className={`${column} flex flex-1 flex-col`}>
-        <article
-          ref={article}
+        <div
+          ref={sheet}
           onPointerDown={onPointerDown}
           onPointerCancel={() => (tap.current = undefined)}
           onClick={onClick}
@@ -343,8 +346,11 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
           onAuxClickCapture={stopOnOld}
           className="flex-1 touch-manipulation"
         >
-          <Markdown text={shown ? shown.content : note.content} places={shown?.places} />
-        </article>
+          <article ref={article}>
+            <Markdown text={shown ? shown.content : note.content} places={shown?.places} />
+          </article>
+          <Reads note={note} />
+        </div>
         {shown && <ReviewPanel id={panelId} article={article} places={shown.places} finding={find.finding} onCloseFind={closeFind} onClose={closeReview} />}
       </div>
       <CopyToast result={copyResult} onClose={() => setCopyResult(undefined)} returnFocus={actionsButton} />

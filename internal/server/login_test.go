@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/db"
 )
 
@@ -65,7 +68,7 @@ func (c *client) signIn(username string, headers ...string) []string {
 // token gives the API token to the installation's user.
 func (c *client) token() []string {
 	c.t.Helper()
-	if err := c.db.ReplaceTokens(c.t.Context(), c.app.User().ID, db.HashToken(testToken), time.Now()); err != nil {
+	if err := c.db.ReplaceTokens(c.t.Context(), userOf(c.t, c.app).ID, db.ScopeAPI, db.HashToken(testToken), time.Now()); err != nil {
 		c.t.Fatal(err)
 	}
 	return []string{"Authorization", "Bearer " + testToken}
@@ -165,7 +168,7 @@ func TestNotSignedIn(t *testing.T) {
 func TestExpiredSession(t *testing.T) {
 	c := accountsClient(t, Local)
 	now := time.Now()
-	if err := c.db.CreateSession(t.Context(), db.HashToken("expired"), c.app.User().ID, now.Add(-sessionAge), now.Add(-time.Second)); err != nil {
+	if err := c.db.CreateSession(t.Context(), db.HashToken("expired"), userOf(c.t, c.app).ID, now.Add(-sessionAge), now.Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	c.refused(c.send("GET", "/api/notes", "", "Cookie", localCookie+"=expired"), 401)
@@ -264,6 +267,46 @@ func TestClaimFromThisComputer(t *testing.T) {
 	equal(t, "second's notes", len(c.list(c.send("GET", "/api/notes", "", other...), 200)), 0)
 }
 
+// The first sync gives the installation's user the id of the server's account. A
+// request that waits for it to end is still the person's.
+func TestRequestDuringTheFirstSync(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	c := newClientAt(t, built, Local, path)
+	session := c.signUp("pavel", "RemoteAddr", "127.0.0.1:5000")
+	note, err := c.app.Create(t.Context(), "one", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncing, err := db.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syncing.Close()
+
+	answer := make(chan response, 1)
+	account := uuid.New()
+	err = syncing.InTx(t.Context(), func(s core.Store) error {
+		if err := s.Join(t.Context(), account); err != nil {
+			return err
+		}
+		go func() { answer <- c.send("DELETE", "/api/notes/"+note.ShortID, "", session...) }()
+		select {
+		case res := <-answer:
+			t.Errorf("answered %d before the end of the sync", res.status)
+			answer <- res
+		case <-time.After(200 * time.Millisecond):
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := <-answer; res.status >= 300 {
+		t.Errorf("answer = %d %s, want the note deleted", res.status, res.body)
+	}
+	equal(t, "notes left", len(c.list(c.send("GET", "/api/notes", "", session...), 200)), 0)
+}
+
 func TestClaimNeedsThisComputer(t *testing.T) {
 	c := accountsClient(t, Local)
 	if _, err := c.app.Create(t.Context(), "made by the CLI", ""); err != nil {
@@ -298,7 +341,6 @@ func TestTokenActsAsItsUser(t *testing.T) {
 	// The token is for the installation's user, who has no sign-in here.
 	id := c.is(c.send("POST", "/api/notes", `{"content":"from a program"}`, token...), 201)["id"].(string)
 	equal(t, "user", c.is(c.send("GET", "/api/user", "", token...), 200)["username"], any("local"))
-	equal(t, "trash flag", c.is(c.send("GET", "/api/user", "", token...), 200)["trash"], any(false))
 	equal(t, "sign-out flag", c.is(c.send("GET", "/api/user", "", token...), 200)["signOut"], any(false))
 	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"changed","revision":1}`, bearer("bearer "+testToken)...), 200)
 	revisions := c.list(c.send("GET", "/api/notes/"+id+"/revisions", "", token...), 200)
@@ -325,18 +367,10 @@ func TestTokenActsAsItsUser(t *testing.T) {
 	c.is(c.send("GET", "/", "", token...), 303)
 
 	// Without a token in the database, the header finds no one.
-	if err := c.db.DeleteTokens(t.Context(), c.app.User().ID); err != nil {
+	if err := c.db.DeleteTokens(t.Context(), userOf(c.t, c.app).ID, db.ScopeAPI); err != nil {
 		t.Fatal(err)
 	}
 	c.refused(c.send("GET", "/api/notes", "", token...), 401)
-}
-
-func TestTokenAppendKeepsSource(t *testing.T) {
-	c := accountsClient(t, Hosted)
-	token := c.token()
-	c.is(c.send("POST", "/api/notes/abc234/revisions", revisionsBody(0, "from the CLI"), token...), 201)
-	history := c.list(c.send("GET", "/api/notes/abc234/history", "", token...), 200)
-	equal(t, "source", history[0]["source"], any("cli"))
 }
 
 func TestSignInLimitsAttempts(t *testing.T) {

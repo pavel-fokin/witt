@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/db"
 	"github.com/pavel-fokin/witt/internal/server"
@@ -79,9 +81,9 @@ const minTokenLength = 32
 // fits in a header as it is.
 var tokenChars = regexp.MustCompile(`^[\x21-\x7e]+$`)
 
-// applyEnvironment gives the installation's user the credentials and the API
-// token of the environment: the credentials only while the user has no
-// password, the token always, so that without one no token works.
+// applyEnvironment gives the installation's user the credentials and the tokens
+// of the environment: the credentials only while the user has no password, the
+// tokens always, so that without one no token works.
 func applyEnvironment(ctx context.Context, a *app.App, store *db.DB) error {
 	username, password := os.Getenv("WITT_LOGIN_USER"), os.Getenv("WITT_LOGIN_PASSWORD")
 	if (username == "") != (password == "") {
@@ -95,14 +97,44 @@ func applyEnvironment(ctx context.Context, a *app.App, store *db.DB) error {
 			return fmt.Errorf("WITT_LOGIN_USER and WITT_LOGIN_PASSWORD: %w", err)
 		}
 	}
-	token := os.Getenv("WITT_API_TOKEN")
-	if token == "" {
-		return store.DeleteTokens(ctx, a.User().ID)
+	user, err := a.User(ctx)
+	if err != nil {
+		return err
 	}
-	if len(token) < minTokenLength || !tokenChars.MatchString(token) {
-		return errors.New("WITT_API_TOKEN must be at least 32 characters, printable and without spaces")
+	return applyTokens(ctx, user.ID, store)
+}
+
+// tokenVariables are the variables that hold the tokens, with what each is for.
+var tokenVariables = []struct{ name, scope string }{
+	{"WITT_API_TOKEN", db.ScopeAPI},
+	{"WITT_SYNC_TOKEN", db.ScopeSync},
+}
+
+// applyTokens gives the user the tokens of the environment. A scope without a
+// variable has no token that works. Nothing changes if one of them cannot be a
+// token.
+func applyTokens(ctx context.Context, userID uuid.UUID, store *db.DB) error {
+	for _, v := range tokenVariables {
+		if token := os.Getenv(v.name); token != "" && (len(token) < minTokenLength || !tokenChars.MatchString(token)) {
+			return fmt.Errorf("%s must be at least 32 characters, printable and without spaces", v.name)
+		}
 	}
-	return store.ReplaceTokens(ctx, a.User().ID, db.HashToken(token), time.Now())
+	// One token for both would give a program with the API token the sync too.
+	if token := os.Getenv("WITT_API_TOKEN"); token != "" && token == os.Getenv("WITT_SYNC_TOKEN") {
+		return errors.New("WITT_API_TOKEN and WITT_SYNC_TOKEN must differ")
+	}
+	for _, v := range tokenVariables {
+		var err error
+		if token := os.Getenv(v.name); token == "" {
+			err = store.DeleteTokens(ctx, userID, v.scope)
+		} else {
+			err = store.ReplaceTokens(ctx, userID, v.scope, db.HashToken(token), time.Now())
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // where returns the address to open in a browser for a listener, and whether

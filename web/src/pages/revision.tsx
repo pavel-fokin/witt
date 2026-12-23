@@ -7,6 +7,7 @@ import { Back, column, PageHeader } from "../components/page-header";
 import { Button } from "../components/ui/button";
 import { useWide } from "../hooks/use-desktop";
 import { useArrival, useHandOver } from "../hooks/use-handover";
+import { useReadMark } from "../hooks/use-read-mark";
 import { useHistory, type loadRevision } from "../loaders";
 import { formatDateTime, formatFullDateTime } from "../time";
 
@@ -18,6 +19,9 @@ export type HistoryContext = {
 
 export function Revision() {
   const { revision, previous } = useLoaderData<Awaited<ReturnType<typeof loadRevision>>>();
+  const { note } = useHistory();
+  // Here and not in Version, which the list of the history shows too, and that is no read.
+  useReadMark(note.id, revision.number, `${note.id}/${revision.number}`);
 
   // The key starts every version anew: without the error of another one, and with a scroll to its own change.
   return <Version key={revision.number} version={revision} previous={previous?.content} />;

@@ -12,12 +12,14 @@ import (
 
 // The kinds of events. A note has two chains of them: its text, which is
 // created and then edited, and its trash, which it is deleted to and restored
-// from. An event is kept forever, so a new meaning takes a new kind.
+// from. A read is in neither and changes nothing. An event is kept forever, so
+// a new meaning takes a new kind.
 const (
 	NoteCreated  = "note.created"
 	NoteEdited   = "note.edited"
 	NoteDeleted  = "note.deleted"
 	NoteRestored = "note.restored"
+	NoteRead     = "note.read"
 )
 
 // SubjectNote is the type of what an event is about, when it is a note.
@@ -37,6 +39,12 @@ type Event struct {
 	SubjectID   uuid.UUID
 	Payload     Payload
 	CreatedAt   time.Time
+	// Seq is the place of the event in the order of its user, which the hosted
+	// witt gives, 0 until it has. Receipt is a random value made each time it
+	// accepts the event, which tells it from the same one accepted again by a
+	// server that was put back from a copy.
+	Seq     int64
+	Receipt string
 }
 
 // Payload is what an event says beyond who did what to which object. Which
@@ -46,6 +54,8 @@ type Payload struct {
 	Revision int    `json:"revision,omitempty"` // of note.created and note.edited, as the rest
 	Content  string `json:"content,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// TextEventID is of note.read: the event that gave the text that was read.
+	TextEventID uuid.UUID `json:"text_event_id,omitzero"`
 }
 
 // Encode returns the payload as JSON, as it is kept. Text that is not UTF-8 is
@@ -122,6 +132,21 @@ func (n Note) TrashEvent(kind string, actor Actor, source string, at time.Time) 
 	return n.event(kind, n.TrashEventID, actor, source, at)
 }
 
+// ReadEvent returns the event that says who read a text of the note, the one
+// that the event with textEventID gave. It changes nothing.
+func (n Note) ReadEvent(textEventID uuid.UUID, actor Actor, source string, at time.Time) Event {
+	event := n.event(NoteRead, uuid.Nil, actor, source, at)
+	event.Payload.TextEventID = textEventID
+	return event
+}
+
+// ReadCount is how often one author has read a note, and when last.
+type ReadCount struct {
+	Actor  Actor // without an id for a person, who is one wherever they read
+	Count  int
+	LastAt time.Time
+}
+
 func (n Note) event(kind string, parentID uuid.UUID, actor Actor, source string, at time.Time) Event {
 	return Event{
 		ID: newID(), UserID: n.UserID, ParentID: parentID, Actor: actor, Kind: kind, Source: source,
@@ -140,6 +165,64 @@ func (e Event) Revision() Revision {
 		Actor:     e.Actor,
 		CreatedAt: e.CreatedAt,
 	}
+}
+
+// Check reports, with an Error of kind Invalid, an event that another witt
+// sends and that no note could have. Whether it fits its note is for Apply.
+func (e Event) Check() error {
+	refuse := func(why string, args ...any) error {
+		return Errorf(Invalid, why, args...)
+	}
+	switch {
+	case e.ID == uuid.Nil:
+		return refuse("the event has no id")
+	case e.SubjectType != SubjectNote || e.SubjectID == uuid.Nil:
+		return refuse("the event is not about a note")
+	case !ValidSource(e.Source):
+		return refuse("unknown source %q", e.Source)
+	case !e.Actor.Valid():
+		return refuse("unknown author")
+	}
+
+	// want has the fields of the payload that the kind has.
+	p, want := e.Payload, Payload{}
+	switch e.Kind {
+	case NoteCreated:
+		if e.ParentID != uuid.Nil || p.Revision != 1 || !ValidShortID(p.ShortID) {
+			return refuse("a %s has no parent, revision 1 and a note id", e.Kind)
+		}
+		want = Payload{ShortID: p.ShortID, Revision: p.Revision, Content: p.Content, Reason: p.Reason}
+	case NoteEdited:
+		if e.ParentID == uuid.Nil {
+			return refuse("a %s has a parent", e.Kind)
+		}
+		want = Payload{Revision: p.Revision, Content: p.Content, Reason: p.Reason}
+	case NoteDeleted, NoteRestored:
+	case NoteRead:
+		if e.ParentID != uuid.Nil || p.TextEventID == uuid.Nil {
+			return refuse("a %s has no parent and tells the text that was read", e.Kind)
+		}
+		want = Payload{TextEventID: p.TextEventID}
+	default:
+		return refuse("unknown kind %q", e.Kind)
+	}
+	if p != want {
+		return refuse("the payload has fields that a %s has not", e.Kind)
+	}
+	_, err := p.Encode()
+	return err
+}
+
+// Follows reports whether the event follows the last one of its chain in the
+// note. A read is in no chain.
+func (n Note) Follows(event Event) bool {
+	switch event.Kind {
+	case NoteCreated, NoteEdited:
+		return event.ParentID == n.TextEventID
+	case NoteDeleted, NoteRestored:
+		return event.ParentID == n.TrashEventID
+	}
+	return true
 }
 
 // Apply returns the state of the note after the event. The note is the zero
@@ -165,7 +248,7 @@ func Apply(note Note, event Event) (Note, error) {
 
 	switch event.Kind {
 	case NoteCreated, NoteEdited:
-		if event.ParentID != note.TextEventID {
+		if !note.Follows(event) {
 			return refuse("does not follow the last text")
 		}
 		if event.Payload.Revision != note.Revision+1 {
@@ -179,7 +262,7 @@ func Apply(note Note, event Event) (Note, error) {
 		note.setContent(event.Payload.Content)
 		note.Revision, note.UpdatedAt, note.TextEventID = event.Payload.Revision, event.CreatedAt, event.ID
 	case NoteDeleted, NoteRestored:
-		if event.ParentID != note.TrashEventID || note.Deleted() == (event.Kind == NoteDeleted) {
+		if !note.Follows(event) || note.Deleted() == (event.Kind == NoteDeleted) {
 			return refuse("does not follow the last change of the trash")
 		}
 		note.DeletedAt = time.Time{}
@@ -187,6 +270,7 @@ func Apply(note Note, event Event) (Note, error) {
 			note.DeletedAt = event.CreatedAt
 		}
 		note.TrashEventID = event.ID
+	case NoteRead:
 	default:
 		return Note{}, fmt.Errorf("%s has an unknown kind %q", event.ID, event.Kind)
 	}

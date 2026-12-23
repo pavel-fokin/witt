@@ -56,6 +56,11 @@ arguments are errors. So is `witt` alone, which shows the usage.
   that of its last revision, and its tags and links those of its text. If
   anything else would change, such as a text that is not UTF-8, the
   command fails and the database stays as it was.
+- From version 8, the first command also gives the events a place for
+  the order of the hosted server, and tokens what they are for, and
+  leaves the database as it was in `witt.db.v8`. A database that has
+  notes by then does not sync, see "A database from before the exchange
+  of events" under Remote.
 - If the error is `note 7k3mx9 (<id>): revision 2: the text is not UTF-8`,
   copy `witt.db` to a safe place and correct that text with `sqlite3`. Take
   the long `<id>` from the error, as another user may have a note `7k3mx9`:
@@ -190,6 +195,20 @@ id: 7k3mx9
 - On the page and in the app the author is the person, and with the API
   token an agent without a name.
 
+## Reads
+
+`witt read`, also of an old revision, records after it has printed the
+note who read which revision of it, with the author above and the source
+`cli`. No other command does. If that cannot be recorded within half a
+second, such as while another program writes to the database, the read is
+left out: the output and the exit status stay the same, and nothing is
+said.
+
+The page of a note shows how often it was read and by whom: by the person,
+on any page or in the app, and by each agent. A read is exchanged with a
+remote like other events: `read` syncs before it reads, so its own read
+goes with the next sync.
+
 ## Export and import
 
 `export` saves all the notes with their history to one new file, and
@@ -211,8 +230,8 @@ id: 7k3mx9
   note in the trash, is skipped: the note that is there stays as it is,
   and stderr names the id. That is not a failure, and the skipped note
   may go unchecked.
-- With a remote, a note that is in the server's trash goes back to the
-  trash at the sync after `import`. Restore it on the server instead.
+- With a remote, an imported note is a new one. If the server has another
+  note with its id, the sync gives the imported one another id.
 - If the file is not such a zip, has another version or holds an invalid
   note, `import` fails and nothing changes.
 - Notes of other users, notes in the trash, accounts and tokens are not in
@@ -222,8 +241,9 @@ id: 7k3mx9
 
 A remote is a hosted witt that the notes are synced with. It is set in
 the file `$WITT_HOME/remote`, made by hand: lines `key = value`, with the
-keys `url` and `token`. Blank lines and lines starting with `#` are
-skipped. A missing `url` or `token`, or another key, is an error.
+keys `url` and `token`, where `token` is the server's `WITT_SYNC_TOKEN`
+(see `api.md`). Blank lines and lines starting with `#` are skipped. A
+missing `url` or `token`, or another key, is an error.
 
 - Without the file a command makes no network request and prints nothing
   about sync.
@@ -238,18 +258,61 @@ skipped. A missing `url` or `token`, or another key, is an error.
   does its work and prints its usual output. It prints a warning on
   stderr. Its exit status is that of the command itself, so a failed sync
   alone does not make it non-zero. A write is saved locally whether or not
-  the sync works.
-- A note keeps its id and all its revisions on both sides. A revision
-  made by the CLI keeps the source `cli` on the server, and keeps its
-  author.
-- A note changed on both sides becomes the server's version. The local
-  edits are saved as a new note, with each of them in its history, then
-  one by `witt` that tags it `conflict` and names the original id, and
-  stderr names both ids. A note with the same id on both sides
-  but a different first revision is left as it is on both, and stderr
-  names the id.
+  the sync works. What a sync has done stays done, and the next one goes
+  on.
+- A sync exchanges events (see Events): each side gets the ones it lacks.
+  A note keeps its id and all its revisions on both sides, with their
+  content, reason, source, author and time, and is in the trash on both
+  or on neither.
+- A note whose text was changed on both sides becomes the server's
+  version. The local edits are saved as a new note, with each of them in
+  its history, then one by `witt` that tags it `conflict` and names the
+  original id, and stderr names both ids. If a note was deleted or
+  restored on both sides, what the server has wins.
+- If a new local note has the id of another note on the server, the local
+  one gets another id, and stderr names both. Links to the old id then
+  lead to the server's note.
+- The first sync gives the database the account of the token: the notes
+  made here go there, and the account's notes come here. From then on the
+  database syncs with that account only. If the remote leads to another
+  one, nothing is exchanged, and stderr says so.
+- If the server was put back from an older copy, a sync gives it again
+  what it has lost and this computer has.
+- If the server has a kind of event that this witt does not know, the
+  sync stops there, and stderr says to update witt. The commands go on
+  with the local notes.
 - Warnings go to stderr only. stdout is the same with and without a
   remote.
+
+### A database from before the exchange of events
+
+An older witt synced revisions, and the server has the same history under
+other ids than this computer. So a database that had notes before witt
+exchanged events does not sync: every sync says so and sends nothing. The
+commands go on working with its notes. To sync again, move its notes to a
+new database. Close the app, stop `witt serve` and the agents first. If
+there is a `witt.db.before-events` already, `mv -n` leaves both files as
+they are: choose another name, as that one may have notes that are nowhere
+else.
+
+If it was synced with the server, the server has its notes:
+
+1. Set it aside: `mv -n ~/.witt/witt.db ~/.witt/witt.db.before-events`.
+2. Put the server's `WITT_SYNC_TOKEN` in `~/.witt/remote`.
+3. Run `witt search` until it prints no warning. That fills a new database
+   from the server.
+
+What never reached the server is only in the old file. Keep the file.
+
+If it was never synced:
+
+1. `witt export notes.zip`
+2. `mv -n ~/.witt/witt.db ~/.witt/witt.db.before-events`
+3. `witt import notes.zip`
+
+Notes in the trash are not exported: they stay in the old file. An account
+for `witt serve` is in the old database too, so sign up again from this
+computer.
 
 ## Serve
 
@@ -281,8 +344,10 @@ the address to open, and runs until interrupted with Ctrl-C or SIGTERM.
   password they are not read, and `serve` warns about that on stderr.
 - `WITT_API_TOKEN`, at least 32 printable characters without spaces,
   lets a program use the API as the installation's user, with
-  `Authorization: Bearer`. Without the variable no token works. It is
-  the token of `remote`.
+  `Authorization: Bearer`. Without the variable no such token works.
+- `WITT_SYNC_TOKEN`, by the same rules and with another value, is for
+  `/api/events` of a hosted server, see `api.md`. It opens nothing else.
+  It is the token of `remote`.
 - A request is refused unless its `Host` is `localhost` or an IP address.
   This keeps a page of another site from using the server through a name
   that it controls. Writes from another origin are refused too.

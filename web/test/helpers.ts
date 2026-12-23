@@ -13,6 +13,8 @@ const home = mkdtempSync(join(tmpdir(), "witt-web-"));
 const witt = join(home, "witt");
 // Without the WITT_* of the person, which can make the server a hosted one.
 const env = { PATH: process.env.PATH, HOME: home, WITT_HOME: home };
+/** The token of the API of the server, for what a program does. */
+export const apiToken = "a-token-of-the-api-for-the-tests";
 
 let server: ChildProcess | undefined;
 export let site: string;
@@ -33,7 +35,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 before(async () => {
   execFileSync("go", ["build", "-o", witt, "./cmd/witt"], { cwd: join(import.meta.dirname, "../.."), stdio: "inherit" });
-  const started = spawn(witt, ["serve", "--addr", "127.0.0.1:0"], { env, stdio: ["ignore", "pipe", "inherit"] });
+  const started = spawn(witt, ["serve", "--addr", "127.0.0.1:0"], { env: { ...env, WITT_API_TOKEN: apiToken }, stdio: ["ignore", "pipe", "inherit"] });
   server = started;
   const [line] = await Promise.race([
     once(createInterface(started.stdout), "line"),
@@ -82,7 +84,9 @@ export async function openPage(options: BrowserContextOptions) {
   page.on("pageerror", (error) => errors.push(error));
 }
 
-export const cli = (args: string[], input?: string) => execFileSync(witt, args, { env, input, encoding: "utf8" }).trim();
+/** `agent` is the name under which an agent runs the command. */
+export const cli = (args: string[], input?: string, agent?: string) =>
+  execFileSync(witt, args, { env: { ...env, AI_AGENT: agent }, input, encoding: "utf8" }).trim();
 export const create = (content: string) => cli(["create"], content);
 export const contentOf = (id: string) => cli(["read", id]).replace(/^---\nid: .*\n---\n\n/, "");
 

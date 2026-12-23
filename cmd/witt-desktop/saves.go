@@ -4,6 +4,7 @@ package main
 
 import (
 	"net/http"
+	"path"
 	"sync"
 	"time"
 )
@@ -29,7 +30,7 @@ type saves struct {
 // track counts the writes that next serves, and calls saved after each.
 func (s *saves) track(next http.Handler, saved func()) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
+		if r.Method == http.MethodGet || saysRead(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -40,6 +41,13 @@ func (s *saves) track(next http.Handler, saved func()) http.Handler {
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// saysRead reports whether the page is only saying that a note was read, which
+// neither starts a sync nor holds a window that closes.
+func saysRead(r *http.Request) bool {
+	read, _ := path.Match("/api/notes/*/reads", r.URL.Path)
+	return read
 }
 
 func (s *saves) count(n *int) {

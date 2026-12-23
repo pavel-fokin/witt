@@ -78,14 +78,14 @@ func (s *accounts) sessionUser(r *http.Request) (user core.User, found bool, err
 	return lookup(s.store.SessionUser(r.Context(), db.HashToken(cookie.Value), time.Now()))
 }
 
-// tokenUser returns the user of the API token in the Authorization header, if
-// it has one.
-func (s *accounts) tokenUser(r *http.Request) (user core.User, found bool, err error) {
+// tokenUser returns the user of the token of the scope in the Authorization
+// header, if it has one.
+func (s *accounts) tokenUser(r *http.Request, scope string) (user core.User, found bool, err error) {
 	scheme, token, cut := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !cut || !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return core.User{}, false, nil
 	}
-	return lookup(s.store.TokenUser(r.Context(), db.HashToken(token)))
+	return lookup(s.store.TokenUser(r.Context(), db.HashToken(token), scope))
 }
 
 // lookup turns a lookup that fails with ErrNotFound into one that finds no one.
@@ -102,12 +102,21 @@ func lookup(user core.User, err error) (core.User, bool, error) {
 // alone.
 func (s *accounts) protectAPI(bySession, byToken http.Handler) http.Handler {
 	bySession = s.protect(bySession)
+	byToken = s.protectToken(db.ScopeAPI, "API", byToken)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, found := r.Header["Authorization"]; !found {
 			bySession.ServeHTTP(w, r)
 			return
 		}
-		user, found, err := s.tokenUser(r)
+		byToken.ServeHTTP(w, r)
+	})
+}
+
+// protectToken serves a request that has the token of the scope as the user of
+// the token, and refuses any other: a session does not count.
+func (s *accounts) protectToken(scope, name string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, found, err := s.tokenUser(r, scope)
 		if err != nil {
 			log.Printf("check token: %v", err)
 			write(w, http.StatusServiceUnavailable, errorJSON{sessionUnavailable})
@@ -115,10 +124,10 @@ func (s *accounts) protectAPI(bySession, byToken http.Handler) http.Handler {
 		}
 		if !found {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="witt"`)
-			write(w, http.StatusUnauthorized, errorJSON{"The API token is missing or incorrect."})
+			write(w, http.StatusUnauthorized, errorJSON{"The " + name + " token is missing or incorrect."})
 			return
 		}
-		byToken.ServeHTTP(w, withApp(r, s.base.ForUser(user).WithSource(core.SourceAPI)))
+		next.ServeHTTP(w, withApp(r, s.base.ForUser(user).WithSource(core.SourceAPI)))
 	})
 }
 
@@ -126,14 +135,27 @@ func (s *accounts) protectAPI(bySession, byToken http.Handler) http.Handler {
 // to sign in.
 func (s *accounts) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, found, err := s.sessionUser(r)
+		// The first sync can give the installation's user another id at any
+		// moment, so that one gets the base, which looks the id up in each
+		// transaction. It is asked for first: after a change in between the two
+		// differ, and the session has the new id.
+		own, err := s.base.User(r.Context())
+		var user core.User
+		var found bool
+		if err == nil {
+			user, found, err = s.sessionUser(r)
+		}
 		if err != nil {
 			log.Printf("check session: %v", err)
 			write(w, http.StatusServiceUnavailable, errorJSON{sessionUnavailable})
 			return
 		}
 		if found {
-			next.ServeHTTP(w, withApp(r, s.base.ForUser(user)))
+			a := s.base
+			if user.ID != own.ID {
+				a = a.ForUser(user)
+			}
+			next.ServeHTTP(w, withApp(r, a))
 			return
 		}
 		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") || (r.Method != http.MethodGet && r.Method != http.MethodHead) {

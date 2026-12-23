@@ -16,6 +16,7 @@ import (
 
 	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
+	"github.com/pavel-fokin/witt/internal/db"
 	"github.com/pavel-fokin/witt/internal/local"
 	"github.com/pavel-fokin/witt/internal/server"
 	"github.com/pavel-fokin/witt/web"
@@ -66,6 +67,36 @@ func TestAfterWaitsForTheSave(t *testing.T) {
 	<-done
 }
 
+// That a note was read is not an edit: it starts no sync and holds no window.
+func TestAReadIsNotASave(t *testing.T) {
+	notes, _ := open(t)
+	note, err := notes.Create(t.Context(), "read me", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s saves
+	synced := 0
+	handler := s.track(desktopServer(t, notes), func() { synced++ })
+	for _, c := range []struct {
+		method, path, body string
+		status, saves      int
+	}{
+		{"GET", "/api/notes/" + note.ShortID + "/reads", "", 200, 0},
+		{"POST", "/api/notes/" + note.ShortID + "/reads", `{"revision":1}`, 204, 0},
+		{"DELETE", "/api/notes/" + note.ShortID, "", 204, 1},
+		{"POST", "/api/trash/" + note.ShortID + "/restore", "", 200, 2},
+	} {
+		req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		req.Host = "127.0.0.1"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if started, _, _ := s.state(); rec.Code != c.status || started != c.saves || synced != c.saves {
+			t.Errorf("%s %s = %d %s, %d saves and %d syncs, want %d of each", c.method, c.path, rec.Code, rec.Body, started, synced, c.saves)
+		}
+	}
+}
+
 func TestAfterWithNothingToSave(t *testing.T) {
 	var s saves
 	begin := time.Now()
@@ -77,8 +108,8 @@ func TestAfterWithNothingToSave(t *testing.T) {
 
 func TestSyncer(t *testing.T) {
 	ctx := context.Background()
-	hosted, _ := open(t)
-	srv := httptest.NewServer(desktopServer(t, hosted))
+	hosted, handler := hostedServer(t)
+	srv := httptest.NewServer(handler)
 	defer srv.Close()
 	notes, home := open(t)
 	s := newSyncer(notes, home)
@@ -94,7 +125,7 @@ func TestSyncer(t *testing.T) {
 		t.Fatal("synced without a remote")
 	}
 	for _, url := range []string{"http://127.0.0.1:1", srv.URL} {
-		if err := os.WriteFile(filepath.Join(home, "remote"), []byte("url = "+url+"\ntoken = t\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(home, "remote"), []byte("url = "+url+"\ntoken = "+syncToken+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		s.sync(ctx, syncTimeout)
@@ -122,8 +153,7 @@ func TestSyncer(t *testing.T) {
 
 func TestFinishDuringASync(t *testing.T) {
 	ctx := context.Background()
-	hosted, _ := open(t)
-	handler := desktopServer(t, hosted)
+	hosted, handler := hostedServer(t)
 	asked := make(chan struct{})
 	var first atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +166,7 @@ func TestFinishDuringASync(t *testing.T) {
 	}))
 	defer srv.Close()
 	notes, home := open(t)
-	if err := os.WriteFile(filepath.Join(home, "remote"), []byte("url = "+srv.URL+"\ntoken = t\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "remote"), []byte("url = "+srv.URL+"\ntoken = "+syncToken+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	mine, err := notes.Create(ctx, "from here", "")
@@ -162,6 +192,34 @@ func open(t *testing.T) (*app.App, string) {
 	}
 	t.Cleanup(func() { store.Close() })
 	return notes, home
+}
+
+const syncToken = "0123456789abcdef0123456789abcdef0123"
+
+// hostedServer returns the notes of a hosted witt and its handler, which takes
+// requests to any address for its own.
+func hostedServer(t *testing.T) (*app.App, http.Handler) {
+	t.Helper()
+	notes, store, err := local.Open(t.Context(), t.TempDir(), core.SourceWeb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	user, err := notes.User(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ReplaceTokens(t.Context(), user.ID, db.ScopeSync, db.HashToken(syncToken), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := server.New(notes, web.Dist, server.Config{Mode: server.Hosted, Host: "witt.example.com", Store: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return notes, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = "witt.example.com"
+		handler.ServeHTTP(w, r)
+	})
 }
 
 // desktopServer serves the notes as the desktop app does, without sign-in.

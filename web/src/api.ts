@@ -60,8 +60,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 
 const get = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal);
 
-/** `trash` is true only where the person may delete and restore notes: the hosted web page. */
-export const getUser = (signal?: AbortSignal) => get<{ username: string; trash: boolean; signOut: boolean }>("/user", signal);
+export const getUser = (signal?: AbortSignal) => get<{ username: string; signOut: boolean }>("/user", signal);
 
 /** `tags` are joined by commas; a note must have them all. */
 export function getNotes(filter: { q: string; tags: string }, signal?: AbortSignal) {
@@ -79,6 +78,19 @@ export const getRevisions = (id: string, signal?: AbortSignal) =>
 
 export const getRevision = (id: string, number: string, signal?: AbortSignal) =>
   get<Revision>(`/notes/${encodeURIComponent(id)}/revisions/${encodeURIComponent(number)}`, signal);
+
+/** How often one author has read a note. The person has no id: they are one wherever they read. */
+export type ReadCount = {
+  actor: { type: "user" | "agent" | "witt" | "unknown"; id?: string };
+  count: number;
+  lastAt: string;
+};
+
+/** The person first, then the others, the one who read most first. */
+export const getReads = (id: string, signal?: AbortSignal) => get<ReadCount[]>(`/notes/${encodeURIComponent(id)}/reads`, signal);
+
+/** Says that the person has read a revision of a note. */
+export const recordRead = (id: string, revision: number) => request<null>("POST", `/notes/${encodeURIComponent(id)}/reads`, { revision });
 
 export const createNote = (input: NoteInput) => request<Note>("POST", "/notes", input);
 

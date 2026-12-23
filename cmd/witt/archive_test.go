@@ -215,7 +215,7 @@ func TestExportAndImportKeepTheAuthors(t *testing.T) {
 	if _, err := a.Write(t.Context(), id, app.Base{}, "three", "third"); err != nil {
 		t.Fatal(err)
 	}
-	here := a.User().ID.String()
+	here := userOf(t, a).ID.String()
 	store.Close()
 
 	other := freshCLI(t)
@@ -225,7 +225,7 @@ func TestExportAndImportKeepTheAuthors(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The person is the user of the witt that imports.
-	there := a.User().ID.String()
+	there := userOf(t, a).ID.String()
 	store.Close()
 	person := `{"type":"user","id":"` + there + `"}`
 	equal(t, "kept", other.kept(), strings.ReplaceAll(c.kept(), here, there))
@@ -246,6 +246,16 @@ func TestImportArchiveWithoutAuthors(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal(t, "output", c.witt("", "import", path), "imported 1 notes, skipped 0\n")
-	contains(t, c.read("x7k2m9"), "text 4")
 	equal(t, "authors", c.query(`SELECT json_extract(actor, '$.type') FROM events ORDER BY rowid`), "unknown\nuser\nagent\nunknown")
+	contains(t, c.read("x7k2m9"), "text 4")
+}
+
+// userOf returns the user that the App acts as.
+func userOf(t *testing.T, a *app.App) core.User {
+	t.Helper()
+	user, err := a.User(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user
 }

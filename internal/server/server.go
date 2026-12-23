@@ -2,7 +2,9 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"mime"
 	"net"
@@ -56,15 +58,17 @@ type Config struct {
 // request is served as its own user.
 //
 // A signed-in request is by a session, or for the API by a token, whose
-// revisions have the source api. Only a session on a hosted server has the
-// trash.
+// revisions have the source api. A session and the desktop are a person, who
+// alone deletes and restores notes. Only a hosted server exchanges events, with
+// the sync token alone, and New makes its Store the one that gives them their
+// order.
 func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 	r := chi.NewRouter()
 	pages := http.Handler(page(frontend))
 	var notes http.Handler
 	var publicHost string
 	if cfg.Mode == Desktop {
-		notes = serveWith(api(false, false), a)
+		notes = serveWith(api(true, false), a)
 	} else {
 		if cfg.Store == nil {
 			return nil, errors.New("a server with sign-in needs a store")
@@ -78,12 +82,18 @@ func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 			r.Use(hostedHeaders)
 		}
 		acc := &accounts{base: a, store: cfg.Store, hosted: hosted, limits: newLimiter()}
+		if hosted {
+			if err := cfg.Store.NumberEvents(context.Background()); err != nil {
+				return nil, fmt.Errorf("put the events in order: %w", err)
+			}
+			r.Handle("/api/events", acc.protectToken(db.ScopeSync, "sync", events()))
+		}
 		r.Get("/login", acc.showForm(signInForm))
 		r.Post("/login", acc.signIn)
 		r.Get("/signup", acc.showForm(signUpForm))
 		r.Post("/signup", acc.signUp)
 		r.Post("/logout", acc.signOut)
-		notes = acc.protectAPI(api(hosted, true), api(false, false))
+		notes = acc.protectAPI(api(true, true), api(false, false))
 		pages = acc.protect(pages)
 	}
 	r.Mount("/api", notes)

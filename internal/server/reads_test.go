@@ -1,0 +1,160 @@
+package server
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/pavel-fokin/witt/internal/core"
+)
+
+// reads returns who read which revision of the user's note, through what, the
+// oldest read first.
+func (c *client) reads(userID uuid.UUID, id string) []string {
+	c.t.Helper()
+	note, err := c.db.Note(c.t.Context(), userID, id)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	events, err := c.db.NoteEvents(c.t.Context(), userID, note.ID)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	revisions := map[uuid.UUID]int{}
+	all := []string{}
+	for _, e := range events {
+		if e.Kind != core.NoteRead {
+			revisions[e.ID] = e.Payload.Revision
+			continue
+		}
+		all = append(all, fmt.Sprintf("%s %s %s %d", e.Source, e.Actor.Type, e.Actor.ID, revisions[e.Payload.TextEventID]))
+	}
+	return all
+}
+
+// counts returns what GET of the reads answers, without the times.
+func (c *client) counts(id string, headers ...string) []string {
+	c.t.Helper()
+	all := []string{}
+	for _, read := range c.list(c.send("GET", "/api/notes/"+id+"/reads", "", headers...), 200) {
+		actor := read["actor"].(map[string]any)
+		name, _ := actor["id"].(string)
+		if read["lastAt"] == "" {
+			c.t.Errorf("read by %v %v has no time", actor["type"], name)
+		}
+		all = append(all, fmt.Sprintf("%v %s %v", actor["type"], name, read["count"]))
+	}
+	return all
+}
+
+func (c *client) userID(username string) uuid.UUID {
+	c.t.Helper()
+	user, err := c.db.User(c.t.Context(), username)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return user.ID
+}
+
+func sameReads(t *testing.T, what string, got []string, want ...string) {
+	t.Helper()
+	equal(t, what, fmt.Sprintf("%q", got), fmt.Sprintf("%q", want))
+}
+
+func TestTheTokenReadsAreRecordedAndThePageOnesAreSaid(t *testing.T) {
+	c := accountsClient(t, Hosted)
+	token := c.token() // of the installation's user
+	installation := userOf(t, c.app).ID
+	id := c.is(c.send("POST", "/api/notes", `{"content":"one"}`, token...), 201)["id"].(string)
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":1}`, token...), 200)
+
+	c.is(c.send("GET", "/api/notes/"+id, "", token...), 200)
+	c.is(c.send("GET", "/api/notes/"+id+"/revisions/1", "", token...), 200)
+	c.list(c.send("GET", "/api/notes", "", token...), 200)
+	c.list(c.send("GET", "/api/notes/"+id+"/revisions", "", token...), 200)
+	sameReads(t, "reads of the token", c.reads(installation, id), "api agent  2", "api agent  1")
+
+	// The token cannot count as the person, nor see who reads.
+	c.refused(c.send("POST", "/api/notes/"+id+"/reads", `{"revision":2}`, token...), 404)
+	c.refused(c.send("GET", "/api/notes/"+id+"/reads", "", token...), 404)
+	equal(t, "reads", len(c.reads(installation, id)), 2)
+
+	// What is not there is not read.
+	c.refused(c.send("GET", "/api/notes/abc234", "", token...), 404)
+	c.refused(c.send("GET", "/api/notes/"+id+"/revisions/3", "", token...), 404)
+	equal(t, "reads", len(c.reads(installation, id)), 2)
+}
+
+func TestThePersonSaysWhatWasRead(t *testing.T) {
+	c := accountsClient(t, Hosted)
+	alice, bob := c.signUp("alice"), c.signUp("bob")
+	aliceID, bobID := c.userID("alice"), c.userID("bob")
+	id := c.is(c.send("POST", "/api/notes", `{"content":"one"}`, alice...), 201)["id"].(string)
+	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","revision":1}`, alice...), 200)
+	his := c.is(c.send("POST", "/api/notes", `{"content":"his"}`, bob...), 201)["id"].(string)
+
+	// Loading the page records nothing.
+	c.is(c.send("GET", "/api/notes/"+id, "", alice...), 200)
+	c.is(c.send("GET", "/api/notes/"+id+"/revisions/1", "", alice...), 200)
+	c.list(c.send("GET", "/api/notes/"+id+"/revisions", "", alice...), 200)
+	sameReads(t, "no reads", c.counts(id, alice...))
+
+	res := c.send("POST", "/api/notes/"+id+"/reads", `{"revision":1}`, alice...)
+	equal(t, "status", res.status, 204)
+	equal(t, "body", res.body, "")
+	c.send("POST", "/api/notes/"+id+"/reads", `{"revision":2}`, alice...)
+	c.send("POST", "/api/notes/"+his+"/reads", `{"revision":1}`, bob...)
+	sameReads(t, "reads of alice", c.reads(aliceID, id), "web user "+aliceID.String()+" 1", "web user "+aliceID.String()+" 2")
+	sameReads(t, "reads of bob", c.reads(bobID, his), "web user "+bobID.String()+" 1")
+	sameReads(t, "counts", c.counts(id, alice...), "user  2")
+
+	// Neither an unknown note nor another's, nor an unknown revision.
+	c.refused(c.send("POST", "/api/notes/abc234/reads", `{"revision":1}`, alice...), 404)
+	c.refused(c.send("GET", "/api/notes/abc234/reads", "", alice...), 404)
+	c.refused(c.send("POST", "/api/notes/"+id+"/reads", `{"revision":1}`, bob...), 404)
+	c.refused(c.send("GET", "/api/notes/"+id+"/reads", "", bob...), 404)
+	c.refused(c.send("POST", "/api/notes/"+id+"/reads", `{"revision":3}`, alice...), 404)
+	c.refused(c.send("POST", "/api/notes/"+id+"/reads", `{}`, alice...), 404)
+	c.refused(c.send("POST", "/api/notes/"+id+"/reads", `{"revision":1}`), 401)
+	equal(t, "reads", len(c.reads(aliceID, id)), 2)
+}
+
+func TestThePersonOfALocalServerAndOfTheDesktop(t *testing.T) {
+	local := accountsClient(t, Local)
+	// A sign-up on this computer claims the user of the installation.
+	session := local.signUp("alice", "RemoteAddr", "127.0.0.1:1000")
+	for name, c := range map[string]*client{"local": local, "desktop": newClient(t, built)} {
+		var headers []string
+		if name == "local" {
+			headers = session
+		}
+		user := userOf(t, c.app).ID
+		id := c.is(c.send("POST", "/api/notes", `{"content":"one"}`, headers...), 201)["id"].(string)
+		c.is(c.send("GET", "/api/notes/"+id, "", headers...), 200)
+		equal(t, name+" reads by loading", len(c.reads(user, id)), 0)
+		equal(t, name+" status", c.send("POST", "/api/notes/"+id+"/reads", `{"revision":1}`, headers...).status, 204)
+		sameReads(t, name+" reads", c.reads(user, id), "web user "+user.String()+" 1")
+	}
+}
+
+func TestReadsAreCountedByAuthor(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	record := func(actor core.Actor, times int) {
+		t.Helper()
+		for range times {
+			if err := c.app.WithActor(actor).RecordRead(t.Context(), id, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	record(core.Actor{Type: core.ActorAgent, ID: "codex"}, 2)
+	record(core.Actor{Type: core.ActorUnknown}, 1)
+	record(core.Actor{Type: core.ActorAgent}, 3)
+	record(core.Actor{Type: core.ActorAgent, ID: "claude-code"}, 4)
+	// The person is one, whichever id they had, and comes first.
+	record(core.Actor{Type: core.ActorUser, ID: userOf(t, c.app).ID.String()}, 1)
+	record(core.Actor{Type: core.ActorUser, ID: uuid.NewString()}, 1)
+	sameReads(t, "counts", c.counts(id), "user  2", "agent claude-code 4", "agent  3", "agent codex 2", "unknown  1")
+}

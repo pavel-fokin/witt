@@ -79,8 +79,18 @@ the domain to host it. `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give
 the first account its credentials, and are ignored with a warning once it
 has a password. `WITT_LOGIN_USER` must fit the username rules (a-z, 0-9,
 single hyphens, not a reserved name; uppercase becomes lowercase), or
-`serve` refuses to start. `WITT_API_TOKEN` is the token of that account, for sync and
-programs. See `docs/cli.md` and `docs/api.md`.
+`serve` refuses to start. `WITT_API_TOKEN` is the token of that account,
+for programs. `WITT_SYNC_TOKEN`, another value, is for sync: it opens only
+the exchange of events, `/api/events`. See `docs/cli.md` and
+`docs/api.md`.
+
+Only you delete notes, from the page of a note in `witt serve` or the app.
+A deleted note is in the trash for 30 days, where you can restore it.
+There is no command for it, and the API token cannot.
+
+Under a note, the page says how often it was read, by you and by each
+agent, and when each last did: `witt read` and reading with the API token
+count, and so does a note that you have had open for 5 seconds.
 
 Tags organize notes. Write one anywhere in a note as `#idea`, and `search
 --tags` lists the notes that have all the given tags. A note tagged
@@ -101,7 +111,7 @@ witt.app shows the same notes in a window of its own, without a running
 `witt serve`. It is not in the releases yet: `just install` builds it into
 `~/Applications`, together with the CLI. Update both at once, since they
 share the database: the first command of a new version brings it up to
-date and leaves the old one as `witt.db.v7` next to it, and an older
+date and leaves the old one next to it, such as `witt.db.v8`, and an older
 witt refuses it. The app needs no sign-in. It opens `~/.witt`: a `WITT_HOME` set in the
 shell does not reach an app started from the Dock.
 
@@ -116,7 +126,7 @@ by hand:
 
 ```
 url = https://your-witt.example.com
-token = <the server's WITT_API_TOKEN>
+token = <the server's WITT_SYNC_TOKEN>
 ```
 
 Run `chmod 600 ~/.witt/remote`. If group or others have any access to the file,
@@ -131,16 +141,21 @@ touches the network.
 - A sync of a command has a short deadline, about two seconds. If the
   server cannot be reached, the command still works on the local notes,
   exits as it would have and prints a warning on stderr.
-- A note keeps its id and every revision on both sides.
-- If a note was changed on both sides, the server's version stays in
-  the note. Your local edits are saved, with their history, as a new note
-  tagged `#conflict`, which names the original id. witt does not merge
-  them.
-- If two different notes have the same id, witt skips that note and
-  says so on stderr.
+- A note keeps its id and every revision on both sides. Deleting and
+  restoring a note reaches the other side too.
+- If a note's text was changed on both sides, the server's version stays
+  in the note. Your local edits are saved, with their history, as a new
+  note tagged `#conflict`, which names the original id. witt does not
+  merge them.
+- If two different notes have the same id, the local one gets another,
+  and witt says so on stderr.
 
 Back up `~/.witt/witt.db` and the server's database before the first
-sync. The first sync adds the notes each side lacks to the other.
+sync. The first sync adds the notes each side lacks to the other, and
+ties the database to that account.
+
+If this computer synced with an older witt, its database does not sync
+with this one. See [how to move to a new one](docs/cli.md#a-database-from-before-the-exchange-of-events).
 
 A backup of the whole `~/.witt` folder includes the token.
 

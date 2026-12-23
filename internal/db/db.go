@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 8
+const schemaVersion = 9
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -51,7 +51,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	}
 	conn.SetMaxOpenConns(1)
 
-	d := &DB{store: store{conn}, conn: conn}
+	d := &DB{store: store{q: conn}, conn: conn}
 	if err := d.prepare(ctx, path); err != nil {
 		return nil, errors.Join(fmt.Errorf("%s: %w", path, err), conn.Close())
 	}
@@ -76,6 +76,7 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 		{from: 5, to: 6, change: func(s store) error { return s.addLinks(ctx) }},
 		{from: 6, to: 7, foreignKeysOff: true, change: func(s store) error { return s.addAccounts(ctx, path) }},
 		{from: 7, to: 8, change: func(s store) error { return s.moveToEvents(ctx, path) }},
+		{from: 8, to: 9, change: func(s store) error { return s.addOrder(ctx, path) }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err
@@ -432,6 +433,29 @@ func sameRevision(a, b core.Revision) bool {
 	return a.Number == b.Number && a.Content == b.Content && a.Reason == b.Reason && a.Source == b.Source && a.CreatedAt.Equal(b.CreatedAt)
 }
 
+// addOrder is for version 9, where events have the order that the hosted witt
+// gives, tokens have a scope, and the installation says where it stands with
+// the exchange of events. A copy of the database as it was is left next to it.
+func (s store) addOrder(ctx context.Context, path string) error {
+	// The transaction keeps the others from writing until the copy is made.
+	if err := copyTo(ctx, path, path+".v8"); err != nil {
+		return fmt.Errorf("copy the database before changing it: %w", err)
+	}
+	return s.exec(ctx, orderChange)
+}
+
+// orderChange is the change to version 9. A database with notes, in the trash
+// too, is marked as old: the server has its history under other ids.
+const orderChange = `
+ALTER TABLE events ADD COLUMN seq INTEGER;
+ALTER TABLE events ADD COLUMN receipt TEXT;
+CREATE UNIQUE INDEX events_seq ON events (user_id, seq);
+ALTER TABLE tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'api';
+ALTER TABLE installation ADD COLUMN sync TEXT NOT NULL DEFAULT 'new';
+ALTER TABLE installation ADD COLUMN resets INTEGER NOT NULL DEFAULT 0;
+UPDATE installation SET sync = 'old' WHERE EXISTS (SELECT 1 FROM notes);
+`
+
 // copyTo copies the database in a file to another file, replacing it. The copy
 // gets its name only when it is whole.
 func copyTo(ctx context.Context, from, to string) (err error) {
@@ -475,7 +499,7 @@ func (d *DB) inTx(ctx context.Context, fn func(store) error) error {
 	if err != nil {
 		return err
 	}
-	if err := fn(store{tx}); err != nil {
+	if err := fn(store{q: tx, orders: d.orders}); err != nil {
 		return errors.Join(err, tx.Rollback())
 	}
 	return tx.Commit()
@@ -483,3 +507,16 @@ func (d *DB) inTx(ctx context.Context, fn func(store) error) error {
 
 // InTx runs fn in the transaction that the store already is.
 func (s store) InTx(_ context.Context, fn func(core.Store) error) error { return fn(s) }
+
+// View runs fn in a transaction that does not take the write lock.
+func (d *DB) View(ctx context.Context, fn func(core.Store) error) error {
+	// ReadOnly is what makes the driver leave the lock, unlike InTx.
+	tx, err := d.conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	return errors.Join(fn(store{q: tx}), tx.Rollback())
+}
+
+// View runs fn in the transaction that the store already is.
+func (s store) View(_ context.Context, fn func(core.Store) error) error { return fn(s) }

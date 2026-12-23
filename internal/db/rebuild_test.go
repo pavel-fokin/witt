@@ -38,19 +38,9 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 	content := func() string {
 		return fmt.Sprintf("# %d\n\n#t%d [to](witt://notes/abc23%d)", random.IntN(9), random.IntN(3), random.IntN(9))
 	}
-	// theirs are revisions made elsewhere that follow revision after.
-	made := 0 // so that no text made elsewhere is one that is here
-	theirs := func(after int) []core.Revision {
-		var all []core.Revision
-		for i := range 1 + random.IntN(2) {
-			made++
-			all = append(all, core.Revision{Number: after + 1 + i, Content: fmt.Sprintf("theirs %d %s", made, content()), Source: core.SourceAPI, CreatedAt: now})
-		}
-		return all
-	}
 	for i := range 300 {
 		a := apps[random.IntN(len(apps))]
-		owner := a.User().ID
+		owner := userOf(t, a).ID
 		own := ids[owner]
 		if len(own) == 0 || random.IntN(8) == 0 {
 			note, err := a.Create(ctx, content(), "new")
@@ -68,7 +58,12 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 			}
 			continue
 		}
-		switch random.IntN(6) {
+		if random.IntN(4) == 0 {
+			if err := a.RecordRead(ctx, id, note.Revision); err != nil {
+				t.Fatalf("operation %d: read %s: %v", i, id, err)
+			}
+		}
+		switch random.IntN(5) {
 		case 0:
 			_, err = a.Write(ctx, id, app.Base{}, content(), "write")
 		case 1:
@@ -76,15 +71,11 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 		case 2:
 			err = a.Delete(ctx, id, time.Now())
 		case 3:
-			_, err = a.Append(ctx, id, note.Revision, theirs(note.Revision))
-		case 4:
-			common := 1 + random.IntN(note.Revision)
-			if common < note.Revision {
-				var kept core.Note
-				kept, err = a.ResolveConflict(ctx, id, common, theirs(common))
-				ids[owner] = append(ids[owner], kept.ShortID)
+			// What a sync does with edits that clash.
+			if note.Revision > 1 {
+				err = removeEditsAfter(t, d, note, 1+random.IntN(note.Revision-1))
 			}
-		case 5:
+		case 4:
 			_, err = a.Write(ctx, id, app.Base{}, note.Content, "the same")
 		}
 		if err != nil {
@@ -92,14 +83,10 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 		}
 	}
 
-	users := []core.User{first.User(), apps[2].User()}
+	users := []core.User{userOf(t, first), userOf(t, apps[2])}
 	all := func() (notes []core.Note) {
 		for _, user := range users {
-			own, err := d.AllNotes(ctx, user.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			notes = append(notes, own...)
+			notes = append(notes, allNotes(t, d, user.ID)...)
 		}
 		return notes
 	}
@@ -109,7 +96,7 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := d.conn.QueryContext(ctx, selectEvents+"ORDER BY rowid")
-	events, err := scanAll(rows, err, scanEvent)
+	events, err := scanAll(rows, err, func(r row) (core.Event, error) { return scanEvent(r) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,5 +115,47 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 	if got := all(); !reflect.DeepEqual(got, want) {
 		t.Errorf("built again = %+v, want %+v", got, want)
 	}
+
+	// Nothing depends on the reads: without them the notes are the same.
+	without := map[uuid.UUID]core.Note{}
+	reads := 0
+	for _, event := range events {
+		if event.Kind == core.NoteRead {
+			reads++
+			continue
+		}
+		if without[event.SubjectID], err = core.Apply(without[event.SubjectID], event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reads == 0 || !reflect.DeepEqual(without, built) {
+		t.Errorf("without the %d reads = %+v, want %+v", reads, without, built)
+	}
 	t.Logf("%d events gave %d notes", len(events), len(want))
+}
+
+// userOf returns the user that the App acts as.
+func userOf(t *testing.T, a *app.App) core.User {
+	t.Helper()
+	user, err := a.User(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user
+}
+
+// removeEditsAfter takes the edits of a note after a revision out of the log.
+func removeEditsAfter(t *testing.T, d *DB, note core.Note, revision int) error {
+	t.Helper()
+	events, err := d.NoteEvents(t.Context(), note.UserID, note.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []uuid.UUID
+	for _, event := range events {
+		if event.Payload.Revision > revision {
+			ids = append(ids, event.ID)
+		}
+	}
+	return d.RemoveEvents(t.Context(), note.UserID, note.ID, ids)
 }

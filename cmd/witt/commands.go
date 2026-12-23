@@ -54,8 +54,12 @@ func read(ctx context.Context, a *app.App, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(os.Stdout, note.Text())
-	return err
+	if _, err := io.WriteString(os.Stdout, note.Text()); err != nil {
+		return err
+	}
+	// The note is read whether or not that can be recorded.
+	_ = a.RecordRead(ctx, note.ShortID, note.Revision)
+	return nil
 }
 
 func history(ctx context.Context, a *app.App, args []string) error {

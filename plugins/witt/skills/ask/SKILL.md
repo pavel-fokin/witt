@@ -122,3 +122,6 @@ witt search [--tags a,b] [query]          # id, first line and tags, newest firs
   on stderr, such as that the server could not be reached. The work is
   not stopped: the notes were read or saved locally. Go on, and mention
   the warning to the person only if it matters to what they asked.
+- Always tell the person about a warning that needs them: a note has
+  another id now (use the new one), witt has to be updated, or the
+  database does not sync.

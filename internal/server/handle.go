@@ -29,15 +29,24 @@ func handle(fn func(*http.Request) (int, any, error)) http.HandlerFunc {
 	}
 }
 
-// read decodes the JSON body into into. Requiring the JSON content type
+// readBody returns a body that says it is JSON. Requiring the JSON content type
 // keeps out forms that another site makes the browser send.
-func read(r *http.Request, into any) error {
+func readBody(r *http.Request) ([]byte, error) {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
-		return errNotJSON
+		return nil, errNotJSON
 	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		return errBadJSON
+		return nil, errBadJSON
+	}
+	return body, nil
+}
+
+// read decodes the JSON body into into.
+func read(r *http.Request, into any) error {
+	body, err := readBody(r)
+	if err != nil {
+		return err
 	}
 	// Checked first: the decoder replaces broken bytes.
 	if !utf8.Valid(body) {
@@ -84,6 +93,11 @@ func statusOf(kind core.Kind) int {
 	default:
 		return http.StatusBadRequest
 	}
+}
+
+// notAllowed answers a request with a method that its address does not have.
+func notAllowed(w http.ResponseWriter, _ *http.Request) {
+	write(w, http.StatusMethodNotAllowed, errorJSON{"This method is not allowed here."})
 }
 
 // forbidden answers a request that must not be served: a foreign host or origin.

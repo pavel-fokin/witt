@@ -192,7 +192,7 @@ func TestApplyRefusesWhatDoesNotFollow(t *testing.T) {
 	}
 
 	blank, unknown, other := textEvent(moved, " \n", eventTime), textEvent(moved, "three", eventTime), textEvent(moved, "three", eventTime)
-	unknown.Kind, other.SubjectType = "note.read", "tags"
+	unknown.Kind, other.SubjectType = "note.tagged", "tags"
 	for name, event := range map[string]Event{"no content": blank, "unknown kind": unknown, "not a note": other} {
 		if _, err := Apply(moved, event); err == nil {
 			t.Errorf("%s is applied", name)
@@ -206,5 +206,65 @@ func TestEventGivesItsRevision(t *testing.T) {
 	want := Revision{NoteID: note.ID, Number: 2, Content: "two #a", Reason: "why", Source: SourceCLI, Actor: Actor{Type: ActorUnknown}, CreatedAt: eventTime}
 	if got := event.Revision(); !reflect.DeepEqual(got, want) {
 		t.Errorf("revision = %+v, want %+v", got, want)
+	}
+}
+
+func TestAReadChangesNothing(t *testing.T) {
+	note, _ := created(t, "one")
+	trashed := apply(t, note, note.TrashEvent(NoteDeleted, Actor{Type: ActorUnknown}, SourceWeb, eventTime))
+	for name, n := range map[string]Note{"a live note": note, "a note in the trash": trashed} {
+		if got := apply(t, n, readOf(n)); !reflect.DeepEqual(got, n) {
+			t.Errorf("%s = %+v, want %+v", name, got, n)
+		}
+	}
+	if _, err := Apply(Note{}, readOf(note)); !errors.Is(err, ErrRevisionConflict) {
+		t.Errorf("a read of no note: %v, want %v", err, ErrRevisionConflict)
+	}
+}
+
+// readOf is the event of a read of the note's text.
+func readOf(n Note) Event {
+	return n.ReadEvent(n.TextEventID, Actor{Type: ActorUnknown}, SourceCLI, eventTime)
+}
+
+func TestCheckRefusesWhatNoNoteCouldHave(t *testing.T) {
+	note, first := created(t, "one")
+	edit := textEvent(note, "two", eventTime)
+	deletion := note.TrashEvent(NoteDeleted, Actor{Type: ActorUnknown}, SourceWeb, eventTime)
+	read := readOf(note)
+	for name, event := range map[string]Event{"creation": first, "edit": edit, "deletion": deletion, "read": read} {
+		if err := event.Check(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	for name, c := range map[string]struct {
+		event  Event
+		change func(*Event)
+	}{
+		"no id":                      {edit, func(e *Event) { e.ID = uuid.Nil }},
+		"no subject":                 {edit, func(e *Event) { e.SubjectID = uuid.Nil }},
+		"another subject":            {edit, func(e *Event) { e.SubjectType = "tags" }},
+		"unknown source":             {edit, func(e *Event) { e.Source = "fax" }},
+		"no author":                  {edit, func(e *Event) { e.Actor = Actor{} }},
+		"unknown kind":               {edit, func(e *Event) { e.Kind, e.Payload = "note.tagged", Payload{} }},
+		"creation with a parent":     {first, func(e *Event) { e.ParentID = newID() }},
+		"creation at revision 2":     {first, func(e *Event) { e.Payload.Revision = 2 }},
+		"creation without a note id": {first, func(e *Event) { e.Payload.ShortID = "" }},
+		"edit without a parent":      {edit, func(e *Event) { e.ParentID = uuid.Nil }},
+		"edit with a note id":        {edit, func(e *Event) { e.Payload.ShortID = "abc234" }},
+		"deletion with a text":       {deletion, func(e *Event) { e.Payload.Content = "one" }},
+		"read with a parent":         {read, func(e *Event) { e.ParentID = newID() }},
+		"read of nothing":            {read, func(e *Event) { e.Payload.TextEventID = uuid.Nil }},
+		"read with a reason":         {read, func(e *Event) { e.Payload.Reason = "why" }},
+		"content that is not UTF-8":  {edit, func(e *Event) { e.Payload.Content = "a\xffb" }},
+		"reason that is not UTF-8":   {edit, func(e *Event) { e.Payload.Reason = "a\xffb" }},
+	} {
+		event := c.event
+		c.change(&event)
+		err := event.Check()
+		if e, ok := errors.AsType[Error](err); !ok || e.Kind != Invalid {
+			t.Errorf("%s: %v, want invalid", name, err)
+		}
 	}
 }

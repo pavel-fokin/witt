@@ -201,7 +201,7 @@ func ValidSource(source string) bool {
 }
 
 // ContentHash returns the SHA-256 of content in lowercase hex. The API gives
-// it for a note's head, so that sync can compare it.
+// it, so that an edit can say which text it started from.
 func ContentHash(content string) string {
 	sum := sha256.Sum256([]byte(content))
 	return hex.EncodeToString(sum[:])

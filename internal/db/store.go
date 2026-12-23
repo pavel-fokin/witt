@@ -16,6 +16,9 @@ import (
 // store runs the queries of core.Store on a database or in a transaction.
 type store struct {
 	q querier
+	// orders is whether the events that are recorded get their place in the
+	// order: see NumberEvents.
+	orders bool
 }
 
 // querier is a *sql.DB or a *sql.Tx.
@@ -67,11 +70,6 @@ func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error)
 	return scanAll(rows, err, scanNote)
 }
 
-func (s store) AllNotes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
-	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? ORDER BY updated_at DESC, id DESC`, userID)
-	return scanAll(rows, err, scanNote)
-}
-
 func (s store) DeletedNotes(ctx context.Context, userID uuid.UUID, since time.Time) ([]core.Note, error) {
 	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND trashed_at >= ? ORDER BY trashed_at DESC, id DESC`, userID, formatTime(since))
 	return scanAll(rows, err, scanNote)
@@ -83,6 +81,10 @@ func (s store) Note(ctx context.Context, userID uuid.UUID, shortID string) (core
 
 func (s store) DeletedNote(ctx context.Context, userID uuid.UUID, shortID string) (core.Note, error) {
 	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ? AND trashed_at IS NOT NULL`, userID, shortID))
+}
+
+func (s store) NoteByID(ctx context.Context, noteID uuid.UUID) (core.Note, error) {
+	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE id = ?`, noteID))
 }
 
 // row is a *sql.Row or a *sql.Rows.

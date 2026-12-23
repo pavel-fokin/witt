@@ -10,8 +10,18 @@ import (
 
 type userJSON struct {
 	Username string `json:"username"`
-	Trash    bool   `json:"trash"`   // whether this API deletes and restores notes
 	SignOut  bool   `json:"signOut"` // whether the request is by a session, which can end
+}
+
+// openedJSON is what the page sends for a note that the person has read.
+type openedJSON struct {
+	Revision int `json:"revision"`
+}
+
+type readCountJSON struct {
+	Actor  core.Actor `json:"actor"` // without an id for the person
+	Count  int        `json:"count"`
+	LastAt string     `json:"lastAt"`
 }
 
 type noteSummaryJSON struct {
@@ -26,7 +36,7 @@ type noteSummaryJSON struct {
 // deletedSummaryJSON is a summary that tells when the note was deleted.
 type deletedSummaryJSON struct {
 	noteSummaryJSON
-	DeletedAt *string `json:"deletedAt"` // null for a live note
+	DeletedAt string `json:"deletedAt"`
 }
 
 type noteJSON struct {
@@ -71,23 +81,6 @@ type patchJSON struct {
 	Tags     json.RawMessage `json:"tags"`
 }
 
-// fullRevisionJSON is a revision with its content, as one witt sends it to
-// another.
-type fullRevisionJSON struct {
-	Number    int        `json:"number"`
-	Content   string     `json:"content"`
-	Reason    string     `json:"reason"`
-	Source    string     `json:"source"`
-	Actor     core.Actor `json:"actor,omitzero"` // who made it, optional
-	CreatedAt string     `json:"createdAt"`
-}
-
-// appendJSON is what another witt sends to add revisions to a note.
-type appendJSON struct {
-	After     int                `json:"after"`
-	Revisions []fullRevisionJSON `json:"revisions"`
-}
-
 type errorJSON struct {
 	Error string `json:"error"`
 }
@@ -97,12 +90,7 @@ func toNoteSummary(n core.Note) noteSummaryJSON {
 }
 
 func toDeletedSummary(n core.Note) deletedSummaryJSON {
-	s := deletedSummaryJSON{noteSummaryJSON: toNoteSummary(n)}
-	if n.Deleted() {
-		at := timestamp(n.DeletedAt)
-		s.DeletedAt = &at
-	}
-	return s
+	return deletedSummaryJSON{toNoteSummary(n), timestamp(n.DeletedAt)}
 }
 
 func toNote(n core.Note) noteJSON {
@@ -113,21 +101,8 @@ func toRevisionSummary(r core.Revision) revisionSummaryJSON {
 	return revisionSummaryJSON{r.Number, r.Reason, r.Source, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
 }
 
-func toFullRevision(r core.Revision) fullRevisionJSON {
-	return fullRevisionJSON{r.Number, r.Content, r.Reason, r.Source, r.Actor, timestamp(r.CreatedAt)}
-}
-
-// toRevisions reads the revisions that another witt sent.
-func toRevisions(in []fullRevisionJSON) ([]core.Revision, error) {
-	out := make([]core.Revision, len(in))
-	for i, r := range in {
-		created, err := time.Parse(time.RFC3339, r.CreatedAt)
-		if err != nil {
-			return nil, core.Errorf(core.Invalid, "The time of revision %d is not a date like 2026-12-16T10:15:30.000Z.", r.Number)
-		}
-		out[i] = core.Revision{Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, Actor: r.Actor, CreatedAt: created}
-	}
-	return out, nil
+func toReadCount(c core.ReadCount) readCountJSON {
+	return readCountJSON{c.Actor, c.Count, timestamp(c.LastAt)}
 }
 
 // toRevision takes a revision and the note as it was in it.
@@ -153,5 +128,7 @@ func each[T, U any](in []T, fn func(T) U) []U {
 	return out
 }
 
-// timestamp formats t like JavaScript's Date.toISOString.
-func timestamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
+// timeFormat is that of JavaScript's Date.toISOString.
+const timeFormat = "2006-01-02T15:04:05.000Z"
+
+func timestamp(t time.Time) string { return t.UTC().Format(timeFormat) }

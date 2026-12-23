@@ -48,7 +48,7 @@ Usage:
 
 A #word in a note is a tag, and search --tags finds the notes that have it.
 The notes are in $WITT_HOME/witt.db. WITT_HOME is ~/.witt by default.
-If $WITT_HOME/remote names a server (url, token), every command except help
+If $WITT_HOME/remote names a server (url, sync token), every command except help
 and serve syncs the notes with it, and a failed sync only prints a warning.
 `
 

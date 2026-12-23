@@ -53,7 +53,7 @@ account. The hosted server never does this.
 Its default address is loopback, which only this computer can reach. A
 request is refused with 403 unless its `Host` is `localhost` or an IP
 address. The session cookie is `witt_session`, without `Secure`, so that
-signing in works over http. There is no trash.
+signing in works over http.
 
 ### The hosted server
 
@@ -66,6 +66,7 @@ variables are for it:
 | `WITT_LOGIN_USER`     | Optional: the username for the installation's user      |
 | `WITT_LOGIN_PASSWORD` | Optional: its password, at least 15 characters          |
 | `WITT_API_TOKEN`      | Optional: the token for programs, at least 32 printable ASCII characters without spaces |
+| `WITT_SYNC_TOKEN`     | Optional: the token for the exchange of events, by the same rules |
 
 `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` go together. They only give
 the user of the installation, the one the CLI uses, a username and a
@@ -91,9 +92,10 @@ Authorization: Bearer <WITT_API_TOKEN>
 
 Make the token random, such as with `openssl rand -hex 32`: wrong tokens
 are not counted, so only its length keeps it from being guessed. There
-is one token, and it belongs to the user of the installation: a request
-with it acts as that user and sees only that user's notes. If
-`WITT_API_TOKEN` is not set, no token works.
+is one API token, and it belongs to the user of the installation: a
+request with it acts as that user and sees only that user's notes. If
+`WITT_API_TOKEN` is not set, no API token works. It does not open
+`/api/events`.
 
 - A request with an `Authorization` header is judged by that header
   alone, even if it has a session cookie too. If the header is not
@@ -101,11 +103,27 @@ with it acts as that user and sees only that user's notes. If
   `WWW-Authenticate: Bearer realm="witt"`.
 - A request with neither the header nor a session gets 401.
 - The token works only under `/api`, not for the page.
+- It cannot delete or restore a note, see Trash. A note or a revision that
+  it gets is recorded as read, see Reads.
 - Revisions made with the token have the source `api` and an agent
   without a name as the author. Those made through the page have `web`
   and the person.
 - A write request whose `Origin` or `Sec-Fetch-Site` header says it
   comes from another site gets 403. A program should send neither.
+
+### The sync token
+
+`WITT_SYNC_TOKEN` is the token of the exchange of events, sent in the
+same header. It belongs to the user of the installation too, and opens
+`/api/events` and nothing else. It follows the rules of
+`WITT_API_TOKEN`: each start sets it, or removes it when the variable is
+not set. `witt serve` does not start if the two have the same value. Only
+the hosted server has `/api/events`.
+
+The hosted server gives events their order at its start and with each of
+its own writes. What a `witt` command writes on the server's computer
+meanwhile, such as `witt import`, reaches the other computers after one of
+these: restart the server.
 
 ## Conventions
 
@@ -153,9 +171,8 @@ with it acts as that user and sees only that user's notes. If
 `revision` is the number of the latest revision. `hash` is the SHA-256 of
 the content, in lowercase hex.
 
-A summary in the trash, or in the list that includes deleted notes, has
-one more field, `"deletedAt": "2026-12-16T10:15:30.000Z"`: when the note
-was deleted, or `null` for a live note.
+A summary in the trash has one more field, `"deletedAt":
+"2026-12-16T10:15:30.000Z"`: when the note was deleted.
 
 `Note` is a `NoteSummary` with `"content": "<markdown>"`.
 
@@ -190,10 +207,6 @@ notes are returned.
   not a pattern.
 - `tags` is a comma-separated list, without `#`, and keeps the notes that
   have all of them. A value that cannot be a tag is a 400.
-- `deleted=include` lists the notes in the trash too, each summary with
-  `deletedAt` (`null` for a live note). It is what another witt reads to
-  sync. Without it, deleted notes are left out and summaries have no
-  `deletedAt`. Any other value of `deleted` is a 400.
 
 A deleted note is left out of every list and search. Reading it, its
 history or a revision, writing or patching it, answer 404 as for an unknown id.
@@ -207,7 +220,8 @@ written in the content as `#tag`, and a body with them gets 400. Answers
 
 ### `GET /api/notes/{id}`
 
-Returns the `Note`.
+Returns the `Note`. With the API token that is recorded as a read, see
+Reads.
 
 ### `PUT /api/notes/{id}`
 
@@ -270,65 +284,23 @@ same, and `changed` is false.
 
 Returns an array of `RevisionSummary`, the newest first.
 
-### `GET /api/notes/{id}/history`
-
-Returns all revisions with their content, the oldest first, as an array of
-`{"number": 1, "content": "<markdown>", "reason": "", "source": "cli",
-"actor": {"type": "agent", "id": "claude-code"}, "createdAt":
-"2026-12-16T10:15:30.000Z"}`. One witt reads it from another to sync.
-Answers 404 for an unknown note.
-
-`actor` is who made the revision:
-
-| `actor`                                 | Who                             |
-| --------------------------------------- | ------------------------------- |
-| `{"type": "user", "id": "<uuid>"}`      | The person                      |
-| `{"type": "agent", "id": "<name>"}`     | An agent that ran the CLI       |
-| `{"type": "agent"}`                     | A program with the API token    |
-| `{"type": "witt"}`                      | witt itself, for what sync makes |
-| `{"type": "unknown"}`                   | Not known                       |
-
-A name has lowercase letters, digits and hyphens, at most 64.
-
-The author in a request is recorded as the sender says and is not
-checked, but for the person the id of the token's owner is recorded.
-
-### `POST /api/notes/{id}/revisions`
-
-Adds revisions that another witt made, as it reads them from `GET
-/api/notes/{id}/history`. The body is `{"after": <m>, "revisions": [{"number":
-<m+1>, "content": "<markdown>", "reason": "", "source": "cli", "createdAt":
-"2026-12-16T10:15:30.000Z"}, ...]}`. The revisions keep their content
-exactly as sent, and their reason, source and time, and are numbered
-`m+1`, `m+2` and so on. Each may have an `actor`, which is kept too.
-Without one it gets the one that its source tells: `web` the person,
-`api` an agent without a name, otherwise unknown. `after` is the
-revision that the note has now. If `after` is 0, the note is made, with
-`id` as its id, which must be a short id. Answers 201 with the `Note` when
-it made the note, 200 when it added to one. The answer is 400 for an id
-that is not a short id, no revisions, numbers that do not follow `after`,
-an unknown `source` or `actor`, a `createdAt` that is not a date in this
-form, or blank content, and 409 if the note is not at revision `after` (a
-missing note is at 0) or the id is taken by another note.
-
 ### `GET /api/notes/{id}/revisions/{number}`
 
 Returns the `Revision` with that number. To bring it back, `PUT` its
-content.
+content. With the API token that is recorded as a read, see Reads.
 
 ### `GET /api/user`
 
-Returns `{"username": "local", "trash": false, "signOut": false}`, the owner
-of the notes. `trash` tells whether this API deletes and restores notes: see
-below. `signOut` is true for a signed-in session, which `POST /logout` ends,
+Returns `{"username": "local", "signOut": false}`, the owner of the notes.
+`signOut` is true for a signed-in session, which `POST /logout` ends,
 and false with the API token and in the desktop app, which has no sign-in.
 
 ## Trash
 
-Only the API for a signed-in session on a hosted server has these
-endpoints. With the API token, on a local server and in the desktop app, they do not
-exist: `DELETE /api/notes/{id}` is a 405, the others a 404, and `trash`
-in `GET /api/user` is `false`.
+Only the person deletes and restores: these endpoints are for a signed-in
+session, on a local or a hosted server, and for the desktop app. With the
+API token they do not exist: `DELETE /api/notes/{id}` is a 405, the
+others a 404.
 
 A deleted note keeps its id, text and revisions. Nothing is erased when
 the 30 days of the trash pass.
@@ -348,3 +320,139 @@ Returns the notes deleted in the last 30 days as an array of
 Takes the note out of the trash, whether or not it is still listed there.
 Answers 200 with the `Note`, or 404 if there is no deleted note with the
 id.
+
+## Reads
+
+A read says who had which text of a note, and through what. It changes
+nothing of the note. It is recorded when the API token gets a note or a
+revision, when `witt read` prints one (see `cli.md`), and when the page
+says that the person has read one. A read that cannot be recorded within
+half a second is left out, and the note is given all the same.
+
+Like the trash, these endpoints are for a session and the desktop app.
+With the API token they are a 404.
+
+### `POST /api/notes/{id}/reads`
+
+Says that the person has read a revision: `{"revision": 5}`. The page
+sends it once for each time a note or an old revision is opened, when it
+has been on the screen for 5 seconds. The author is the person, and the
+source `web`. Answers 204 with no body, or 404 for no such note or
+revision.
+
+### `GET /api/notes/{id}/reads`
+
+Returns how often each author has read the note, the person first, then
+the one who read most. `[]` if nobody has.
+
+```json
+[
+  {"actor": {"type": "user"}, "count": 12, "lastAt": "2026-12-16T10:15:30.000Z"},
+  {"actor": {"type": "agent", "id": "claude-code"}, "count": 30, "lastAt": "2026-12-16T11:00:00.000Z"}
+]
+```
+
+`actor` is as in Events, but the person has no `id`: they are one,
+wherever they read.
+
+## Events
+
+What the notes are follows from a log of events (see `cli.md`). Another
+witt exchanges its events with the hosted server here. Only the sync
+token opens these endpoints, not the API token or a session, and only the
+hosted server has them.
+
+The server puts the events of a user in one order: each gets a number,
+`seq`, from 1, and a random `receipt`, made when the server accepts it.
+An event with a number never changes. On start the server numbers the
+events that have none, such as those from before, by their time, with a
+note's `note.created` before all else about the note and each parent
+before its child.
+
+An event:
+
+```json
+{
+  "id": "0198f0c2-7d1e-7c3a-9a55-0f6f3c1b2a90",
+  "parentId": "0198f0c2-1a11-7b0e-8f0a-3b9d2c4e5f61",
+  "actor": {"type": "agent", "id": "claude-code"},
+  "kind": "note.edited",
+  "source": "cli",
+  "subjectType": "note",
+  "subjectId": "0198f0c2-1a0f-7d52-a1c4-6e8b0d2f4a73",
+  "payload": {"revision": 2, "content": "<markdown>", "reason": "why"},
+  "createdAt": "2026-12-16T10:15:30.000Z",
+  "seq": 12,
+  "receipt": "K7M2QXNP4VHD3JZ8T5RBWE6YAC"
+}
+```
+
+`subjectId` is the permanent id of the note, not its 6-character id.
+`parentId` is the event that this one follows in its chain: the text of a
+note, `note.created` then `note.edited`, or its trash, `note.deleted` and
+`note.restored`. It is left out for the first of a chain, and for a
+`note.read`, which is in none. `source` is `cli`, `web`, `api` or `""`.
+`actor` is who did it:
+
+| `actor`                                 | Who                             |
+| --------------------------------------- | ------------------------------- |
+| `{"type": "user", "id": "<uuid>"}`      | The person                      |
+| `{"type": "agent", "id": "<name>"}`     | An agent that ran the CLI       |
+| `{"type": "agent"}`                     | A program with the API token    |
+| `{"type": "witt"}`                      | witt itself, for what sync makes |
+| `{"type": "unknown"}`                   | Not known                       |
+
+A name has lowercase letters, digits and hyphens, at most 64.
+
+| `kind`          | `payload`                                        |
+| --------------- | ------------------------------------------------ |
+| `note.created`  | `short_id`, `revision` (1), `content`, `reason`  |
+| `note.edited`   | `revision`, `content`, `reason`                  |
+| `note.deleted`  | `{}`                                             |
+| `note.restored` | `{}`                                             |
+| `note.read`     | `text_event_id`: the event of the text that was read |
+
+A `reason` that is empty is left out.
+
+### `GET /api/events?after=<seq>&receipt=<receipt>`
+
+Returns the events that follow the one with the number `after`, in the
+order of their numbers:
+
+```json
+{"userId": "<uuid>", "events": [], "more": false}
+```
+
+`userId` is the token's user. A page has at most 100 events, or about
+128 KB of them, but always one if there is one. `more` tells whether there
+are events after these: ask again with the `seq` and `receipt` of the
+last one. Without `after`, or with 0, the page starts at the first event,
+and `receipt` is not read. A server that has no event with this number
+and receipt, such as one that was put back from an older copy, answers
+409. An `after` that is not a number of 0 or more is a 400.
+
+### `POST /api/events`
+
+Gives the server events. The body is `{"userId": "<uuid>", "events":
+[...]}`, where `userId` is the account that the sender's database has
+joined. If it is not the token's user, the answer is 403 and nothing is
+taken. Send at most as many as a page has.
+
+The server takes the events one by one, each on its own, and answers 200
+with a result for each, in the order they were sent:
+
+```json
+{"results": [{"id": "<event id>", "status": "accepted"}]}
+```
+
+| `status`   | The event                                                  |
+| ---------- | ---------------------------------------------------------- |
+| `accepted` | Is recorded, or was there already with the same content    |
+| `stale`    | Does not follow the last one of its chain, or is about a note that the server does not have and is not its `note.created` |
+| `taken`    | Makes a note with the short id of another note             |
+| `invalid`  | Has a wrong form, such as an unknown kind, source or field, a wrong revision number, blank text or text that is not UTF-8, or the id of another event. `error` says why |
+
+The log is that of the token's user, whatever an event says, and `seq`
+and `receipt` in a request are not read. The author and source are kept
+as sent. A request that breaks off halfway leaves the events already
+taken: send them again.

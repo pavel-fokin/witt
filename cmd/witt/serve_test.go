@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	neturl "net/url"
@@ -24,6 +26,34 @@ type serving struct {
 // serve starts witt serve with the options and reads the address it prints.
 func (c *cli) serve(args ...string) *serving {
 	c.t.Helper()
+	s, err := c.tryServe(args...)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return s
+}
+
+// serveAtFreeAddr is serve for the hosted server, which prints its public
+// address, not where it listens: at an address of this computer, which it
+// returns.
+func (c *cli) serveAtFreeAddr() (*serving, string) {
+	c.t.Helper()
+	for try := 1; ; try++ {
+		addr := freeAddr(c.t)
+		s, err := c.tryServe("--addr", addr)
+		if err == nil {
+			return s, addr
+		}
+		// Another test may have taken the port since it was free.
+		if try == 10 || !strings.Contains(err.Error(), "address already in use") {
+			c.t.Fatal(err)
+		}
+	}
+}
+
+// tryServe is serve that returns why the server did not start.
+func (c *cli) tryServe(args ...string) (*serving, error) {
+	c.t.Helper()
 	program, err := os.Executable()
 	if err != nil {
 		c.t.Fatal(err)
@@ -43,19 +73,23 @@ func (c *cli) serve(args ...string) *serving {
 	c.t.Cleanup(func() { cmd.Process.Kill() })
 	line, err := bufio.NewReader(out).ReadString('\n')
 	if err != nil {
-		c.t.Fatalf("no address printed: %v: %s", err, s.stderr)
+		cmd.Wait() // so that all of stderr is there
+		return nil, fmt.Errorf("no address printed: %w: %s", err, s.stderr)
 	}
 	url, found := strings.CutPrefix(strings.TrimSpace(line), "witt is at ")
 	if !found {
 		c.t.Fatalf("first line is %q, want the address", line)
 	}
 	s.url = url
-	return s
+	return s, nil
 }
 
 // stop interrupts the server and checks that it exits without an error.
 func (s *serving) stop(t *testing.T, signal os.Signal) {
 	t.Helper()
+	// A connection that the client has dialed and not used would keep the server
+	// from stopping in time.
+	http.DefaultClient.CloseIdleConnections()
 	if err := s.cmd.Process.Signal(signal); err != nil {
 		t.Fatal(err)
 	}
@@ -255,11 +289,87 @@ func TestServeToken(t *testing.T) {
 }
 
 func TestServeRefusesBadToken(t *testing.T) {
-	for _, token := range []string{"too short", "0123456789abcdef0123456789abcdef with spaces", "0123456789abcdef0123456789abcdéf"} {
-		t.Run(token, func(t *testing.T) {
-			c := newCLI(t)
-			c.setenv("WITT_API_TOKEN", token)
-			contains(t, c.refuses("", "serve", "--addr", "127.0.0.1:0"), "WITT_API_TOKEN")
-		})
+	for _, variable := range []string{"WITT_API_TOKEN", "WITT_SYNC_TOKEN"} {
+		for _, token := range []string{"too short", "0123456789abcdef0123456789abcdef with spaces", "0123456789abcdef0123456789abcdéf"} {
+			t.Run(variable+" "+token, func(t *testing.T) {
+				c := newCLI(t)
+				c.setenv(variable, token)
+				contains(t, c.refuses("", "serve", "--addr", "127.0.0.1:0"), variable)
+			})
+		}
 	}
+}
+
+// freeAddr returns a local address that nothing listens on.
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.Close()
+	return listener.Addr().String()
+}
+
+// status returns that of a request with the token, as a proxy passes it to the
+// hosted server.
+func status(t *testing.T, url, path, token string) int {
+	t.Helper()
+	req, err := http.NewRequest("GET", url+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "witt.example.com"
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+func TestServeSyncToken(t *testing.T) {
+	const api, sync = "0123456789abcdef0123456789abcdef-api", "0123456789abcdef0123456789abcdef-sync"
+	c := newCLI(t)
+	c.setenv("WITT_PUBLIC_HOST", "witt.example.com")
+	// serving checks what each token opens with the variables of these values.
+	serving := func(apiValue, syncValue string, check func(url string)) {
+		t.Helper()
+		c.setenv("WITT_API_TOKEN", apiValue)
+		c.setenv("WITT_SYNC_TOKEN", syncValue)
+		s, addr := c.serveAtFreeAddr()
+		check("http://" + addr)
+		s.stop(t, syscall.SIGINT)
+	}
+	serving(api, sync, func(url string) {
+		equal(t, "API token on the notes", status(t, url, "/api/notes", api), 200)
+		equal(t, "API token on the events", status(t, url, "/api/events", api), 401)
+		equal(t, "sync token on the events", status(t, url, "/api/events", sync), 200)
+		equal(t, "sync token on the notes", status(t, url, "/api/notes", sync), 401)
+	})
+
+	// Equal values: it does not start, and the tokens stay as they were.
+	const tokens = `SELECT group_concat(scope || hex(token_hash), ';' ORDER BY scope) FROM tokens`
+	before := c.query(tokens)
+	c.setenv("WITT_API_TOKEN", sync)
+	contains(t, c.refuses("", "serve", "--addr", "127.0.0.1:0"), "WITT_API_TOKEN and WITT_SYNC_TOKEN must differ")
+	equal(t, "tokens", c.query(tokens), before)
+
+	// The values change places.
+	serving(sync, api, func(url string) {
+		equal(t, "new API token", status(t, url, "/api/notes", sync), 200)
+		equal(t, "new sync token", status(t, url, "/api/events", api), 200)
+		equal(t, "old sync token on the events", status(t, url, "/api/events", sync), 401)
+	})
+
+	// Without the variable the token no longer works, and the other one does.
+	serving(api, "", func(url string) {
+		equal(t, "removed sync token", status(t, url, "/api/events", sync), 401)
+		equal(t, "API token", status(t, url, "/api/notes", api), 200)
+	})
+	serving("", sync, func(url string) {
+		equal(t, "removed API token", status(t, url, "/api/notes", api), 401)
+		equal(t, "sync token", status(t, url, "/api/events", sync), 200)
+	})
 }

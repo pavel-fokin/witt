@@ -8,30 +8,19 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
-	"time"
 
-	"github.com/pavel-fokin/witt/internal/core"
+	"github.com/google/uuid"
 )
 
-// ErrConflict is returned when the server answers 409: the note moved on
-// since the revision the client built on.
-var ErrConflict = errors.New("the server's note has changed")
-
-// timeFormat is how the API writes times.
-const timeFormat = "2006-01-02T15:04:05.000Z"
+// ErrPutBack is returned when the server answers 409: it does not have the
+// event with the number and receipt that were asked for.
+var ErrPutBack = errors.New("the server does not have the last event taken from it")
 
 // maxAnswer caps what the client reads from one answer.
 const maxAnswer = 64 << 20
-
-// Summary is a note in the server's list.
-type Summary struct {
-	ID        string
-	Revision  int
-	Hash      string // SHA-256 of the head's content, in lowercase hex
-	UpdatedAt time.Time
-	DeletedAt time.Time // when the note was deleted, zero for a live note
-}
 
 // Client is the API of one witt server.
 type Client struct {
@@ -48,77 +37,45 @@ func NewClient(r Remote, hc *http.Client) *Client {
 	return &Client{strings.TrimRight(r.URL, "/"), r.Token, hc}
 }
 
-type summaryJSON struct {
-	ID        string  `json:"id"`
-	Revision  int     `json:"revision"`
-	Hash      string  `json:"hash"`
-	UpdatedAt string  `json:"updatedAt"`
-	DeletedAt *string `json:"deletedAt"`
+// Page is some of the server's events, in their order.
+type Page struct {
+	UserID uuid.UUID         `json:"userId"`
+	Events []json.RawMessage `json:"events"`
+	More   bool              `json:"more"` // whether there are events after these
 }
 
-type revisionJSON struct {
-	Number    int        `json:"number"`
-	Content   string     `json:"content"`
-	Reason    string     `json:"reason"`
-	Source    string     `json:"source"`
-	Actor     core.Actor `json:"actor,omitzero"`
-	CreatedAt string     `json:"createdAt"`
+// Result is what the server made of an event that it was given.
+type Result struct {
+	ID     string `json:"id"`
+	Status string `json:"status"` // accepted, stale, taken or invalid
+	Error  string `json:"error"`
 }
 
-// Notes lists the notes on the server, the deleted ones too.
-func (c *Client) Notes(ctx context.Context) ([]Summary, error) {
-	var list []summaryJSON
-	if err := c.do(ctx, http.MethodGet, "/api/notes?deleted=include", nil, &list); err != nil {
-		return nil, err
-	}
-	notes := make([]Summary, len(list))
-	for i, n := range list {
-		t, err := time.Parse(timeFormat, n.UpdatedAt)
-		if err != nil {
-			return nil, fmt.Errorf("note %s: bad time %q", n.ID, n.UpdatedAt)
-		}
-		notes[i] = Summary{ID: n.ID, Revision: n.Revision, Hash: n.Hash, UpdatedAt: t}
-		if n.DeletedAt != nil {
-			if notes[i].DeletedAt, err = time.Parse(timeFormat, *n.DeletedAt); err != nil {
-				return nil, fmt.Errorf("note %s: bad time %q", n.ID, *n.DeletedAt)
-			}
-		}
-	}
-	return notes, nil
+// Events returns a page of the events after the one with the number and the
+// receipt, or from the start for number 0. It returns ErrPutBack if the server
+// does not have that one.
+func (c *Client) Events(ctx context.Context, after int64, receipt string) (page Page, err error) {
+	query := url.Values{"after": {strconv.FormatInt(after, 10)}, "receipt": {receipt}}
+	err = c.do(ctx, http.MethodGet, "/api/events?"+query.Encode(), nil, &page)
+	return page, err
 }
 
-// History returns all revisions of a note, oldest first.
-func (c *Client) History(ctx context.Context, id string) ([]core.Revision, error) {
-	var list []revisionJSON
-	if err := c.do(ctx, http.MethodGet, "/api/notes/"+id+"/history", nil, &list); err != nil {
-		return nil, err
-	}
-	revisions := make([]core.Revision, len(list))
-	for i, r := range list {
-		t, err := time.Parse(timeFormat, r.CreatedAt)
-		if err != nil {
-			return nil, fmt.Errorf("revision %d: bad time %q", r.Number, r.CreatedAt)
-		}
-		revisions[i] = core.Revision{Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, Actor: r.Actor, CreatedAt: t}
-	}
-	return revisions, nil
-}
-
-// Append adds revisions to the note on the server, which must be at
-// revision after. It returns ErrConflict if it is not.
-func (c *Client) Append(ctx context.Context, id string, after int, revisions []core.Revision) error {
+// Give sends events to the server, which takes each on its own, and returns
+// what it made of them. The account is that of the database they are from.
+func (c *Client) Give(ctx context.Context, account uuid.UUID, events []json.RawMessage) ([]Result, error) {
 	body := struct {
-		After     int            `json:"after"`
-		Revisions []revisionJSON `json:"revisions"`
-	}{after, make([]revisionJSON, len(revisions))}
-	for i, r := range revisions {
-		body.Revisions[i] = revisionJSON{r.Number, r.Content, r.Reason, r.Source, r.Actor, r.CreatedAt.UTC().Format(timeFormat)}
+		UserID uuid.UUID         `json:"userId"`
+		Events []json.RawMessage `json:"events"`
+	}{account, events}
+	var answer struct {
+		Results []Result `json:"results"`
 	}
-	return c.do(ctx, http.MethodPost, "/api/notes/"+id+"/revisions", body, nil)
+	err := c.do(ctx, http.MethodPost, "/api/events", body, &answer)
+	return answer.Results, err
 }
 
-// do sends one request. A body is sent as JSON, and an answer is decoded
-// into out if out is not nil.
+// do sends one request. A body is sent as JSON, and the answer is decoded
+// into out.
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	var r io.Reader
 	if body != nil {
@@ -155,12 +112,9 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 		}
 		err := fmt.Errorf("server answered %s", msg)
 		if res.StatusCode == http.StatusConflict {
-			return fmt.Errorf("%w (%s)", ErrConflict, err)
+			return fmt.Errorf("%w (%s)", ErrPutBack, err)
 		}
 		return err
-	}
-	if out == nil {
-		return nil
 	}
 	return json.Unmarshal(data, out)
 }

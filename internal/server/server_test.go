@@ -361,95 +361,30 @@ func TestNoteHash(t *testing.T) {
 	equal(t, "summary hash", list[0]["hash"], any(want))
 }
 
-func TestFullHistory(t *testing.T) {
+// What only the old sync used is gone, and what the page reads is as it was.
+func TestAddressesOfTheOldSyncAreGone(t *testing.T) {
 	c := newClient(t, built)
 	id := c.create("one")
 	c.is(c.send("PUT", "/api/notes/"+id, `{"content":"two","reason":"second","revision":1}`), 200)
 
-	history := c.list(c.send("GET", "/api/notes/"+id+"/history", ""), 200)
-	equal(t, "count", len(history), 2)
-	equal(t, "first number", history[0]["number"], any(1.0))
-	equal(t, "first content", history[0]["content"], any("one"))
-	equal(t, "first reason", history[0]["reason"], any("r"))
-	equal(t, "first source", history[0]["source"], any("web"))
-	equal(t, "second number", history[1]["number"], any(2.0))
-	equal(t, "second content", history[1]["content"], any("two"))
-	equal(t, "second reason", history[1]["reason"], any("second"))
-	equal(t, "createdAt", history[1]["createdAt"] != nil, true)
-	author := history[1]["actor"].(map[string]any)
-	equal(t, "author", author["type"], any("user"))
-	equal(t, "author id", author["id"], any(c.app.User().ID.String()))
-	equal(t, "fields", len(history[1]), 6)
-}
-
-func TestFullHistoryNotFound(t *testing.T) {
-	c := newClient(t, built)
-	c.refused(c.send("GET", "/api/notes/nope/history", ""), 404)
-}
-
-// revisionsBody is a body for POST /api/notes/{id}/revisions. Each revision is
-// a number and a content; the other fields are the same in all of them.
-func revisionsBody(after int, items ...string) string {
-	var revisions []map[string]any
-	for i, content := range items {
-		revisions = append(revisions, map[string]any{
-			"number": after + 1 + i, "content": content, "reason": "why",
-			"source": "cli", "createdAt": "2026-12-16T10:15:30.000Z",
-		})
+	c.refused(c.send("GET", "/api/notes/"+id+"/history", ""), 404)
+	c.refused(c.send("POST", "/api/notes/"+id+"/revisions", `{"after":2,"revisions":[]}`), 405)
+	// An unknown parameter is ignored.
+	notes := c.list(c.send("GET", "/api/notes?deleted=include", ""), 200)
+	equal(t, "notes", len(notes), 1)
+	if _, has := notes[0]["deletedAt"]; has {
+		t.Errorf("summary has deletedAt: %v", notes[0])
 	}
-	body, _ := json.Marshal(map[string]any{"after": after, "revisions": revisions})
-	return string(body)
-}
+	sum := sha256.Sum256([]byte("two"))
+	equal(t, "hash", notes[0]["hash"], any(hex.EncodeToString(sum[:])))
 
-func TestAppendRevisions(t *testing.T) {
-	c := newClient(t, built)
-	id := c.create("one")
-
-	note := c.is(c.send("POST", "/api/notes/"+id+"/revisions", revisionsBody(1, "two", "three")), 200)
-	equal(t, "revision", note["revision"], any(3.0))
-	equal(t, "content", note["content"], any("three"))
-	equal(t, "updatedAt", note["updatedAt"], any("2026-12-16T10:15:30.000Z"))
-
-	history := c.list(c.send("GET", "/api/notes/"+id+"/history", ""), 200)
-	equal(t, "count", len(history), 3)
-	equal(t, "number", history[2]["number"], any(3.0))
-	equal(t, "reason", history[2]["reason"], any("why"))
-	equal(t, "source", history[2]["source"], any("cli"))
-	equal(t, "createdAt", history[2]["createdAt"], any("2026-12-16T10:15:30.000Z"))
-}
-
-func TestAppendRevisionsCreatesNote(t *testing.T) {
-	c := newClient(t, built)
-	note := c.is(c.send("POST", "/api/notes/abc234/revisions", revisionsBody(0, "first #tag", "second #tag")), 201)
-	equal(t, "id", note["id"], any("abc234"))
-	equal(t, "revision", note["revision"], any(2.0))
-	equal(t, "tags", strings.Join(toStrings(note["tags"]), ","), "tag")
-	c.is(c.send("GET", "/api/notes/abc234", ""), 200)
-}
-
-func TestAppendRevisionsRefuses(t *testing.T) {
-	c := newClient(t, built)
-	id := c.create("one")
-	taken := "/api/notes/" + id + "/revisions"
-	for name, tc := range map[string]struct {
-		target, body string
-		status       int
-	}{
-		"id taken":        {taken, revisionsBody(0, "x"), 409},
-		"after is behind": {taken, revisionsBody(0, "x"), 409},
-		"after is ahead":  {taken, revisionsBody(2, "x"), 409},
-		"missing note":    {"/api/notes/abc234/revisions", revisionsBody(1, "x"), 409},
-		"invalid id":      {"/api/notes/nope/revisions", revisionsBody(0, "x"), 400},
-		"no revisions":    {"/api/notes/abc234/revisions", `{"after":0,"revisions":[]}`, 400},
-		"numbers skip":    {"/api/notes/abc234/revisions", `{"after":0,"revisions":[{"number":2,"content":"x","source":"cli","createdAt":"2026-12-16T10:15:30.000Z"}]}`, 400},
-		"unknown source":  {"/api/notes/abc234/revisions", strings.Replace(revisionsBody(0, "x"), `"cli"`, `"fax"`, 1), 400},
-		"bad time":        {"/api/notes/abc234/revisions", strings.Replace(revisionsBody(0, "x"), "2026-12-16T10:15:30.000Z", "yesterday", 1), 400},
-		"not JSON":        {"/api/notes/abc234/revisions", `{"after":`, 400},
-	} {
-		t.Run(name, func(t *testing.T) { c.refused(c.send("POST", tc.target, tc.body), tc.status) })
-	}
-	equal(t, "note untouched", c.is(c.send("GET", "/api/notes/"+id, ""), 200)["revision"], any(1.0))
-	c.refused(c.send("GET", "/api/notes/abc234", ""), 404)
+	revisions := c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)
+	equal(t, "revisions", len(revisions), 2)
+	equal(t, "the newest first", revisions[0]["number"], any(2.0))
+	equal(t, "reason", revisions[0]["reason"], any("second"))
+	first := c.is(c.send("GET", "/api/notes/"+id+"/revisions/1", ""), 200)
+	equal(t, "content", first["content"], any("one"))
+	equal(t, "source", first["source"], any("web"))
 }
 
 func TestNotFound(t *testing.T) {
@@ -464,7 +399,7 @@ func TestNotFound(t *testing.T) {
 	c.refused(c.send("GET", "/api/nothing", ""), 404)
 	c.refused(c.send("GET", "/api", ""), 404)
 	c.refused(c.send("GET", "/api/notes/"+id+"/nothing", ""), 404)
-	c.refused(c.send("DELETE", "/api/notes/"+id, ""), 405)
+	c.refused(c.send("DELETE", "/api/notes", ""), 405)
 }
 
 func TestUnexpectedErrorIsHidden(t *testing.T) {
@@ -540,4 +475,14 @@ func toStrings(value any) []string {
 		out = append(out, v.(string))
 	}
 	return out
+}
+
+// userOf returns the user that the App acts as.
+func userOf(t *testing.T, a *app.App) core.User {
+	t.Helper()
+	user, err := a.User(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return user
 }

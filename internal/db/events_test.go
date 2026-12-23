@@ -146,9 +146,9 @@ func TestVersion7DatabaseMovesItsHistoryIntoTheLog(t *testing.T) {
 	d := open(t, h.path)
 
 	for _, note := range h.notes {
-		all, err := d.AllNotes(t.Context(), note.UserID)
-		if err != nil || len(all) != 2 {
-			t.Fatalf("notes = %v, %v, want 2", all, err)
+		all := allNotes(t, d, note.UserID)
+		if len(all) != 2 {
+			t.Fatalf("notes = %v, want 2", all)
 		}
 		var got core.Note
 		for _, n := range all {

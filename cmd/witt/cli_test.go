@@ -312,9 +312,10 @@ func TestEveryChangeIsARevision(t *testing.T) {
 func TestNoChangeNoRevision(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("text #a\n")
+	printed := c.read(id) // before the state, which keeps that it was read
 	before := c.state()
 	c.witt("text #a\n", "write", id, "-m", "why")
-	c.witt(c.read(id), "write", id)
+	c.witt(printed, "write", id)
 	equal(t, "state", c.state(), before)
 }
 

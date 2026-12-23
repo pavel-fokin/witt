@@ -30,8 +30,8 @@ func TestNewFindsARenamedInstallationUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.User().ID != a.User().ID || b.User().Username != "pavel" {
-		t.Errorf("user = %+v, want the renamed %+v", b.User(), a.User())
+	if userOf(t, b).ID != userOf(t, a).ID || userOf(t, b).Username != "pavel" {
+		t.Errorf("user = %+v, want the renamed %+v", userOf(t, b), userOf(t, a))
 	}
 }
 
@@ -54,7 +54,7 @@ func TestTwoNewsMakeOneUser(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if apps[0] == nil || apps[1] == nil || apps[0].User().ID != apps[1].User().ID {
+	if apps[0] == nil || apps[1] == nil || userOf(t, apps[0]).ID != userOf(t, apps[1]).ID {
 		t.Errorf("users differ: %v", apps)
 	}
 }
@@ -70,8 +70,8 @@ func TestNewUsesAnExistingLocalUserWithoutTheRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := New(t.Context(), d, core.SourceCLI)
-	if err != nil || a.User().ID != user.ID {
-		t.Errorf("user = %v, %v, want %v", a.User(), err, user)
+	if err != nil || userOf(t, a).ID != user.ID {
+		t.Errorf("user = %v, %v, want %v", userOf(t, a), err, user)
 	}
 }
 
@@ -79,8 +79,8 @@ func TestForUser(t *testing.T) {
 	a, _ := newApp(t)
 	other := core.NewUser("other", now())
 	b := a.ForUser(other)
-	if b.User().ID != other.ID || a.User().ID == other.ID || b.source != a.source {
-		t.Errorf("ForUser = %+v from %+v", b.User(), a.User())
+	if userOf(t, b).ID != other.ID || userOf(t, a).ID == other.ID || b.source != a.source {
+		t.Errorf("ForUser = %+v from %+v", userOf(t, b), userOf(t, a))
 	}
 }
 
@@ -144,7 +144,7 @@ func TestClaimKeepsTheUserAndItsNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := a.User().ID
+	id := userOf(t, a).ID
 	user, err := a.SignUp(t.Context(), "pavel", password, true)
 	if err != nil || user.ID != id || user.Username != "pavel" || user.PasswordHash == "" {
 		t.Fatalf("claim = %+v, %v", user, err)
@@ -161,7 +161,7 @@ func TestClaimKeepsTheUserAndItsNotes(t *testing.T) {
 func TestClaimMayKeepLocal(t *testing.T) {
 	a, _ := newApp(t)
 	user, err := a.SignUp(t.Context(), "local", password, true)
-	if err != nil || user.ID != a.User().ID || user.Username != "local" {
+	if err != nil || user.ID != userOf(t, a).ID || user.Username != "local" {
 		t.Errorf("claim = %+v, %v", user, err)
 	}
 }
@@ -169,7 +169,7 @@ func TestClaimMayKeepLocal(t *testing.T) {
 func TestClaimNeedsTheFlag(t *testing.T) {
 	a, store := newApp(t)
 	user, err := a.SignUp(t.Context(), "pavel", password, false)
-	if err != nil || user.ID == a.User().ID {
+	if err != nil || user.ID == userOf(t, a).ID {
 		t.Fatalf("sign-up = %+v, %v, want a new user", user, err)
 	}
 	if got, err := store.Installation(t.Context()); err != nil || got.PasswordHash != "" || got.Username != "local" {
@@ -232,7 +232,7 @@ func TestEnvCredentials(t *testing.T) {
 	if err := a.ApplyEnvCredentials(t.Context(), "Pavel", password); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if user, err := a.SignIn(t.Context(), "pavel", password); err != nil || user.ID != a.User().ID {
+	if user, err := a.SignIn(t.Context(), "pavel", password); err != nil || user.ID != userOf(t, a).ID {
 		t.Errorf("sign-in = %+v, %v", user, err)
 	}
 	if err := a.ApplyEnvCredentials(t.Context(), "other", password+"2"); !errors.Is(err, ErrHasPassword) {

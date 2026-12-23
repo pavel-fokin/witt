@@ -17,9 +17,12 @@ CREATE TABLE events (
     subject_type TEXT    NOT NULL,             -- note
     subject_id   TEXT    NOT NULL,             -- UUID of the object
     payload      TEXT    NOT NULL,             -- JSON, by kind
-    created_at   TEXT    NOT NULL              -- when it was done, by the clock there
+    created_at   TEXT    NOT NULL,             -- when it was done, by the clock there
+    seq          INTEGER,                      -- its place in the order that the hosted witt gives, NULL until it has
+    receipt      TEXT                          -- random, made each time the hosted witt accepts the event
 ) STRICT;
 CREATE INDEX events_subject ON events (user_id, subject_type, subject_id);
+CREATE UNIQUE INDEX events_seq ON events (user_id, seq);
 
 -- The notes as their events give them. Only recording an event writes here.
 CREATE TABLE notes (
@@ -40,7 +43,9 @@ CREATE TABLE notes (
 -- The one user that this installation opens for.
 CREATE TABLE installation (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
-    user_id     TEXT    NOT NULL REFERENCES users (id)
+    user_id     TEXT    NOT NULL REFERENCES users (id),
+    sync        TEXT    NOT NULL DEFAULT 'new', -- with the exchange of events: new, joined, or old from before it
+    resets      INTEGER NOT NULL DEFAULT 0      -- how many times the numbers of the events were cleared
 ) STRICT;
 
 -- Sign-ins. Expired ones are removed at the next sign-in.
@@ -50,9 +55,10 @@ CREATE TABLE sessions (
     expires_at  TEXT    NOT NULL
 ) STRICT;
 
--- Tokens of the API.
+-- Tokens of the API, one of a user for each scope.
 CREATE TABLE tokens (
     token_hash  BLOB    PRIMARY KEY,           -- SHA-256 of the token
     user_id     TEXT    NOT NULL REFERENCES users (id),
-    created_at  TEXT    NOT NULL
+    created_at  TEXT    NOT NULL,
+    scope       TEXT    NOT NULL DEFAULT 'api' -- what it opens: api the notes, sync the events
 ) STRICT;

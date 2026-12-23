@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -60,7 +61,129 @@ func (s store) Record(ctx context.Context, event core.Event) (core.Note, error) 
 	if err != nil {
 		return core.Note{}, err
 	}
+	if s.orders {
+		if err := s.number(ctx, event.UserID); err != nil {
+			return core.Note{}, err
+		}
+	}
 	return note, nil
+}
+
+// NumberEvents makes this witt the one that puts the events in order, as the
+// hosted one does: the events without a number get one, now and each time one
+// is recorded, in the same transaction.
+func (d *DB) NumberEvents(ctx context.Context) error {
+	d.orders = true
+	return d.inTx(ctx, func(s store) error {
+		rows, err := s.q.QueryContext(ctx, `SELECT DISTINCT user_id FROM events WHERE seq IS NULL`)
+		users, err := scanAll(rows, err, func(r row) (id uuid.UUID, err error) {
+			err = r.Scan(&id)
+			return id, err
+		})
+		if err != nil {
+			return err
+		}
+		for _, userID := range users {
+			if err := s.number(ctx, userID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// unnumbered is what tells the place of an event that has no number yet.
+type unnumbered struct {
+	id, noteID uuid.UUID
+	parentID   uuid.UUID
+	kind       string
+}
+
+// number gives the user's events without a number the next ones. All that are
+// there get theirs, such as what a command has written past the server, so
+// that no event comes before the one it follows.
+func (s store) number(ctx context.Context, userID uuid.UUID) error {
+	rows, err := s.q.QueryContext(ctx, `
+		SELECT id, subject_id, parent_id, kind FROM events WHERE user_id = ? AND seq IS NULL ORDER BY created_at, rowid`, userID)
+	events, err := scanAll(rows, err, func(r row) (e unnumbered, err error) {
+		err = r.Scan(&e.id, &e.noteID, &e.parentID, &e.kind)
+		return e, err
+	})
+	if err != nil || len(events) == 0 {
+		return err
+	}
+	var last int64
+	if err := s.q.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM events WHERE user_id = ?`, userID).Scan(&last); err != nil {
+		return err
+	}
+	for i, id := range inOrder(events) {
+		if _, err := s.q.ExecContext(ctx, `UPDATE events SET seq = ?, receipt = ? WHERE id = ?`, last+int64(i)+1, rand.Text(), id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inOrder returns the ids of events, given by time, in the order of their
+// numbers: the note.created of a note before all else about it, and a parent
+// before its child, whatever their times say.
+func inOrder(events []unnumbered) []uuid.UUID {
+	byID := map[uuid.UUID]unnumbered{}
+	created := map[uuid.UUID]unnumbered{} // by note
+	for _, e := range events {
+		byID[e.id] = e
+		if e.kind == core.NoteCreated {
+			created[e.noteID] = e
+		}
+	}
+	order := make([]uuid.UUID, 0, len(events))
+	seen := map[uuid.UUID]bool{}
+	var place func(unnumbered)
+	place = func(e unnumbered) {
+		if seen[e.id] {
+			return
+		}
+		seen[e.id] = true
+		if first, ok := created[e.noteID]; ok {
+			place(first)
+		}
+		if parent, ok := byID[e.parentID]; ok {
+			place(parent)
+		}
+		order = append(order, e.id)
+	}
+	for _, e := range events {
+		place(e)
+	}
+	return order
+}
+
+func (s store) Event(ctx context.Context, id uuid.UUID) (core.Event, error) {
+	return scanEvent(s.q.QueryRowContext(ctx, selectEvents+`WHERE id = ?`, id))
+}
+
+func (s store) EventsAfter(ctx context.Context, userID uuid.UUID, seq int64, limit int) ([]core.Event, error) {
+	rows, err := s.q.QueryContext(ctx, numberedEvents+`WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
+		userID, seq, limit)
+	return scanAll(rows, err, scanNumbered)
+}
+
+// numberedEvents selects events with their numbers, for scanNumbered. It is
+// apart from selectEvents, which the migration to version 8 uses, before the
+// events had numbers.
+const numberedEvents = `SELECT ` + eventColumns + `, seq, receipt FROM events `
+
+func scanNumbered(r row) (core.Event, error) {
+	var number sql.NullInt64
+	var receipt sql.NullString
+	event, err := scanEvent(r, &number, &receipt)
+	event.Seq, event.Receipt = number.Int64, receipt.String
+	return event, err
+}
+
+func (s store) Receipt(ctx context.Context, userID uuid.UUID, seq int64) (receipt string, err error) {
+	err = s.q.QueryRowContext(ctx, `SELECT receipt FROM events WHERE user_id = ? AND seq = ?`, userID, seq).Scan(&receipt)
+	return receipt, notFound(err)
 }
 
 func (s store) insertNote(ctx context.Context, note core.Note) error {
@@ -82,16 +205,20 @@ func (s store) updateNote(ctx context.Context, note core.Note) error {
 	return changedRow(result, err, core.ErrNotFound)
 }
 
-const selectEvents = `SELECT id, user_id, parent_id, actor, kind, source, subject_type, subject_id, payload, created_at FROM events `
+const eventColumns = `id, user_id, parent_id, actor, kind, source, subject_type, subject_id, payload, created_at`
 
-// textEventsOf selects the events that are the revisions of a note.
-const textEventsOf = selectEvents + `WHERE user_id = ? AND subject_type = 'note' AND subject_id = ? AND kind IN ('note.created', 'note.edited') `
+const selectEvents = `SELECT ` + eventColumns + ` FROM events `
 
-func scanEvent(r row) (core.Event, error) {
+// ofText is the condition for the events that are the revisions of a note.
+const ofText = `WHERE user_id = ? AND subject_type = 'note' AND subject_id = ? AND kind IN ('note.created', 'note.edited') `
+
+// scanEvent reads the eventColumns, and into more what a query selects after
+// them.
+func scanEvent(r row, more ...any) (core.Event, error) {
 	var event core.Event
 	var actor, payload string
-	err := r.Scan(&event.ID, &event.UserID, &event.ParentID, &actor, &event.Kind, textColumn{&event.Source},
-		&event.SubjectType, &event.SubjectID, &payload, timeColumn{&event.CreatedAt})
+	err := r.Scan(append([]any{&event.ID, &event.UserID, &event.ParentID, &actor, &event.Kind, textColumn{&event.Source},
+		&event.SubjectType, &event.SubjectID, &payload, timeColumn{&event.CreatedAt}}, more...)...)
 	if err != nil {
 		return core.Event{}, notFound(err)
 	}
@@ -110,52 +237,31 @@ func scanRevision(r row) (core.Revision, error) {
 }
 
 func (s store) Revisions(ctx context.Context, userID, noteID uuid.UUID) ([]core.Revision, error) {
-	rows, err := s.q.QueryContext(ctx, textEventsOf+`ORDER BY json_extract(payload, '$.revision') DESC`, userID, noteID)
+	rows, err := s.q.QueryContext(ctx, selectEvents+ofText+`ORDER BY json_extract(payload, '$.revision') DESC`, userID, noteID)
 	return scanAll(rows, err, scanRevision)
 }
 
 func (s store) Revision(ctx context.Context, userID, noteID uuid.UUID, number int) (core.Revision, error) {
-	return scanRevision(s.q.QueryRowContext(ctx, textEventsOf+`AND json_extract(payload, '$.revision') = ?`, userID, noteID, number))
+	return scanRevision(s.q.QueryRowContext(ctx, selectEvents+ofText+`AND json_extract(payload, '$.revision') = ?`, userID, noteID, number))
 }
 
-// DeleteRevisionsAfter takes the edits out and writes the note, in one
-// transaction.
-func (d *DB) DeleteRevisionsAfter(ctx context.Context, userID, noteID uuid.UUID, number int) (note core.Note, err error) {
-	err = d.inTx(ctx, func(s store) error {
-		note, err = s.DeleteRevisionsAfter(ctx, userID, noteID, number)
-		return err
+func (s store) TextEventID(ctx context.Context, userID, noteID uuid.UUID, number int) (id uuid.UUID, err error) {
+	err = s.q.QueryRowContext(ctx, `SELECT id FROM events `+ofText+`AND json_extract(payload, '$.revision') = ?`, userID, noteID, number).Scan(&id)
+	return id, notFound(err)
+}
+
+func (s store) ReadCounts(ctx context.Context, userID, noteID uuid.UUID) ([]core.ReadCount, error) {
+	// The ids of a person are left out: they are one, whichever they had.
+	rows, err := s.q.QueryContext(ctx, `
+		SELECT json_extract(actor, '$.type') AS type,
+			CASE WHEN json_extract(actor, '$.type') = 'user' THEN '' ELSE COALESCE(json_extract(actor, '$.id'), '') END AS name,
+			COUNT(*) AS count, MAX(created_at)
+		FROM events WHERE user_id = ? AND subject_type = 'note' AND subject_id = ? AND kind = 'note.read'
+		GROUP BY type, name ORDER BY type != 'user', count DESC, type, name`, userID, noteID)
+	return scanAll(rows, err, func(r row) (c core.ReadCount, err error) {
+		err = r.Scan(&c.Actor.Type, &c.Actor.ID, &c.Count, timeColumn{&c.LastAt})
+		return c, err
 	})
-	if err != nil {
-		return core.Note{}, err
-	}
-	return note, nil
-}
-
-func (s store) DeleteRevisionsAfter(ctx context.Context, userID, noteID uuid.UUID, number int) (core.Note, error) {
-	// The rows are in the order they were added, so each parent is before its child.
-	rows, err := s.q.QueryContext(ctx, selectEvents+`WHERE user_id = ? AND subject_type = 'note' AND subject_id = ? ORDER BY rowid`, userID, noteID)
-	events, err := scanAll(rows, err, scanEvent)
-	if err != nil {
-		return core.Note{}, err
-	}
-	var note core.Note
-	for _, event := range events {
-		if event.Payload.Revision > number {
-			if _, err := s.q.ExecContext(ctx, `DELETE FROM events WHERE id = ?`, event.ID); err != nil {
-				return core.Note{}, err
-			}
-			continue
-		}
-		if note, err = core.Apply(note, event); err != nil {
-			// Not wrapped: it is the log that is broken, not a write at the
-			// same time, which the caller would leave for later without a word.
-			return core.Note{}, fmt.Errorf("the events of note %s do not give a note: %v", event.SubjectID, err)
-		}
-	}
-	if note.Revision == 0 {
-		return core.Note{}, core.ErrNotFound
-	}
-	return note, s.updateNote(ctx, note)
 }
 
 func nullableID(id uuid.UUID) uuid.NullUUID {

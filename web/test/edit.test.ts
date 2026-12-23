@@ -84,7 +84,7 @@ test("on a phone only two quick close taps start editing at that place", async (
   const id = create("Phone\n\nfirst paragraph here\n\nthe second line of words");
   await read(id);
 
-  assert.equal(await page.locator("article").evaluate((article) => getComputedStyle(article).touchAction), "manipulation");
+  assert.equal(await page.locator("article").evaluate((article) => getComputedStyle(article.parentElement!).touchAction), "manipulation");
 
   const first = await onWord("first");
   const second = await onWord("second");
