@@ -52,14 +52,16 @@ export function usePanelState() {
     Promise.all(dock.current!.getAnimations().map((animation) => animation.finished)).then(moving.putBack).then(end, end);
   };
 
-  const toggle = () => {
+  /** `byPointer` is whether a mouse or a finger did it, not the keyboard. */
+  const toggle = (byPointer = false) => {
     if (!desktop) {
       if (dialog.current!.open) return close();
 
       flushSync(() => setOpen(true));
       dialog.current!.returnValue = "";
       dialog.current!.showModal();
-      dialog.current!.querySelector<HTMLElement>("nav button")!.focus();
+      // Safari would show the focus ring after a touch too.
+      dialog.current!.querySelector<HTMLElement>("nav button")!.focus({ focusVisible: !byPointer });
       return;
     }
 
@@ -114,7 +116,8 @@ export function PanelButton() {
       onMouseDown={(event) => desktop && event.preventDefault()}
       onClick={(event) => {
         if (!desktop) event.currentTarget.focus({ preventScroll: true });
-        toggle();
+        // A click made with a key has no count of presses.
+        toggle(event.detail > 0);
       }}
       className={wideIconClass}
     >
@@ -269,7 +272,8 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   );
 }
 
-const tagRowLook = `${row} text-muted hover:text-text aria-[current=true]:bg-selected aria-[current=true]:font-medium aria-[current=true]:text-text aria-[current=true]:forced-colors:border aria-[current=true]:forced-colors:border-current`;
+// The focus ring is inside the row: the list clips what is outside it.
+const tagRowLook = `${row} -outline-offset-2! text-muted hover:text-text aria-[current=true]:bg-selected aria-[current=true]:font-medium aria-[current=true]:text-text aria-[current=true]:forced-colors:border aria-[current=true]:forced-colors:border-current`;
 
 /** The line being read in the text under the page header, and how to put it back where it was. */
 type Line = { text: Element; putBack: () => void };

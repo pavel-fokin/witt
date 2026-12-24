@@ -90,6 +90,34 @@ test("on a phone the panel is a dialog that a choice, Escape and a press outside
   assert.equal(await chips().count(), 0);
 });
 
+test("the panel opened by a press shows no focus ring, and by a key one that the list does not clip", async () => {
+  create("Ring\n\ntext");
+  await phone();
+  await page.goto(site);
+  const ring = () =>
+    tag("All notes").evaluate((row) => {
+      const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(row);
+      return { shown: outlineStyle !== "none", outside: parseFloat(outlineWidth) + parseFloat(outlineOffset) };
+    });
+
+  await button().focus();
+  for (const open of [() => press("Enter"), shortcut]) {
+    await focusIs("Panel");
+    await open();
+    await dialog().waitFor();
+    assert.match((await focused())!, /^All notes/);
+    assert.deepEqual(await ring(), { shown: true, outside: 0 });
+    await press("Escape");
+    await dialog().waitFor({ state: "hidden" });
+  }
+
+  // Chrome shows no ring here by itself: only Safari has to be told.
+  await button().click();
+  await dialog().waitFor();
+  assert.match((await focused())!, /^All notes/);
+  assert.equal((await ring()).shown, false);
+});
+
 test("the docked panel is hidden and shown, also by the shortcut, and stays so after a reload", async () => {
   const id = create("Docked\n\ntext");
   await desktop();
