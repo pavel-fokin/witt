@@ -13,6 +13,7 @@ import { check, Icon } from "./icon";
 import { BackToNotes, column, PageHeader } from "./page-header";
 import { TypingMenu } from "./typing-menu";
 import { Button, buttonClass } from "./ui/button";
+import { IconButton } from "./ui/icon-button";
 
 type EditorProps = {
   note?: Note;
@@ -145,16 +146,16 @@ export function Editor({ note, caret, markdown, onSaved, onDone }: EditorProps) 
         tools={
           <>
             {!markdown && <FormatBar />}
-            <button
-              type="button"
-              aria-label="Done"
-              title="Done"
-              disabled={finishing}
-              onClick={() => finish()}
-              className="ml-auto flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-accent text-bg transition-colors hover:bg-accent/85 disabled:opacity-50 pointer-fine:size-8"
-            >
-              <Icon d={check} className="size-5 pointer-fine:size-4" />
-            </button>
+            <span className="ml-auto flex">
+              <IconButton
+                label="Done"
+                disabled={finishing}
+                onClick={() => finish()}
+                className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-accent text-bg transition-colors hover:bg-accent/85 disabled:opacity-50 pointer-fine:size-8"
+              >
+                <Icon d={check} className="size-5 pointer-fine:size-4" />
+              </IconButton>
+            </span>
           </>
         }
       />
@@ -167,7 +168,7 @@ export function Editor({ note, caret, markdown, onSaved, onDone }: EditorProps) 
       >
         {/* Stuck under the header, so the message shows even when the text is long and scrolled. */}
         {problem && (
-          <div role="alert" className="sticky top-[calc(var(--seen-top)+3.75rem)] z-10 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-surface p-3 pl-4 text-sm">
+          <div role="alert" className="sticky top-[calc(var(--seen-top)+3.75rem)] z-5 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-surface p-3 pl-4 text-sm">
             {problem.conflict ? (
               <>
                 <p className="flex-1 basis-60">

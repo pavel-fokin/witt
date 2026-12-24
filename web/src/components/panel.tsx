@@ -10,7 +10,7 @@ import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
 import { countTags, focusHeading, nameOf, untagged, useFilter } from "./tag-filter";
 import { TrashLink } from "./trash-link";
-import { buttonClass } from "./ui/button";
+import { IconButton, wideIconClass } from "./ui/icon-button";
 import { row, UserMenu } from "./user-menu";
 
 const buttonId = "panel-button";
@@ -99,14 +99,15 @@ const focusButton = () =>
 /** At the right of the docked panel's header, or without the dock at the left of the page's. */
 export function PanelButton() {
   const desktop = useDesktop();
-  const { expanded, toggle } = useContext(PanelContext);
+  const { docked, expanded, toggle } = useContext(PanelContext);
 
   return (
-    <button
+    <IconButton
       id={buttonId}
-      type="button"
-      aria-label="Panel"
-      title={`Panel (${isMac ? "⌘" : "Ctrl+"}\\)`}
+      label="Panel"
+      shortcut={`${isMac ? "⌘" : "Ctrl+"}\\`}
+      // In the page header it is at the left edge of the window.
+      toRight={!docked}
       aria-expanded={expanded}
       aria-keyshortcuts={isMac ? "Meta+\\" : "Control+\\"}
       // Docking takes no focus from an edit, and a dialog gives it back to the button, also in Safari, where a press does not focus one.
@@ -115,10 +116,10 @@ export function PanelButton() {
         if (!desktop) event.currentTarget.focus({ preventScroll: true });
         toggle();
       }}
-      className={`${buttonClass("ghost", "icon")} flex-none pointer-coarse:min-w-11`}
+      className={wideIconClass}
     >
       <Icon d={panel} />
-    </button>
+    </IconButton>
   );
 }
 

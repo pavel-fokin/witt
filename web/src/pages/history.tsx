@@ -4,7 +4,7 @@ import type { RevisionSummary } from "../api";
 import { firstSeen } from "../caret";
 import { chevron, cross, Icon } from "../components/icon";
 import { Back, column, PageHeader, PageTitle } from "../components/page-header";
-import { ToolbarButton } from "../components/ui/toolbar-button";
+import { IconButton } from "../components/ui/icon-button";
 import { useWide } from "../hooks/use-desktop";
 import { useHandOver } from "../hooks/use-handover";
 import { useHistory } from "../loaders";
@@ -83,9 +83,9 @@ function Panel({ article }: { article: React.RefObject<HTMLElement | null> }) {
       <div ref={panel} className={`flex h-full flex-col border-l border-border ${opened ? "history-panel" : ""}`}>
         <div className="flex h-15 flex-none items-center justify-between pr-3 pl-6">
           <h2 className="text-lg font-semibold tracking-tight">History</h2>
-          <ToolbarButton label="Close" shortcut="Esc" onClick={close}>
+          <IconButton label="Close" shortcut="Esc" onClick={close}>
             <Icon d={cross} />
-          </ToolbarButton>
+          </IconButton>
         </div>
         <div className="scroll-list min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-3">
           <Versions shown={shown} />

@@ -779,7 +779,7 @@ test("in the Mac app the page header leaves room for the buttons of the window, 
     return first.getBoundingClientRect().left - header.getBoundingClientRect().left;
   });
   assert.ok((await room()) < 40);
-  const dockHeader = () => page.locator(".panel-dock #panel-button").evaluate((button) => button.parentElement!.parentElement!.getBoundingClientRect().height);
+  const dockHeader = () => page.locator(".panel-dock #panel-button").evaluate((button) => button.closest("div")!.getBoundingClientRect().height);
   assert.equal(await dockHeader(), 60);
 
   await shortcut();
@@ -946,7 +946,6 @@ test("an open note starts a new one, on a desktop and a phone", async () => {
     await device();
     await read(id);
     assert.ok((await boxOf(newNote())).x < (await boxOf(page.getByRole("button", { name: "More actions" }))).x);
-    assert.equal(await newNote().getAttribute("title"), "New note");
     await newNote().click();
     await text().waitFor();
     assert.ok(page.url().endsWith("/new"));

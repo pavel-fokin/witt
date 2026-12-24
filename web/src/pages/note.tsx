@@ -13,7 +13,7 @@ import { Reads } from "../components/reads";
 import { holdLines, ReviewButton, ReviewPanel } from "../components/review";
 import { buttonClass } from "../components/ui/button";
 import { menuClass } from "../components/ui/menu";
-import { ToolbarButton } from "../components/ui/toolbar-button";
+import { IconButton } from "../components/ui/icon-button";
 import { copyText } from "../copy";
 import { readDraft } from "../drafts";
 import { useWide } from "../hooks/use-desktop";
@@ -270,9 +270,9 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
               />
             )}
             <NewNoteLink />
-            <ToolbarButton ref={actionsButton} label="More actions" popoverTarget={actionsId}>
+            <IconButton ref={actionsButton} label="More actions" popoverTarget={actionsId}>
               <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
-            </ToolbarButton>
+            </IconButton>
             <div
               id={actionsId}
               popover="auto"

@@ -4,6 +4,7 @@ import { useDesktop } from "../hooks/use-desktop";
 import { chevron, compose, Icon } from "./icon";
 import { PanelButton, PanelContext } from "./panel";
 import { buttonClass } from "./ui/button";
+import { IconButton, wideIconClass } from "./ui/icon-button";
 
 type Props = {
   /** Only names the tab. */
@@ -65,9 +66,9 @@ export function BackToNotes({ short }: { short?: boolean }) {
 
 export function NewNoteLink() {
   return (
-    <Link to="/new" aria-label="New note" title="New note" className={`${buttonClass("ghost", "icon")} pointer-coarse:min-w-11`}>
+    <IconButton to="/new" label="New note" className={wideIconClass}>
       <Icon d={compose} />
-    </Link>
+    </IconButton>
   );
 }
 

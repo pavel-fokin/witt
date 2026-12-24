@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { findText, firstBelow, markMatches, showMatch } from "../find";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { chevron, cross, Icon } from "./icon";
-import { buttonClass } from "./ui/button";
+import { IconButton, wideIconClass } from "./ui/icon-button";
 
 /** The Mac app and the Home Screen app of a phone have no find of their own. In a browser ⌘F is left to it. */
 const ownShortcut = location.protocol === "wails:" || matchMedia("(display-mode: standalone)").matches;
@@ -91,8 +91,6 @@ export function FindBar({ text, input, onClose }: Props) {
     }
   };
 
-  const button = `${buttonClass("ghost", "icon")} flex-none pointer-coarse:min-w-11`;
-
   return (
     <div
       role="search"
@@ -120,15 +118,15 @@ export function FindBar({ text, input, onClose }: Props) {
         <p role="status" className="flex-none px-1 text-xs whitespace-nowrap text-faint tabular-nums">
           {query.trim() && `${matches.length && current + 1} / ${matches.length}`}
         </p>
-        <button type="button" aria-label="Previous match" title="Previous match" disabled={matches.length === 0} onClick={() => go(-1)} className={button}>
+        <IconButton label="Previous match" disabled={matches.length === 0} onClick={() => go(-1)} className={wideIconClass}>
           <Icon d={chevron} className="size-4 -rotate-90" />
-        </button>
-        <button type="button" aria-label="Next match" title="Next match" disabled={matches.length === 0} onClick={() => go(1)} className={button}>
+        </IconButton>
+        <IconButton label="Next match" disabled={matches.length === 0} onClick={() => go(1)} className={wideIconClass}>
           <Icon d={chevron} className="size-4 rotate-90" />
-        </button>
-        <button type="button" aria-label="Close find" title="Close" onClick={() => onClose(matches[current])} className={button}>
+        </IconButton>
+        <IconButton label="Close find" hint="Close" onClick={() => onClose(matches[current])} className={wideIconClass}>
           <Icon d={cross} />
-        </button>
+        </IconButton>
       </div>
     </div>
   );

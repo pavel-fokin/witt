@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { format, formatsHere, watchText } from "../rich-text";
 import { clearFormatting, code, codeBlock, ellipsis, Icon, italic, list, strikethrough, todoList } from "./icon";
-import { Button, buttonClass } from "./ui/button";
+import { buttonClass } from "./ui/button";
+import { IconButton } from "./ui/icon-button";
 import { menuClass } from "./ui/menu";
 
 const buttons = [
@@ -48,15 +49,15 @@ export function FormatBar() {
   return (
     <>
       {/* From md up the first name stands right over the edge of the text. Below it the buttons get narrower than 44px where there is no room. */}
-      <div role="toolbar" aria-label="Format" onMouseDown={keepFocus} className="flex max-md:min-w-0 max-md:flex-1 max-md:*:min-w-0! max-md:*:flex-1 max-md:*:px-0! md:-ml-3">
+      <div role="toolbar" aria-label="Format" onMouseDown={keepFocus} className="flex max-md:min-w-0 max-md:flex-1 max-md:*:min-w-0! max-md:*:flex-1 max-md:[&_button]:min-w-0! max-md:[&_button]:flex-1 max-md:[&_button]:px-0! md:-ml-3">
         {buttons.map(({ name, label, face, press }) => (
-          <Button key={name} variant="ghost" size="icon" aria-pressed={here.includes(name)} aria-label={label} title={label} onClick={press}>
+          <IconButton key={name} label={label} aria-pressed={here.includes(name)} onClick={press}>
             {face}
-          </Button>
+          </IconButton>
         ))}
-        <Button variant="ghost" size="icon" aria-label="More formatting" title="More formatting" popoverTarget={menuId}>
+        <IconButton label="More formatting" popoverTarget={menuId}>
           <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
-        </Button>
+        </IconButton>
       </div>
       <div
         ref={menu}

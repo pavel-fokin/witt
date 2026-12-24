@@ -3,6 +3,7 @@ import type { Place } from "../agent-changes";
 import { formatDateTime } from "../time";
 import { chevron, cross, Icon } from "./icon";
 import { buttonClass } from "./ui/button";
+import { IconButton, wideIconClass } from "./ui/icon-button";
 
 type ButtonProps = {
   ref: React.Ref<HTMLButtonElement>;
@@ -163,8 +164,6 @@ export function ReviewPanel({ id, article, places, finding, onCloseFind, onClose
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const button = `${buttonClass("ghost", "icon")} flex-none pointer-coarse:min-w-11`;
-
   return (
     <>
       <div ref={room} aria-hidden />
@@ -181,17 +180,17 @@ export function ReviewPanel({ id, article, places, finding, onCloseFind, onClose
           </p>
           {places.length > 1 && (
             <>
-              <button type="button" aria-label="Previous change" title="Previous change" onClick={() => step(-1)} className={button}>
+              <IconButton label="Previous change" onClick={() => step(-1)} up className={wideIconClass}>
                 <Icon d={chevron} className="size-4 -rotate-90" />
-              </button>
-              <button type="button" aria-label="Next change" title="Next change" onClick={() => step(1)} className={button}>
+              </IconButton>
+              <IconButton label="Next change" onClick={() => step(1)} up className={wideIconClass}>
                 <Icon d={chevron} className="size-4 rotate-90" />
-              </button>
+              </IconButton>
             </>
           )}
-          <button type="button" aria-label="Close changes" title="Close" onClick={onClose} className={button}>
+          <IconButton label="Close changes" hint="Close" onClick={onClose} up className={wideIconClass}>
             <Icon d={cross} />
-          </button>
+          </IconButton>
         </div>
       </aside>
     </>
