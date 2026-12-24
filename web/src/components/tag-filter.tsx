@@ -2,6 +2,7 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 import { flushSync } from "react-dom";
 import { useLocation } from "react-router";
 import type { NoteSummary } from "../api";
+import { moveFocus } from "../focus";
 import { useArrival } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
 import { cross, Icon } from "./icon";
@@ -111,7 +112,7 @@ const countNotes = (count: number) => (count === 1 ? "1 note" : `${count} notes`
 
 const headingId = "list-heading";
 
-export const focusHeading = () => document.getElementById(headingId)?.focus({ preventScroll: true });
+export const focusHeading = () => moveFocus(document.getElementById(headingId));
 
 /** How many notes the list has, or that it has them all. The focus goes here after a choice. */
 export function ListHeading() {
@@ -230,4 +231,4 @@ export function TagRow() {
 }
 
 const chip =
-  "flex h-11 min-w-11 flex-none cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-sm -outline-offset-2 aria-disabled:cursor-default pointer-fine:h-7 pointer-fine:min-w-0 pointer-fine:px-2.5 pointer-fine:text-xs";
+  "flex h-11 min-w-11 flex-none cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-sm -outline-offset-2! aria-disabled:cursor-default pointer-fine:h-7 pointer-fine:min-w-0 pointer-fine:px-2.5 pointer-fine:text-xs";

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 import { firstShown, scrollToPlace } from "../caret";
+import { moveFocus } from "../focus";
 import { useDesktop } from "../hooks/use-desktop";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
@@ -52,16 +53,14 @@ export function usePanelState() {
     Promise.all(dock.current!.getAnimations().map((animation) => animation.finished)).then(moving.putBack).then(end, end);
   };
 
-  /** `byPointer` is whether a mouse or a finger did it, not the keyboard. */
-  const toggle = (byPointer = false) => {
+  const toggle = () => {
     if (!desktop) {
       if (dialog.current!.open) return close();
 
       flushSync(() => setOpen(true));
       dialog.current!.returnValue = "";
       dialog.current!.showModal();
-      // Safari would show the focus ring after a touch too.
-      dialog.current!.querySelector<HTMLElement>("nav button")!.focus({ focusVisible: !byPointer });
+      moveFocus(dialog.current!.querySelector<HTMLElement>("nav button"), false);
       return;
     }
 
@@ -96,7 +95,7 @@ const hideMenu = (within: HTMLElement) => within.querySelector<HTMLElement>(":po
 
 /** The button for the panel or, in a header without one, what it starts with: the way back of an edit, or the field of the find bar. */
 const focusButton = () =>
-  (document.getElementById(buttonId) ?? document.querySelector<HTMLElement>("main header :is(a, input)"))?.focus({ preventScroll: true });
+  moveFocus(document.getElementById(buttonId) ?? document.querySelector<HTMLElement>("main header :is(a, input)"));
 
 /** At the right of the docked panel's header, or without the dock at the left of the page's. */
 export function PanelButton() {
@@ -115,9 +114,8 @@ export function PanelButton() {
       // Docking takes no focus from an edit, and a dialog gives it back to the button, also in Safari, where a press does not focus one.
       onMouseDown={(event) => desktop && event.preventDefault()}
       onClick={(event) => {
-        if (!desktop) event.currentTarget.focus({ preventScroll: true });
-        // A click made with a key has no count of presses.
-        toggle(event.detail > 0);
+        if (!desktop) moveFocus(event.currentTarget);
+        toggle();
       }}
       className={wideIconClass}
     >
