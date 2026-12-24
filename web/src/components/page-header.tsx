@@ -67,7 +67,8 @@ export function Back({ to, label, name, short, onClick }: BackProps) {
   return (
     <Link to={to} aria-label={name} onClick={onClick} className={`${buttonClass("ghost", short ? "icon" : "default")} ${short ? "" : "max-w-full pointer-coarse:min-w-11"}`}>
       <Icon d={chevron} className="size-4 rotate-180" />
-      <span className={short ? "sr-only" : "truncate @max-[5.5rem]:sr-only"}>{label}</span>
+      {/* Closer than the gap, as the icon has room of its own beside the arrow. */}
+      <span className={short ? "sr-only" : "-ml-1 truncate @max-[5.5rem]:sr-only"}>{label}</span>
     </Link>
   );
 }
