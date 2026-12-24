@@ -41,6 +41,11 @@ neither step. If subagents are not available, say so before doing the
 step in the main conversation. Report what each step found and what was
 fixed or skipped.
 
+Match the simplify step to the size of the change. `/simplify` starts four
+agents, which pays off for a large change: new structure, or many files
+rewritten. For a small one, start a single subagent with the simplify rules
+below. The review runs in full either way.
+
 Writing and simplifying are separate steps: first make it work, then
 make it simple, before the next piece of work builds on it. Do not
 simplify in the middle of fixing a bug, or if nothing has changed since
