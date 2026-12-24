@@ -1,0 +1,30 @@
+/** What the tests of the panel, the list and the search share: the parts of the page, and notes with tags. */
+import { create, openPage, page, press } from "./helpers.ts";
+
+export const phone = () => openPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+export const desktop = (width = 1100) => openPage({ viewport: { width, height: 760 } });
+export const button = () => page.getByRole("button", { name: "Panel", exact: true });
+export const dialog = () => page.getByRole("dialog", { name: "Panel" });
+export const places = () => page.getByRole("navigation", { name: "Places and tags" });
+export const heading = (name: string) => page.getByRole("heading", { name, exact: true });
+export const tag = (name: string) => places().getByRole("button", { name: new RegExp(`^${name}\\b`) });
+export const chips = () => page.getByRole("group", { name: "Narrow by tag" });
+export const chip = (name: string | RegExp) => chips().getByRole("button", { name });
+export const offered = () => chips().getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.firstElementChild!.textContent));
+export const shortcut = () => press(process.platform === "darwin" ? "Meta+Backslash" : "Control+Backslash");
+export const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent);
+
+export const focusIs = (name: string) =>
+  page.waitForFunction((name) => (document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent) === name, name);
+
+export const back = () => page.getByRole("link", { name: "Notes", exact: true });
+
+/** Until the docked panel has stopped moving. */
+export const settled = () => page.waitForFunction(() => document.querySelector(".panel-dock")!.getAnimations().length === 0);
+
+export const scrolled = () => page.evaluate(() => window.scrollY);
+export const boxOf = async (element: ReturnType<typeof button>) => (await element.boundingBox())!;
+
+/** Notes with these tags, each `count` times. */
+export const fill = (groups: [count: number, tags: string][]) =>
+  groups.flatMap(([count, tags]) => Array.from({ length: count }, (_, i) => create(`${tags} ${i}\n\n${tags.split(" ").map((t) => `#${t}`).join(" ")}`)));
