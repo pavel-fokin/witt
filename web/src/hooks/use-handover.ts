@@ -16,6 +16,14 @@ export function useArrival(): Handover {
   return useNavigationType() === "POP" ? {} : (state ?? {});
 }
 
+/**
+ * The mark of a page opened by a link in a note: the id of that note. It is no part of a Handover, as it stays with its entry in the
+ * history, also over a reload and a step back.
+ */
+export type LinkState = { from?: string };
+
+export const useCameFrom = () => (useLocation().state as LinkState | null)?.from;
+
 /** Goes to a page with the same text, which stays where the person saw it. */
 export function useHandOver() {
   const navigate = useNavigate();

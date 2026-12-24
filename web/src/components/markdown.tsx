@@ -1,21 +1,32 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
-import { Link } from "react-router";
+import { Link, useParams, type LinkProps } from "react-router";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { remarkChanges } from "../changes";
+import { useCameFrom, type LinkState } from "../hooks/use-handover";
 import type { Node, Place } from "../agent-changes";
 import { pageOf } from "../note-links";
 import { remarkReview } from "../review";
 import { colorTags } from "../tags";
 
+/** A link to another note. It marks the page it opens with the note it stands in, for the way back. */
+function NoteLink({ to, ...props }: LinkProps) {
+  const { id } = useParams();
+  const cameFrom = useCameFrom();
+  // A link to the note itself keeps the mark there is, and makes none.
+  const from = to === `/notes/${id}` ? cameFrom : id;
+
+  return <Link to={to} state={{ from } satisfies LinkState} {...props} />;
+}
+
 const components: Components = {
   a: ({ node: _, href, ...props }) => {
     const page = pageOf(href);
     // The editor takes the address from data-href when the link is pasted there.
-    if (page) return <Link to={page} data-href={href} {...props} />;
+    if (page) return <NoteLink to={page} data-href={href} {...props} />;
 
     // Other sites open in a new tab, so reading the note is not lost.
     const external = /^https?:\/\//i.test(href ?? "");

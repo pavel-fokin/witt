@@ -268,8 +268,7 @@ test("the dialog closes when the layout or the page changes", async () => {
   await dialog().waitFor();
   await page.goBack();
   await dialog().waitFor({ state: "hidden" });
-  // Here is no button for the panel.
-  await focusIs("Notes");
+  await focusIs("Panel");
 });
 
 test("the shortcut closes the user menu with the dialog", async () => {

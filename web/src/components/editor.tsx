@@ -10,7 +10,7 @@ import { shownSource, spliceSource } from "../source";
 import { FindBar, useFind } from "./find-bar";
 import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
-import { BackToNotes, column, PageHeader } from "./page-header";
+import { column, PageHeader, WayBack } from "./page-header";
 import { TypingMenu } from "./typing-menu";
 import { Button, buttonClass } from "./ui/button";
 import { IconButton } from "./ui/icon-button";
@@ -141,7 +141,7 @@ export function Editor({ note, caret, markdown, onSaved, onDone }: EditorProps) 
     <>
       <PageHeader
         title={note?.title ?? "New note"}
-        back={<BackToNotes short />}
+        back={<WayBack short />}
         find={find.finding && <FindBar text={area} input={find.input} onClose={closeFind} />}
         tools={
           <>

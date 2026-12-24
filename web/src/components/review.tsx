@@ -28,7 +28,10 @@ export function ReviewButton({ ref, count, unread, open, controls, onClick }: Bu
       // The dot is a border, which forced colors keep.
       className={`${buttonClass("ghost")} tabular-nums aria-expanded:bg-selected aria-expanded:text-text data-unread:font-medium data-unread:text-accent data-unread:before:rounded-full data-unread:before:border-3 data-unread:before:border-current`}
     >
-      {count} {count === 1 ? "change" : "changes"}
+      {/* In a narrow header a count of three digits leaves the word only to screen readers. */}
+      <span>
+        {count} <span className={count >= 100 ? "@max-[20rem]:sr-only" : undefined}>{count === 1 ? "change" : "changes"}</span>
+      </span>
       {unread && <span className="sr-only">, new</span>}
     </button>
   );

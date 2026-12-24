@@ -92,7 +92,7 @@ export const PanelContext = createContext<ReturnType<typeof usePanelState>>(null
 /** The user menu would stay open unseen, and take the next Escape. */
 const hideMenu = (within: HTMLElement) => within.querySelector<HTMLElement>(":popover-open")?.hidePopover();
 
-/** The button for the panel or, on a page without one, what its header starts with: the way back, or the field of the find bar. */
+/** The button for the panel or, in a header without one, what it starts with: the way back of an edit, or the field of the find bar. */
 const focusButton = () =>
   (document.getElementById(buttonId) ?? document.querySelector<HTMLElement>("main header :is(a, input)"))?.focus({ preventScroll: true });
 
@@ -185,7 +185,11 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
 
   const pick = (tag?: string) => {
     // From another page the choice is made on arrival at the list, as an edit may keep the person where they are.
-    if (pathname !== "/") return navigate("/", { state: { choose: tag ?? null } });
+    if (pathname !== "/") {
+      // Closed first, or the heading of the list could not take the focus.
+      dialog.current?.close(picked);
+      return navigate("/", { state: { choose: tag ?? null } });
+    }
 
     flushSync(() => choose(tag));
     leaveDialog(focusHeading);
