@@ -5,7 +5,7 @@ import { Button, buttonClass } from "./ui/button";
 import { dialogClass } from "./ui/dialog";
 
 /** The dialog that asks before a note goes to the trash, and then takes the person to the list. It is opened with `showModal()`, from the note menu: outside the menu, which hides when an item is pressed. */
-export function DeleteDialog({ id, ref: dialog }: { id: string; ref: React.RefObject<HTMLDialogElement | null> }) {
+export function DeleteDialog({ id, onDeleted, ref: dialog }: { id: string; onDeleted: () => void; ref: React.RefObject<HTMLDialogElement | null> }) {
   const titleId = useId();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -17,6 +17,7 @@ export function DeleteDialog({ id, ref: dialog }: { id: string; ref: React.RefOb
 
     try {
       await deleteNote(id);
+      onDeleted();
       dialog.current?.close();
       navigate("/");
     } catch (failure) {

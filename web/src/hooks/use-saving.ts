@@ -8,34 +8,69 @@ import { markSeen } from "../seen";
 /** Why the last save failed. After a conflict the person has to choose. */
 export type Problem = { conflict: true } | { conflict: false; message: string };
 
+const draftOf = (note?: Note): Draft => readDraft(note) ?? { text: { content: note?.content ?? "" }, base: note };
+
 /**
  * The text of an edit, and when it is kept. Every change goes to a draft in the browser. A revision is made only when
  * the person is done: by `save`, on a move to another page, and on a switch to another window, where an agent may be
  * about to read the note. So the history has one entry for an edit, not one for every pause in the typing.
+ *
+ * The to-dos ticked while the note is read are saved the same way, but make no draft: a draft opens the editor.
  */
 export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
-  const [draft, setDraft] = useState<Draft>(() => readDraft(note) ?? { text: { content: note?.content ?? "" }, base: note });
+  const [draft, setDraft] = useState(() => draftOf(note));
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saved, setSaved] = useState<Note>();
   // A save takes time, and the text can change meanwhile: what runs after it reads the latest from here.
   const live = useRef(draft);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const saves = useRef(0);
+  const ticking = useRef(false);
 
   const keep = (next: Draft) => {
     live.current = next;
     setDraft(next);
+    // A draft there is now is of an edit in another tab.
+    if (ticking.current) return;
     if (isChanged(next.text, next.base)) writeDraft(next);
     else removeDraft(next.base);
   };
 
+  /** Starts an edit from the note as it is now, or from the ticks that are not saved yet. Those are saved, and are part of the edit from here on. */
+  const start = (now: Note) => {
+    const unsaved = isChanged(live.current.text, live.current.base);
+    ticking.current = false;
+    keep(unsaved ? live.current : draftOf(now));
+    if (unsaved) save();
+  };
+
+  /** Changes the text of the note that is read, as it is now or with the ticks before this one. */
+  const tick = (content: string, now: Note) => {
+    ticking.current = true;
+    const { text, base } = live.current;
+    keep({ text: { content }, base: isChanged(text, base) ? base : now });
+  };
+
+  /** Forgets what could not be saved. */
+  const drop = () => {
+    const { base } = live.current;
+    keep({ text: { content: base?.content ?? "" }, base });
+    setProblem(null);
+  };
+
   const change = (content: string) => {
+    ticking.current = false;
     keep({ ...live.current, text: { content } });
     setProblem((last) => (last?.conflict ? last : null));
   };
 
-  const send = async (overwrite: boolean): Promise<{ ok: boolean; note?: Note }> => {
+  const send = async (overwrite: boolean, number: number): Promise<{ ok: boolean; note?: Note }> => {
     const { text, base } = live.current;
-    if (!isChanged(text, base)) return { ok: true };
+    if (!isChanged(text, base)) {
+      // The problem would outlive the edit, and be told of as one of the ticks.
+      setProblem(null);
+      return { ok: true };
+    }
 
     if (text.content.trim() === "") {
       setProblem({ conflict: false, message: "A note cannot be empty." });
@@ -61,6 +96,8 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
       setProblem(null);
       return { ok: true, note: result };
     } catch (error) {
+      // The next save tries the same again, and tells how it went.
+      if (number !== saves.current) return { ok: false };
       if (error instanceof HttpError && error.status === 409) setProblem({ conflict: true });
       else setProblem({ conflict: false, message: error instanceof HttpError ? error.message : "Cannot reach the server. Your text is kept in this browser." });
       return { ok: false };
@@ -69,7 +106,8 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
 
   /** Saves one at a time, so the next save knows the revision the last one made. `overwrite` saves on top of whatever the note is now. */
   const save = (overwrite = false) => {
-    const result = queue.current.then(() => send(overwrite));
+    const number = ++saves.current;
+    const result = queue.current.then(() => send(overwrite, number));
     queue.current = result;
     return result;
   };
@@ -102,5 +140,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
     };
   }, []);
 
-  return { text: draft.text, id: draft.base?.id, saved, problem, change, save };
+  return { text: draft.text, unsaved: isChanged(draft.text, draft.base), id: draft.base?.id, saved, problem, start, tick, drop, change, save };
 }
+
+export type Saving = ReturnType<typeof useSaving>;

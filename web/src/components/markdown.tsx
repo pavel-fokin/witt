@@ -11,6 +11,7 @@ import type { Node, Place } from "../agent-changes";
 import { pageOf } from "../note-links";
 import { remarkReview } from "../review";
 import { colorTags } from "../tags";
+import { rehypeTasks } from "../tasks";
 
 /** A link to another note. It marks the page it opens with the note it stands in, for the way back. */
 function NoteLink({ to, ...props }: LinkProps) {
@@ -63,9 +64,10 @@ const urlTransform = (url: string) => (pageOf(url) ? url : defaultUrlTransform(u
 
 /**
  * Renders GitHub-flavoured markdown, with formulas between $ or $$; raw HTML in the text stays text. With `previous`, shows what changed since that text.
- * With `places`, shows old and new together where agents changed the text.
+ * With `places`, shows old and new together where agents changed the text. With `tickable` its to-dos can be ticked: the box that
+ * a change event comes from has in `data-at` where the words of its to-do are in the text.
  */
-export const Markdown = memo(function Markdown({ text, previous, places }: { text: string; previous?: string; places?: Place[] }) {
+export const Markdown = memo(function Markdown({ text, previous, places, tickable }: { text: string; previous?: string; places?: Place[]; tickable?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => colorTags(root.current!), [text, previous, places]);
 
@@ -73,7 +75,7 @@ export const Markdown = memo(function Markdown({ text, previous, places }: { tex
     <div ref={root} className="note-text">
       <ReactMarkdown
         remarkPlugins={previous !== undefined ? [...syntax, [remarkChanges, previous]] : places ? [...syntax, [remarkReview, places]] : syntax}
-        rehypePlugins={[rehypeKatex]}
+        rehypePlugins={tickable ? [rehypeTasks, rehypeKatex] : [rehypeKatex]}
         components={components}
         urlTransform={urlTransform}
       >

@@ -26,6 +26,8 @@
   --color-now: var(--ink-800);
   /* A tag in the text of a note. A step closer to the text than the accent, so it is seen as a tag but calls for nothing. */
   --color-tag: var(--ink-300);
+  /* A to-do that is done, and the box of every to-do. It steps back, so it is quieter than all other text, and never the accent. */
+  --color-done: var(--graphite-500);
   --color-border: var(--graphite-800);
 }
 
@@ -40,6 +42,7 @@
   --color-accent: var(--ink-600);
   --color-now: var(--ink-150);
   --color-tag: var(--ink-700);
+  --color-done: var(--graphite-550);
   --color-border: var(--graphite-300);
   color-scheme: light;
 }
@@ -51,6 +54,8 @@
   --graphite-200: #e6e9eb;
   --graphite-300: #d4d8dc;
   --graphite-400: #b2b8bf;
+  --graphite-500: #8d949c;
+  --graphite-550: #656c74;
   --graphite-600: #525960;
   --graphite-700: #3b4047;
   --graphite-800: #25292f;
@@ -216,6 +221,8 @@ textarea,
 /* The text of a note, the same when it is read and when it is edited, so a press on it moves nothing. */
 @layer components {
   .note-text {
+    /* The color of the text around a list, for what is inside a to-do that is done. */
+    --around: var(--color-text);
     @apply min-w-0 leading-7 wrap-break-word;
 
     h1 {
@@ -260,8 +267,39 @@ textarea,
       @apply mt-2 mb-0;
     }
 
-    .contains-task-list {
-      @apply list-none;
+    /* The box stands where the bullet would, so the lines of a to-do are in line with those of any other item. */
+    .task-list-item,
+    [data-item-type="task"] {
+      @apply relative list-none;
+    }
+
+    input[type="checkbox"] {
+      @apply absolute top-1.5 -left-6 size-4 appearance-none rounded border-[1.5px] border-done enabled:cursor-pointer;
+
+      /* What a press can hit: up to the text, and up to the boxes above and below. */
+      &::before {
+        @apply absolute -inset-y-2.5 -right-2 -left-4;
+        content: "";
+      }
+
+      &:checked {
+        @apply bg-done;
+      }
+
+      &:checked::after {
+        @apply absolute inset-0 bg-bg forced-colors:bg-[CanvasText];
+        content: "";
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3 3 7-7'/%3E%3C/svg%3E") center / contain no-repeat;
+      }
+    }
+
+    li:has(> input:checked, > p > input:checked) {
+      @apply text-done;
+
+      /* Those inside may not be done. */
+      :is(ul, ol) {
+        color: var(--around);
+      }
     }
 
     a {
@@ -269,6 +307,7 @@ textarea,
     }
 
     blockquote {
+      --around: var(--color-muted);
       @apply mb-4 border-l-2 border-border pl-3 text-muted;
     }
 
@@ -340,6 +379,7 @@ textarea,
     }
 
     [data-change="removed"] {
+      --around: var(--color-faint);
       @apply text-faint line-through;
     }
 
@@ -348,6 +388,7 @@ textarea,
      * text is not the note's: it is not copied, and a press on it does nothing.
      */
     [data-old] {
+      --around: var(--color-faint);
       @apply cursor-default text-faint line-through decoration-1 select-none;
 
       img,
@@ -454,14 +495,6 @@ textarea,
     :is(td, th) > p,
     :is(ul, ol)[data-spread="false"] > li > p {
       @apply mb-0;
-    }
-
-    [data-item-type="task"] {
-      @apply list-none;
-
-      > input {
-        @apply float-left mt-2 mr-1;
-      }
     }
 
     .ProseMirror-selectednode {

@@ -20,8 +20,10 @@ import { useWide } from "../hooks/use-desktop";
 import { useArrival, useHandOver } from "../hooks/use-handover";
 import { useReadMark } from "../hooks/use-read-mark";
 import { useReview } from "../hooks/use-review";
+import { useSaving, type Saving } from "../hooks/use-saving";
 import { useSeenTop } from "../hooks/use-seen-top";
 import { isMac } from "../hooks/use-shortcut";
+import { useTicks } from "../hooks/use-ticks";
 import type { loadNote } from "../loaders";
 
 export function Note() {
@@ -50,7 +52,12 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   // Where the person is in the text, kept from reading to editing and back. An edit without one starts at the end.
   const [place, setPlace] = useState(left);
   const actionsButton = useRef<HTMLButtonElement>(null);
-  // Here, above reading and editing, which are one opening.
+  // These two are here, above reading and editing, which are one opening. An edit goes on from ticks that are being saved.
+  const saving = useSaving(note, (saved) => {
+    setNote(saved);
+    // A poll that left before the save would bring the note without the ticks back.
+    if (!editing) revalidator.revalidate();
+  });
   useReadMark(note.id, note.revision);
 
   // The history was opened from this button.
@@ -59,17 +66,18 @@ function NotePage({ loaded }: { loaded: NoteData }) {
 
   const edit = (from?: Caret, how: Mode = "text") => {
     setPlace(from);
+    saving.start(note);
     setEditing(how);
   };
 
-  if (!editing) return <Reading note={note} place={place} onEdit={edit} actionsButton={actionsButton} />;
+  if (!editing) return <Reading note={note} saving={saving} place={place} onEdit={edit} actionsButton={actionsButton} />;
 
   return (
     <Editor
       note={note}
+      saving={saving}
       caret={place}
       markdown={editing === "markdown"}
-      onSaved={setNote}
       onDone={(left) => {
         setPlace(left);
         setEditing(false);
@@ -81,13 +89,14 @@ function NotePage({ loaded }: { loaded: NoteData }) {
 
 type ReadingProps = {
   note: NoteData;
+  saving: Saving;
   place?: Caret;
   onEdit: (caret?: Caret, how?: Mode) => void;
   actionsButton: React.RefObject<HTMLButtonElement | null>;
 };
 
 /** A double click or double tap on the text starts editing at that place. `place` is where the last edit ended, or where the history was left. */
-function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
+function Reading({ note, saving, place, onEdit, actionsButton }: ReadingProps) {
   const wide = useWide();
   const handOver = useHandOver();
   const article = useRef<HTMLElement>(null);
@@ -96,13 +105,18 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const actionsId = useId();
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const copyAttempt = useRef(0);
-  const [copyResult, setCopyResult] = useState<Notice>();
+  const [notice, setNotice] = useState<Notice>();
+  const notices = useRef(0);
+
+  const notify = (message: string, failed: boolean) => setNotice({ attempt: ++notices.current, message, failed });
 
   const copy = async (what: "Note" | "Note ID", text: string) => {
     const attempt = ++copyAttempt.current;
     const copied = await copyText(text);
-    if (attempt === copyAttempt.current) setCopyResult({ attempt, message: copied ? `${what} copied` : "Copy failed", failed: !copied });
+    if (attempt === copyAttempt.current) notify(copied ? `${what} copied` : "Copy failed", !copied);
   };
+
+  const { content, onTick } = useTicks(note, saving, (message) => notify(message, true));
 
   // Before the paint, so the text stays where it was.
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
@@ -128,7 +142,11 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const toggleReview = () => {
     anchor.current = firstSeen(article.current);
     if (reviewing) review.close();
-    else review.start();
+    else {
+      // The review shows the note as it is saved.
+      saving.save();
+      review.start();
+    }
   };
 
   const closeReview = () => {
@@ -173,7 +191,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   };
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    const busy = (event.target as Element).closest?.("input, [role=search]") || document.querySelector("dialog[open]");
+    const busy = (event.target as Element).closest?.("input:not([type=checkbox]), [role=search]") || document.querySelector("dialog[open]");
     if (event.code !== "KeyE" || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || busy) return;
 
     event.preventDefault();
@@ -303,7 +321,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
                 popoverTarget={actionsId}
                 popoverTargetAction="hide"
                 className={`${buttonClass("ghost")} w-full justify-start`}
-                onClick={() => copy("Note", note.content)}
+                onClick={() => copy("Note", content)}
               >
                 Copy text
               </button>
@@ -325,12 +343,17 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
                 popoverTarget={actionsId}
                 popoverTargetAction="hide"
                 className={`${buttonClass("ghost")} w-full justify-start`}
-                onClick={() => deleteDialog.current?.showModal()}
+                onClick={() => {
+                  // In the trash the note has the last ticks too.
+                  saving.save();
+                  deleteDialog.current?.showModal();
+                }}
               >
                 Delete
               </button>
             </div>
-            <DeleteDialog id={note.id} ref={deleteDialog} />
+            {/* A tick still not saved would hold the page, and there is no note to save it in. */}
+            <DeleteDialog id={note.id} onDeleted={saving.drop} ref={deleteDialog} />
           </>
         }
       />
@@ -345,14 +368,14 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
           onAuxClickCapture={stopOnOld}
           className="flex-1 touch-manipulation"
         >
-          <article ref={article}>
-            <Markdown text={shown ? shown.content : note.content} places={shown?.places} />
+          <article ref={article} onChange={onTick}>
+            <Markdown text={shown ? shown.content : content} places={shown?.places} tickable={!shown} />
           </article>
           <Reads note={note} />
         </div>
         {shown && <ReviewPanel id={panelId} article={article} places={shown.places} finding={find.finding} onCloseFind={closeFind} onClose={closeReview} />}
       </div>
-      <Toast notice={copyResult} onClose={() => setCopyResult(undefined)} returnFocus={() => actionsButton.current?.focus({ preventScroll: true })} />
+      <Toast notice={notice} onClose={() => setNotice(undefined)} returnFocus={() => actionsButton.current?.focus({ preventScroll: true })} />
     </>
   );
 }

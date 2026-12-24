@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import type { Note } from "../api";
 import type { Caret } from "../caret";
 import { showMatch } from "../find";
-import { useSaving } from "../hooks/use-saving";
+import type { Saving } from "../hooks/use-saving";
 import { useSeenTop } from "../hooks/use-seen-top";
 import { useShortcut } from "../hooks/use-shortcut";
 import { caretInText, lockText, openText, placeCaret, returnToText } from "../rich-text";
@@ -17,19 +17,19 @@ import { IconButton } from "./ui/icon-button";
 
 type EditorProps = {
   note?: Note;
+  saving: Saving;
   caret?: Caret;
   /** Edits the source as it is, and never passes it through the rich text editor. */
   markdown?: boolean;
-  onSaved?: (saved: Note) => void;
   onDone: (caret?: Caret, saved?: Note) => void;
 };
 
 /**
- * Edits a note in the place where it is read, or a new one. `onSaved` gets the note after every save, `onDone` the place
- * to read on from, and the note if it was saved. In markdown that is `caret`, where the person was reading before.
+ * Edits a note in the place where it is read, or a new one. `onDone` gets the place to read on from, and the note if it
+ * was saved. In markdown that is `caret`, where the person was reading before.
  */
-export function Editor({ note, caret, markdown, onSaved, onDone }: EditorProps) {
-  const { text, id, saved, problem, change, save } = useSaving(note, onSaved);
+export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
+  const { text, id, saved, problem, change, save } = saving;
   const [finishing, setFinishing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
