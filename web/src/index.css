@@ -11,7 +11,7 @@
 
   /* The fonts are Tailwind's system ones. Serif is for a note's title and its two top levels of headings, mono for code. */
 
-  /* One background for the whole page; a line parts the list from the note. Surface is for what lies on it, selected for the open row, panel for what lies over it. */
+  /* One background for the whole page; a line parts the panel from the page. Surface is for what lies on it, selected for the chosen row, panel for what lies over it. */
   --color-bg: #000;
   --color-surface: var(--graphite-900);
   --color-selected: var(--graphite-850);
@@ -95,13 +95,13 @@ dialog:modal {
   overscroll-behavior: contain;
 }
 
-/* What stands left of the text from md up: the column of notes, and the docked panel. */
+/* What stands left of the text: the docked panel. */
 html {
-  --beside: 18rem;
+  --beside: 0rem;
 }
 
 [data-docked] {
-  --beside: 31.5rem;
+  --beside: 13.5rem;
 }
 
 /* The scrim stays dark in either theme. */
@@ -146,7 +146,7 @@ dialog::backdrop {
   }
 }
 
-/* The panel slides in from the left. Plain values, as for the search. */
+/* The panel's dialog slides in from the left, and what is behind it fades. Plain values, as for the search. */
 @media (prefers-reduced-motion: no-preference) {
   .panel-dialog {
     translate: -100% 0;
@@ -155,13 +155,39 @@ dialog::backdrop {
     transition-timing-function: var(--ease-in);
     transition-behavior: allow-discrete;
 
+    &::backdrop {
+      opacity: 0;
+      transition: opacity, display, overlay;
+      transition-duration: 0.2s;
+      transition-behavior: allow-discrete;
+    }
+
     &[open] {
       translate: 0 0;
+      transition-duration: 0.3s;
       transition-timing-function: var(--ease-out);
 
       @starting-style {
         translate: -100% 0;
       }
+    }
+
+    &[open]::backdrop {
+      opacity: 1;
+      transition-duration: 0.3s;
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
+
+  /* The docked panel takes its width in steps. Its visibility changes at the end as it goes, and at once as it comes, so that its button can have the focus. */
+  .panel-dock {
+    transition: width 0.15s var(--ease-out);
+
+    &[inert] {
+      transition-property: width, visibility;
     }
   }
 }

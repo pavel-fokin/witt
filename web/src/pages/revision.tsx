@@ -79,7 +79,7 @@ export function Version({ version, previous }: Props) {
     <>
       <PageHeader
         title={version.title}
-        back={!wide && <Back to={`/notes/${note.id}/revisions`} label="History" />}
+        back={wide ? undefined : <Back to={`/notes/${note.id}/revisions`} label="History" />}
         actions={
           !current && (
             <Button variant="secondary" disabled={restoring} onClick={restore}>

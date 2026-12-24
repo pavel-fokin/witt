@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Link, useLocation, useMatch } from "react-router";
-import { firstSeen, scrollToPlace } from "../caret";
-import { useDesktop, useWide } from "../hooks/use-desktop";
+import { Link, useLocation, useMatch, useNavigate } from "react-router";
+import { firstShown, scrollToPlace } from "../caret";
+import { useDesktop } from "../hooks/use-desktop";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { Icon, panel } from "./icon";
+import { SyncStatus } from "./sync-status";
 import { countTags, focusHeading, nameOf, untagged, useFilter } from "./tag-filter";
 import { TrashLink } from "./trash-link";
 import { buttonClass } from "./ui/button";
@@ -18,26 +19,40 @@ const line = 80;
 const picked = "picked";
 
 /**
- * The panel of tags, the trash and the user menu. From lg up it is docked left of the list, unless the person has hidden
- * it or the history needs the room; otherwise it is a dialog over the page.
+ * The panel of tags, the trash and the user menu. From md up it is docked at the left of every page, unless the person
+ * has hidden it; below md it is a dialog over the page.
  */
 export function usePanelState() {
-  const wide = useWide();
   const desktop = useDesktop();
-  const history = useMatch("/notes/:id/revisions/*") !== null;
   const { pathname } = useLocation();
   const [kept, setKept] = useState(readShown);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const dockable = wide && !history;
-  const docked = dockable && kept;
+  const dock = useRef<HTMLDivElement>(null);
+  const held = useRef<Line>(undefined);
+  const docked = desktop && kept;
   const close = () => dialog.current?.close();
 
-  // The panel has moved to the dock, or the page or its layout under it has changed.
-  useEffect(() => close(), [docked, dockable, desktop, pathname]);
+  // The page or its layout under the dialog has changed.
+  useEffect(() => close(), [desktop, pathname]);
+
+  /** The text changes its width with the dock, and the line being read stays where it is, at every step of the way. */
+  const keepLine = (reading: Line) => {
+    // Its own object, so that the end of an earlier move, cut short by this one, forgets nothing.
+    const moving = (held.current = { ...reading });
+    const observer = new ResizeObserver(moving.putBack);
+    observer.observe(moving.text);
+    const end = () => {
+      observer.disconnect();
+      if (held.current === moving) held.current = undefined;
+    };
+
+    moving.putBack();
+    Promise.all(dock.current!.getAnimations().map((animation) => animation.finished)).then(moving.putBack).then(end, end);
+  };
 
   const toggle = () => {
-    if (!dockable) {
+    if (!desktop) {
       if (dialog.current!.open) return close();
 
       flushSync(() => setOpen(true));
@@ -47,43 +62,43 @@ export function usePanelState() {
       return;
     }
 
-    // The text changes its width with the dock, and the line being read stays where it is.
-    const text = document.querySelector<HTMLElement>("main :is(article, .ProseMirror)");
-    const place = window.scrollY > 0 ? firstSeen(text) : undefined;
-    // The source of a note is in a field, which says no places: there the line keeps its share of the height, about.
-    const source = document.querySelector("main .markdown-box");
-    const box = source?.getBoundingClientRect();
-    const share = box && window.scrollY > 0 && box.top < line ? (line - box.top) / box.height : undefined;
+    // The button moves between the panel and the page header, and the panel goes: the focus goes along.
+    const focused = document.activeElement?.closest(`#${buttonId}, .panel-dock`);
+    hideMenu(dock.current!);
+    // While the panel still moves, the line is the one from before it started.
+    const reading = held.current ?? holdLine();
     flushSync(() => setKept(!kept));
     keepShown(!kept);
-    if (place) scrollToPlace(text!, place);
-    if (share !== undefined) {
-      const { top, height } = source!.getBoundingClientRect();
-      window.scrollBy(0, top + share * height - line);
-    }
-    // The focus was in the panel that is gone.
-    if (document.activeElement === document.body) document.getElementById(buttonId)!.focus({ preventScroll: true });
+    if (focused) focusButton();
+    if (reading) keepLine(reading);
   };
 
   // Where there is no button for the panel, there is no shortcut either.
-  useShortcut("Backslash", toggle, () => !!document.getElementById(buttonId) && (!!dialog.current?.open || !document.querySelector("dialog[open]")));
+  useShortcut("Backslash", toggle, () => (desktop || !!document.getElementById(buttonId)) && (!!dialog.current?.open || !document.querySelector("dialog[open]")));
 
   const onClose = () => {
     setOpen(false);
-    // The user menu would stay open unseen, and take the next Escape.
-    dialog.current!.querySelector<HTMLElement>(":popover-open")?.hidePopover();
-    // Without a choice the focus goes to the button on the page now, which may not be the one that opened the dialog, or on a phone to the way back to the notes.
-    if (dialog.current!.returnValue !== picked) (document.getElementById(buttonId) ?? document.querySelector<HTMLElement>("main header a"))?.focus({ preventScroll: true });
+    hideMenu(dialog.current!);
+    // Without a choice the focus goes to the button on the page now, which may not be the one that opened the dialog.
+    if (dialog.current!.returnValue !== picked) focusButton();
   };
 
-  return { dialog, dockable, docked, expanded: docked || open, toggle, close, onClose };
+  return { dialog, dock, docked, expanded: docked || open, toggle, close, onClose };
 }
 
 export const PanelContext = createContext<ReturnType<typeof usePanelState>>(null!);
 
-/** At the left of the list's header. */
+/** The user menu would stay open unseen, and take the next Escape. */
+const hideMenu = (within: HTMLElement) => within.querySelector<HTMLElement>(":popover-open")?.hidePopover();
+
+/** The button for the panel or, on a page without one, what its header starts with: the way back, or the field of the find bar. */
+const focusButton = () =>
+  (document.getElementById(buttonId) ?? document.querySelector<HTMLElement>("main header :is(a, input)"))?.focus({ preventScroll: true });
+
+/** At the right of the docked panel's header, or without the dock at the left of the page's. */
 export function PanelButton() {
-  const { dockable, expanded, toggle } = useContext(PanelContext);
+  const desktop = useDesktop();
+  const { expanded, toggle } = useContext(PanelContext);
 
   return (
     <button
@@ -94,9 +109,9 @@ export function PanelButton() {
       aria-expanded={expanded}
       aria-keyshortcuts={isMac ? "Meta+\\" : "Control+\\"}
       // Docking takes no focus from an edit, and a dialog gives it back to the button, also in Safari, where a press does not focus one.
-      onMouseDown={(event) => dockable && event.preventDefault()}
+      onMouseDown={(event) => desktop && event.preventDefault()}
       onClick={(event) => {
-        if (!dockable) event.currentTarget.focus({ preventScroll: true });
+        if (!desktop) event.currentTarget.focus({ preventScroll: true });
         toggle();
       }}
       className={`${buttonClass("ghost", "icon")} flex-none pointer-coarse:min-w-11`}
@@ -106,8 +121,26 @@ export function PanelButton() {
   );
 }
 
+/** The panel beside the page, from md up. */
+export function PanelDock() {
+  const desktop = useDesktop();
+  const { dock, docked } = useContext(PanelContext);
+  if (!desktop) return null;
+
+  return (
+    // Hidden it stays, without any width, so that it can close and open in steps. It clips what is in it, which so
+    // keeps its width and does not rewrap.
+    <div ref={dock} inert={!docked} className="panel-dock sticky top-0 flex h-dvh w-54 flex-none justify-end overflow-clip inert:invisible inert:w-0">
+      <div className="w-54 flex-none border-r border-border">
+        <PanelContent dock />
+      </div>
+    </div>
+  );
+}
+
 export function PanelDialog() {
-  const { dialog, docked, close, onClose } = useContext(PanelContext);
+  const desktop = useDesktop();
+  const { dialog, close, onClose } = useContext(PanelContext);
 
   return (
     <dialog
@@ -118,15 +151,20 @@ export function PanelDialog() {
       onClick={(event) => (event.target === event.currentTarget || (event.target as Element).closest("a")) && close()}
       className="panel-dialog m-0 h-dvh max-h-none w-75 max-w-[84vw] flex-col overflow-hidden border-r border-border bg-panel text-text open:flex"
     >
-      {!docked && <PanelContent />}
+      {!desktop && <PanelContent />}
     </dialog>
   );
 }
 
-export function PanelContent() {
+/** `dock` is the panel beside the page, not the one in the dialog. */
+function PanelContent({ dock = false }: { dock?: boolean }) {
   const { notes, username, signOut } = useRoot();
   const { chosen, choose } = useFilter();
-  const { dialog } = useContext(PanelContext);
+  const { dialog, docked } = useContext(PanelContext);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  // The trash is a place of its own, with none of the notes in the list.
+  const listed = !useMatch("/trash");
   const uses = countTags(notes);
   // A chosen tag stays, to be seen as chosen, when it has lost its notes.
   const tags = [...new Set([...uses.keys(), ...chosen])]
@@ -135,6 +173,9 @@ export function PanelContent() {
   if (uses.has(untagged) || chosen.includes(untagged)) tags.push(untagged);
 
   const pick = (tag?: string) => {
+    // From another page the choice is made on arrival at the list, as an edit may keep the person where they are.
+    if (pathname !== "/") return navigate("/", { state: { choose: tag ?? null } });
+
     flushSync(() => choose(tag));
     if (!dialog.current?.open) return;
 
@@ -154,28 +195,35 @@ export function PanelContent() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* In the Mac app the buttons of the window lie here, and the room by them moves the window. */}
-      <div className="flex h-15 flex-none items-center px-5 app:h-3 window-buttons:h-13">
+      {/* In the Mac app the buttons of the window lie here, and the room by them moves the window. The dock keeps its height for its button. */}
+      <div className={`flex h-15 flex-none items-center pl-5 ${dock ? "pr-2" : "pr-5 app:h-3 window-buttons:h-13"}`}>
         <Link to="/" className="text-2xl font-semibold tracking-tight whitespace-nowrap app:hidden">
           witt
         </Link>
+        {docked && (
+          <span className="ml-auto flex">
+            <PanelButton />
+          </span>
+        )}
       </div>
 
       {/* Relative, so that its sr-only texts scroll in it and do not stretch the page. */}
       <nav aria-label="Places and tags" className="scroll-list relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
-        {tagRow("All notes", notes.length, chosen.length === 0, () => pick())}
+        {tagRow("All notes", notes.length, listed && chosen.length === 0, () => pick())}
         {tags.length > 0 && (
           <>
             <h2 className="px-3 pt-3 pb-1 text-xs font-medium text-faint">Tags</h2>
             <ul>
               {tags.map((tag) => (
-                <li key={tag}>{tagRow(nameOf(tag), uses.get(tag) ?? 0, chosen.includes(tag), () => pick(tag))}</li>
+                <li key={tag}>{tagRow(nameOf(tag), uses.get(tag) ?? 0, listed && chosen.includes(tag), () => pick(tag))}</li>
               ))}
             </ul>
           </>
         )}
       </nav>
 
+      {/* Without the dock it is said over the list, also while the panel closes. */}
+      {docked && <SyncStatus className="px-5" />}
       <div className="flex-none border-t border-border px-2 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
         <TrashLink />
         <UserMenu username={username} signOut={signOut} />
@@ -185,6 +233,32 @@ export function PanelContent() {
 }
 
 const tagRowLook = `${row} text-muted hover:text-text aria-[current=true]:bg-selected aria-[current=true]:font-medium aria-[current=true]:text-text aria-[current=true]:forced-colors:border aria-[current=true]:forced-colors:border-current`;
+
+/** The line being read in the text under the page header, and how to put it back where it was. */
+type Line = { text: Element; putBack: () => void };
+
+function holdLine(): Line | undefined {
+  if (window.scrollY === 0) return;
+
+  // The source of a note is in a field, which says no places: there the line keeps its share of the height, about.
+  const source = document.querySelector("main .markdown-box");
+  if (source) {
+    const box = source.getBoundingClientRect();
+    if (box.top >= line) return;
+
+    const share = (line - box.top) / box.height;
+    const putBack = () => {
+      const { top, height } = source.getBoundingClientRect();
+      // The person may have left the page meanwhile.
+      if (source.isConnected) window.scrollBy(0, top + share * height - line);
+    };
+    return { text: source, putBack };
+  }
+
+  const text = document.querySelector<HTMLElement>("main :is(article, .ProseMirror)");
+  const place = text && firstShown(text);
+  if (place) return { text, putBack: () => text.isConnected && scrollToPlace(text, place) };
+}
 
 const shownKey = "panel";
 

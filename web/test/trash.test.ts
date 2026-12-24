@@ -22,7 +22,6 @@ test("a note is deleted after a confirmation, listed in the trash and restored",
   await page.waitForURL(`${site}/`);
   await page.getByRole("link", { name: "Trash" }).click();
   await page.getByRole("heading", { name: "Trash" }).waitFor();
-  // The list of notes beside the page has the note again once it is restored.
   const deleted = page.getByRole("main").getByRole("listitem").filter({ hasText: "Thrown away" });
   await deleted.getByRole("button", { name: "Restore" }).click();
   await deleted.waitFor({ state: "detached" });

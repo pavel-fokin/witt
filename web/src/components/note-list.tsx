@@ -1,16 +1,12 @@
-import { NavLink } from "react-router";
-import { useRoot } from "../loaders";
+import { Link } from "react-router";
 import { useChangedSinceRead } from "../seen";
 import { groupByTime } from "../time";
 import { useFilteredNotes } from "./tag-filter";
 
-/** The notes by the time they changed, all or those with the chosen tags: rows in the column, or larger ones on a screen of their own. */
+/** The notes by the time they changed, all or those with the chosen tags: dense rows, or `large` ones for a phone. */
 export function NoteList({ large = false }: { large?: boolean }) {
-  const { notes } = useRoot();
   const found = useFilteredNotes();
   const isChanged = useChangedSinceRead();
-
-  if (notes.length === 0) return <p className="px-3 py-2 text-sm text-faint">No notes yet</p>;
 
   return (
     <>
@@ -21,10 +17,10 @@ export function NoteList({ large = false }: { large?: boolean }) {
           <ul>
             {items.map((note) => (
               <li key={note.id}>
-                <NavLink to={`/notes/${note.id}`} title={note.title} className={large ? largeRow : row}>
+                <Link to={`/notes/${note.id}`} title={note.title} className={large ? largeRow : row}>
                   <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere">{note.title}</span>
                   {isChanged(note) && <ChangedDot />}
-                </NavLink>
+                </Link>
               </li>
             ))}
           </ul>
@@ -36,9 +32,9 @@ export function NoteList({ large = false }: { large?: boolean }) {
 
 const largeRow = "flex min-h-12 items-center rounded-md px-3 py-1.5 text-base active:bg-selected";
 
-/** The open note is marked by background, text colour and weight. 16px on touch. */
+/** 16px on touch. */
 const row =
-  "flex min-h-11 items-center rounded-md px-3 py-1 text-base text-muted hover:bg-selected/60 hover:text-text pointer-fine:min-h-8 pointer-fine:py-1.5 pointer-fine:text-sm aria-[current=page]:bg-selected aria-[current=page]:font-medium aria-[current=page]:text-text aria-[current=page]:forced-colors:border aria-[current=page]:forced-colors:border-current";
+  "flex min-h-11 items-center rounded-md px-3 py-1 text-base text-muted hover:bg-selected/60 hover:text-text pointer-fine:min-h-8 pointer-fine:py-1.5 pointer-fine:text-sm";
 
 const ChangedDot = () => (
   <span title="New changes" className="ml-2 size-1.5 flex-none rounded-full bg-accent forced-colors:bg-[CanvasText]">

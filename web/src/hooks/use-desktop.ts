@@ -12,8 +12,8 @@ function atLeast(width: string) {
   return () => useSyncExternalStore(subscribe, matches, matches);
 }
 
-/** Tailwind's md breakpoint: room for a column beside the text. */
+/** Tailwind's md breakpoint: room for the panel beside the text. */
 export const useDesktop = atLeast("48rem");
 
-/** Tailwind's lg breakpoint: room for a column on both sides of the text. */
+/** Tailwind's lg breakpoint: room for the history beside the text too. */
 export const useWide = atLeast("64rem");

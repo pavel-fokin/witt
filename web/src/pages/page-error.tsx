@@ -5,7 +5,7 @@ import { SearchButton } from "../components/search";
 import { isNotFound } from "../loaders";
 import { NotFound } from "./not-found";
 
-/** A page that failed to load, inside the layout: the sidebar stays. */
+/** A page that failed to load, inside the layout: the panel stays. */
 export function PageError() {
   const error = useRouteError();
 

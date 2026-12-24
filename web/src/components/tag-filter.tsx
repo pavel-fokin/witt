@@ -1,6 +1,8 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useLocation } from "react-router";
 import type { NoteSummary } from "../api";
+import { useArrival } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
 import { cross, Icon } from "./icon";
 
@@ -35,10 +37,7 @@ export function FilterProvider({ children }: { children: React.ReactNode }) {
 
   const change = (chosen: string[], order = orderFrom(notes, chosen), made = choice.made) => {
     setChoice({ chosen, order, made });
-    // The column of notes scrolls on its own; on a phone the page is the list.
-    const column = document.querySelector("[data-list-scroll]");
-    if (column) column.scrollTop = 0;
-    else window.scrollTo(0, 0);
+    window.scrollTo(0, 0);
   };
 
   const choose = (tag?: string) => change(tag === undefined ? [] : [tag], undefined, choice.made + 1);
@@ -50,6 +49,25 @@ export function FilterProvider({ children }: { children: React.ReactNode }) {
   };
 
   return <Filter value={{ ...choice, choose, toggle }}>{children}</Filter>;
+}
+
+/**
+ * Makes a choice that was made on another page. It comes after ScrollRestoration, so the top it goes to wins over the place the list was left at. A step back
+ * or a reload makes no choice again.
+ */
+export function ChoiceOnArrival() {
+  const { choose } = useFilter();
+  const { choose: arrived } = useArrival();
+  const { key } = useLocation();
+
+  useLayoutEffect(() => {
+    if (arrived === undefined) return;
+
+    choose(arrived ?? undefined);
+    focusHeading();
+  }, [key]);
+
+  return null;
 }
 
 /** The first chosen tag, then the tags of its notes, by how many notes share them. A chosen one is in it even if none does. */
@@ -96,15 +114,15 @@ const headingId = "list-heading";
 export const focusHeading = () => document.getElementById(headingId)?.focus({ preventScroll: true });
 
 /** How many notes the list has, or that it has them all. The focus goes here after a choice. */
-export function ListHeading({ level: Level, className }: { level: "h1" | "h2"; className: string }) {
+export function ListHeading() {
   const { chosen } = useFilter();
   const count = countNotes(useFilteredNotes().length);
 
   return (
     <>
-      <Level id={headingId} tabIndex={-1} className={`min-w-0 truncate rounded-md px-1 font-semibold tracking-tight ${className}`}>
+      <h1 id={headingId} tabIndex={-1} className="min-w-0 truncate rounded-md px-1 text-xl font-semibold tracking-tight">
         {chosen.length > 0 ? count : "All notes"}
-      </Level>
+      </h1>
       <p role="status" className="sr-only">
         {count}
       </p>
@@ -145,7 +163,7 @@ export function TagRow() {
 
     const observer = new ResizeObserver(measure);
     observer.observe(row.current);
-    // A row that has just come, as after a visit to a note on a phone, shows the last chosen tag, clear of the fade.
+    // A row that has just come, as after a visit to a note, shows the last chosen tag, clear of the fade.
     if (seen.current !== row.current) {
       seen.current = row.current;
       const last = row.current.querySelector(`[data-tag="${chosen.at(-1)}"]`);
@@ -197,7 +215,7 @@ export function TagRow() {
             aria-disabled={faded || undefined}
             aria-label={on ? `Remove ${nameOf(tag)}` : `Narrow to ${all}, ${countNotes(count)}`}
             onClick={(event) => !faded && press(tag, event.currentTarget)}
-            className={`${chip} ${on ? "border-text bg-text text-bg" : "border-border text-muted not-aria-disabled:hover:border-faint aria-disabled:opacity-40 aria-disabled:forced-colors:border-[GrayText] aria-disabled:forced-colors:text-[GrayText]"}`}
+            className={`${chip} ${on ? "border-text bg-text text-bg" : "border-border text-muted not-aria-disabled:hover:border-faint not-aria-disabled:active:bg-selected aria-disabled:opacity-40 aria-disabled:forced-colors:border-[GrayText] aria-disabled:forced-colors:text-[GrayText]"}`}
           >
             <span className="max-w-48 truncate">{nameOf(tag)}</span>
             {/* The number and the cross take the same room. */}

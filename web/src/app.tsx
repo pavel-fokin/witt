@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Outlet, ScrollRestoration, useRouteError } from "react-router";
 import { LoadError } from "./components/load-error";
 import { SearchProvider } from "./components/search";
-import { FilterProvider } from "./components/tag-filter";
+import { ChoiceOnArrival, FilterProvider } from "./components/tag-filter";
 import { useAutoRevalidate } from "./hooks/use-auto-revalidate";
 import { useRoot } from "./loaders";
 import { startSeeing } from "./seen";
@@ -18,14 +18,15 @@ export default function App() {
     <SearchProvider>
       <FilterProvider>
         <Outlet />
+        {/* The list is at one place however the person comes back to it. */}
+        <ScrollRestoration getKey={({ pathname, key }) => (pathname === "/" ? pathname : key)} />
+        <ChoiceOnArrival />
       </FilterProvider>
-      {/* The list on a phone is at one place however the person comes back to it. */}
-      <ScrollRestoration getKey={({ pathname, key }) => (pathname === "/" ? pathname : key)} />
     </SearchProvider>
   );
 }
 
-/** Stands in for the whole page when even the list could not load; the sidebar is not there to keep. */
+/** Stands in for the whole page when even the list could not load; the panel is not there to keep. */
 export function RootError() {
   useAutoRevalidate(5000);
 

@@ -9,7 +9,7 @@ const variants: Record<Variant, string> = {
   primary: "bg-text font-semibold text-bg hover:bg-text/85",
   accent: "bg-accent font-semibold text-bg hover:bg-accent/85",
   secondary: "border border-border bg-surface text-text hover:border-muted",
-  ghost: "text-muted hover:bg-border/50 hover:text-text aria-pressed:bg-selected aria-pressed:text-text",
+  ghost: "text-muted hover:bg-border/50 hover:text-text active:bg-border/50 active:duration-0 aria-pressed:bg-selected aria-pressed:text-text",
 };
 
 const sizes: Record<Size, string> = {

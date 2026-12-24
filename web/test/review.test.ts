@@ -711,39 +711,43 @@ test("changes that come while the note is open are added to the count", async ()
 
 test("the dot of a note goes out when it is opened, and its changes stay new", async () => {
   const id = create("Dotted\n\nbody");
-  const other = create("Other\n\nbody");
   await read(id);
-  await read(other);
+  await page.goto(site);
 
-  const dot = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"] [title="New changes"]`);
+  const row = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"]`);
+  const dot = row.locator('[title="New changes"]');
+  await row.waitFor();
   assert.equal(await dot.count(), 0);
   agent(id, "Dotted\n\nbody changed");
   // The page asks for the notes every few seconds.
   await dot.waitFor({ timeout: 12_000 });
 
-  await page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"]`).click();
+  await row.click();
   await page.locator("article .note-text").waitFor();
-  await dot.waitFor({ state: "detached" });
   await counter().waitFor();
   assert.ok(await unread());
+  await page.getByRole("link", { name: "Notes", exact: true }).click();
+  await row.waitFor();
+  assert.equal(await dot.count(), 0);
 });
 
 test("a change of a note never opened here gives it a dot and a count", async () => {
   const id = create("Unopened\n\nbody");
   agent(id, "Unopened\n\nbody before the list");
-  const other = create("Other\n\nbody");
-  const dot = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"] [title="New changes"]`);
-  await read(other);
+  const row = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"]`);
+  const dot = row.locator('[title="New changes"]');
+  await page.goto(site);
+  await row.waitFor();
   await page.waitForLoadState("networkidle");
   assert.equal(await dot.count(), 0);
 
   agent(id, "Unopened\n\nbody after the list");
   await dot.waitFor({ timeout: 12_000 });
   // It is not forgotten with the page.
-  await read(other);
+  await page.goto(site);
   await dot.waitFor();
 
-  await page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"]`).click();
+  await row.click();
   await counter().waitFor();
   assert.equal(await count(), "1 change");
   await open();
@@ -757,7 +761,10 @@ test("a change of the note on screen gives a new count and no dot", async () => 
   await counter().waitFor({ timeout: 12_000 });
   assert.ok(await unread());
   await page.waitForTimeout(500);
-  assert.equal(await page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"] [title="New changes"]`).count(), 0);
+  await page.getByRole("link", { name: "Notes", exact: true }).click();
+  const row = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"]`);
+  await row.waitFor();
+  assert.equal(await row.locator('[title="New changes"]').count(), 0);
 });
 
 test("a review starts at the latest change, and the steps go in the order of the text", async () => {

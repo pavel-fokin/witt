@@ -19,12 +19,15 @@ export function caretAt(root: HTMLElement, x: number, y: number): Caret | undefi
   if (point && root.contains(point.node)) return caretOf(root, point.node, point.offset);
 }
 
-/** The place of the first line on screen, under the page header. */
-export function firstSeen(root: HTMLElement | null): Caret | undefined {
-  if (!root) return;
-
+/** The place of the first line on screen, under the page header, in the text as the page shows it. */
+export function firstShown(root: HTMLElement): Caret | undefined {
   const { left, top } = root.getBoundingClientRect();
-  const place = caretAt(root, left + 1, Math.max(top + 14, 80));
+  return caretAt(root, left + 1, Math.max(top + 14, 80));
+}
+
+/** The same place in the text of the note, to go to on another page. */
+export function firstSeen(root: HTMLElement | null): Caret | undefined {
+  const place = root && firstShown(root);
   if (!place) return;
 
   // What a version shows as removed is not in its text.
