@@ -862,6 +862,10 @@ for (const width of [320, 390]) {
     const inside = async () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     const header = await page.locator("header button, header a").evaluateAll((all) => all.map((element) => element.getBoundingClientRect()).filter(({ width }) => width > 1).map(({ left, right, height }) => ({ left, right, height })));
     assert.ok(header.every(({ left, right, height }) => left >= 0 && right <= width && height >= 44), JSON.stringify(header));
+    // None over another: the way back, the counter, the new note and the actions.
+    assert.equal(header.length, 4);
+    header.sort((a, b) => a.left - b.left);
+    assert.ok(header.every(({ left }, i) => i === 0 || left >= header[i - 1].right), JSON.stringify(header));
     assert.ok(await inside());
 
     await counter().tap();

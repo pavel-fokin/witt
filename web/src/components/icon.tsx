@@ -8,7 +8,7 @@ export function Icon({ d, className = "size-4" }: { d: string; className?: strin
 }
 
 export const panel = "M2.5 3h11v10h-11zM6.2 3v10";
-export const plus = "M8 3v10M3 8h10";
+export const compose = "M8 3H4a1.5 1.5 0 0 0-1.5 1.5V12A1.5 1.5 0 0 0 4 13.5h7.5A1.5 1.5 0 0 0 13 12V8M12.2 2.3a1.06 1.06 0 0 1 1.5 1.5L8.5 9l-2 .5.5-2z";
 export const search = "M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM10.5 10.5 13.5 13.5";
 export const eye = "M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z";
 export const ellipsis = "M3 8h.01M8 8h.01M13 8h.01";

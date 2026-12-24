@@ -1,16 +1,15 @@
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { getNotes, HttpError, type NoteSummary } from "../api";
-import { isMac, useShortcut } from "../hooks/use-shortcut";
+import { useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { formatDay } from "../time";
 import { cross, Icon, search } from "./icon";
 import { Button } from "./ui/button";
-import { ToolbarButton } from "./ui/toolbar-button";
 
-const OpenSearch = createContext(() => {});
+export const OpenSearch = createContext(() => {});
 
-/** The search panel and, for the pages inside, the way to open it. The panel stays mounted, so it keeps the last query. */
+/** The search and, for the panel inside, the way to open it. It stays mounted, so it keeps the last query. */
 export function SearchProvider({ children }: { children: React.ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -39,16 +38,6 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         <Panel open={open} input={input} close={() => dialog.current?.close()} />
       </dialog>
     </OpenSearch>
-  );
-}
-
-export function SearchButton() {
-  const open = useContext(OpenSearch);
-
-  return (
-    <ToolbarButton label="Search" shortcut={isMac ? "⌘K" : "Ctrl+K"} aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"} onClick={open}>
-      <Icon d={search} />
-    </ToolbarButton>
   );
 }
 

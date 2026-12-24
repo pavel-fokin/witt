@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import { useDesktop } from "../hooks/use-desktop";
-import { chevron, Icon } from "./icon";
+import { chevron, compose, Icon } from "./icon";
 import { PanelButton, PanelContext } from "./panel";
 import { buttonClass } from "./ui/button";
 
@@ -61,6 +61,14 @@ export function Back({ to, label, short }: { to: string; label: string; short?: 
 /** The way to the list of notes. */
 export function BackToNotes({ short }: { short?: boolean }) {
   return <Back to="/" label="Notes" short={short} />;
+}
+
+export function NewNoteLink() {
+  return (
+    <Link to="/new" aria-label="New note" title="New note" className={`${buttonClass("ghost", "icon")} pointer-coarse:min-w-11`}>
+      <Icon d={compose} />
+    </Link>
+  );
 }
 
 /** The column of a page's content: 640px of text from md up, centred in what the panel leaves. */

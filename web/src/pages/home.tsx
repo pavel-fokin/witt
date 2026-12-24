@@ -1,10 +1,9 @@
 import { useContext } from "react";
 import { Link } from "react-router";
-import { Icon, plus } from "../components/icon";
+import { compose, Icon } from "../components/icon";
 import { NoteList } from "../components/note-list";
-import { column, listColumn, PageHeader, PageTitle } from "../components/page-header";
+import { column, listColumn, NewNoteLink, PageHeader, PageTitle } from "../components/page-header";
 import { PanelButton, PanelContext } from "../components/panel";
-import { SearchButton } from "../components/search";
 import { SyncStatus } from "../components/sync-status";
 import { ListHeading, TagRow, useFilter } from "../components/tag-filter";
 import { buttonClass } from "../components/ui/button";
@@ -31,14 +30,7 @@ export function Home() {
             <ListHeading />
           </>
         }
-        actions={
-          <>
-            <SearchButton />
-            <Link to="/new" aria-label="New note" title="New note" className={`${buttonClass("ghost", "icon")} pointer-coarse:min-w-11`}>
-              <Icon d={plus} />
-            </Link>
-          </>
-        }
+        actions={<NewNoteLink />}
       />
       {/* Stays under the header as the list scrolls. */}
       <div className={`sticky top-[calc(var(--seen-top)+3.75rem)] z-5 bg-bg ${listColumn}`}>
@@ -56,7 +48,7 @@ export function Home() {
         <div className={`flex flex-1 flex-col items-start gap-4 ${desktop ? column : "px-4 pt-3"}`}>
           <PageTitle>No notes yet</PageTitle>
           <Link to="/new" className={buttonClass("primary")}>
-            <Icon d={plus} />
+            <Icon d={compose} />
             New note
           </Link>
         </div>

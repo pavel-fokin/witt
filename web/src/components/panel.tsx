@@ -5,7 +5,8 @@ import { firstShown, scrollToPlace } from "../caret";
 import { useDesktop } from "../hooks/use-desktop";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
-import { Icon, panel } from "./icon";
+import { Icon, panel, search } from "./icon";
+import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
 import { countTags, focusHeading, nameOf, untagged, useFilter } from "./tag-filter";
 import { TrashLink } from "./trash-link";
@@ -19,7 +20,7 @@ const line = 80;
 const picked = "picked";
 
 /**
- * The panel of tags, the trash and the user menu. From md up it is docked at the left of every page, unless the person
+ * The panel of the search, the tags, the trash and the user menu. From md up it is docked at the left of every page, unless the person
  * has hidden it; below md it is a dialog over the page.
  */
 export function usePanelState() {
@@ -163,6 +164,7 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   const { dialog, docked } = useContext(PanelContext);
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const openSearch = useContext(OpenSearch);
   // The trash is a place of its own, with none of the notes in the list.
   const listed = !useMatch("/trash");
   const uses = countTags(notes);
@@ -172,15 +174,27 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
     .sort((a, b) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0) || a.localeCompare(b));
   if (uses.has(untagged) || chosen.includes(untagged)) tags.push(untagged);
 
+  /** Closes the dialog, if the panel is in it, and says where the focus goes from there. */
+  const leaveDialog = (focus: () => void) => {
+    if (!dialog.current?.open) return;
+
+    dialog.current.close(picked);
+    focus();
+  };
+
   const pick = (tag?: string) => {
     // From another page the choice is made on arrival at the list, as an edit may keep the person where they are.
     if (pathname !== "/") return navigate("/", { state: { choose: tag ?? null } });
 
     flushSync(() => choose(tag));
-    if (!dialog.current?.open) return;
+    leaveDialog(focusHeading);
+  };
 
-    dialog.current.close(picked);
-    focusHeading();
+  // Below md the search takes the place of the dialog, in the same press, or iOS shows no keyboard for the field. The
+  // focus goes to the panel button first: the search gives it back there when it closes without a choice.
+  const goToSearch = () => {
+    leaveDialog(focusButton);
+    openSearch();
   };
 
   const tagRow = (label: string, count: number, current: boolean, onClick: () => void) => (
@@ -205,6 +219,24 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
             <PanelButton />
           </span>
         )}
+      </div>
+
+      {/* Outside what scrolls, so that it stays in place. */}
+      <div className="flex-none px-2">
+        <button
+          type="button"
+          aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+          // An edit keeps the focus, and has it back when the search closes.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={goToSearch}
+          className={`${row} text-muted hover:text-text`}
+        >
+          <Icon d={search} />
+          <span className="flex-1 text-left">Search</span>
+          <kbd aria-hidden className="hidden font-sans text-xs text-faint pointer-fine:inline">
+            {isMac ? "⌘K" : "Ctrl+K"}
+          </kbd>
+        </button>
       </div>
 
       {/* Relative, so that its sr-only texts scroll in it and do not stretch the page. */}

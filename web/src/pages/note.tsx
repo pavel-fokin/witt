@@ -8,10 +8,9 @@ import { Editor } from "../components/editor";
 import { FindBar, findShortcut, useFind } from "../components/find-bar";
 import { ellipsis, Icon } from "../components/icon";
 import { Markdown } from "../components/markdown";
-import { column, PageHeader } from "../components/page-header";
+import { column, NewNoteLink, PageHeader } from "../components/page-header";
 import { Reads } from "../components/reads";
 import { holdLines, ReviewButton, ReviewPanel } from "../components/review";
-import { SearchButton } from "../components/search";
 import { buttonClass } from "../components/ui/button";
 import { menuClass } from "../components/ui/menu";
 import { ToolbarButton } from "../components/ui/toolbar-button";
@@ -270,7 +269,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
                 onClick={toggleReview}
               />
             )}
-            <SearchButton />
+            <NewNoteLink />
             <ToolbarButton ref={actionsButton} label="More actions" popoverTarget={actionsId}>
               <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
             </ToolbarButton>

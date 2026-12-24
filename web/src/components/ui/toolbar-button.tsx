@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Button } from "./button";
 
-type Props = Pick<React.ComponentProps<"button">, "children" | "onClick" | "popoverTarget" | "aria-keyshortcuts" | "ref"> & {
+type Props = Pick<React.ComponentProps<"button">, "children" | "onClick" | "popoverTarget" | "ref"> & {
   label: string;
   shortcut?: string;
 };
