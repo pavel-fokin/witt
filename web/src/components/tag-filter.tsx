@@ -101,6 +101,14 @@ export function useFilteredNotes(): NoteSummary[] {
 /** Where the chosen tags are among the saved views. */
 export const useViews = () => placeAmong(useRoot().views, useFilter().chosen);
 
+/** What the list is called: by its view, or as all notes. Tags that are no view give it no name. */
+export function useListName(): string | undefined {
+  const { chosen } = useFilter();
+  const { current } = useViews();
+
+  return chosen.length === 0 ? "All notes" : current?.name;
+}
+
 /** A note without tags counts under `untagged`. */
 export function countTags(notes: NoteSummary[]): Map<string, number> {
   const uses = new Map<string, number>();
@@ -129,15 +137,15 @@ export const focusHeading = () => moveFocus(document.getElementById(headingId));
 
 /** The name of the view, how many notes the list has, or that it has them all. The focus goes here after a choice. */
 export function ListHeading() {
-  const { chosen } = useFilter();
   const { current } = useViews();
+  const name = useListName();
   const found = useFilteredNotes().length;
   const count = countNotes(found);
 
   return (
     <>
       <h1 id={headingId} tabIndex={-1} className="min-w-0 truncate rounded-md px-1 text-xl font-semibold tracking-tight">
-        {current ? current.name : chosen.length > 0 ? count : "All notes"}
+        {name ?? count}
       </h1>
       {current && (
         <span aria-hidden className="flex-none text-sm text-faint tabular-nums">

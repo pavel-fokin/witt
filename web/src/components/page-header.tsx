@@ -6,6 +6,7 @@ import { useRoot } from "../loaders";
 import { linkText } from "../note-links";
 import { chevron, compose, Icon } from "./icon";
 import { PanelButton, PanelContext } from "./panel";
+import { useListName } from "./tag-filter";
 import { buttonClass } from "./ui/button";
 import { IconButton, wideIconClass } from "./ui/icon-button";
 
@@ -73,12 +74,13 @@ export function Back({ to, label, name, short, onClick }: BackProps) {
   );
 }
 
-/** The way back: to the note whose link opened this page or, without one, to the list of notes. */
+/** The way back: to the note whose link opened this page or, without one, to the list, by its name if it has one. */
 export function WayBack({ short }: { short?: boolean }) {
   const { notes } = useRoot();
   const from = useCameFrom();
   const navigate = useNavigate();
   const { state } = useNavigation();
+  const listName = useListName() ?? "Notes";
   const source = notes.find((note) => note.id === from);
   const title = source && (linkText(source.title) || "Untitled");
 
@@ -94,7 +96,7 @@ export function WayBack({ short }: { short?: boolean }) {
   const link = title ? (
     <Back to={`/notes/${from}`} label={title} name={`Back to ${title}`} short={short} onClick={stepBack} />
   ) : (
-    <Back to="/" label="Notes" short={short} />
+    <Back to="/" label={listName} name={`Back to ${listName}`} short={short} />
   );
   if (short) return link;
 

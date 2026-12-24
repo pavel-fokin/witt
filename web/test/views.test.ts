@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { cli, create, openPage, page, press, read, site, type } from "./helpers.ts";
-import { boxOf, button, chip, desktop, dialog, fill, focusIs, heading, offered, phone, places, tag } from "./list-helpers.ts";
+import { back, boxOf, button, chip, desktop, dialog, fill, focusIs, heading, offered, phone, places, tag } from "./list-helpers.ts";
 
 const saveButton = () => page.getByRole("button", { name: "Save view", exact: true });
 const actions = () => page.getByRole("button", { name: "View actions" });
@@ -273,6 +273,20 @@ test("a view without notes stays, and one deleted elsewhere leaves the choice", 
   await api("DELETE", `/${id}`);
   await heading("0 notes").waitFor();
   await chip("Remove leaving").waitFor();
+});
+
+test("the way back from a note has the name of the view it leads to", async () => {
+  fill([[2, "named"]]);
+  await make(["By name", "named"]);
+  await phone();
+  await page.goto(site);
+  await button().click();
+  await view("By name").click();
+  await page.getByRole("link", { name: "named 1", exact: true }).click();
+  await page.locator("article .note-text").waitFor();
+  assert.equal(await back("By name").textContent(), "By name");
+  await back("By name").click();
+  await heading("By name").waitFor();
 });
 
 test("a view opens from a note, and the untagged notes are no view", async () => {

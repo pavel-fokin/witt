@@ -19,7 +19,8 @@ export const focused = () => page.evaluate(() => document.activeElement?.getAttr
 export const focusIs = (name: string) =>
   page.waitForFunction((name) => (document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent) === name, name);
 
-export const back = () => page.getByRole("link", { name: "Notes", exact: true });
+/** The way back to a note, or to the list by its name. */
+export const back = (to = "All notes") => page.getByRole("link", { name: `Back to ${to}`, exact: true });
 
 /** Until the docked panel has stopped moving. */
 export const settled = () => page.waitForFunction(() => document.querySelector(".panel-dock")!.getAnimations().length === 0);

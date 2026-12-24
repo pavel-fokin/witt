@@ -137,7 +137,7 @@ test("on a phone a note has the way back to the notes", async () => {
   const id = create("Way back\n\ntext");
   await phone();
   await read(id);
-  await page.getByRole("link", { name: "Notes", exact: true }).click();
+  await back().click();
   await heading("All notes").waitFor();
 });
 
@@ -169,7 +169,7 @@ test("from md up the way back returns to the same place and the same tags", asyn
 
   await last.click();
   await page.locator("article .note-text").waitFor();
-  await back().click();
+  await back("Notes").click();
   await chip("Remove returned").waitFor();
   await page.waitForFunction((y) => window.scrollY === y, before);
 });
@@ -207,7 +207,7 @@ test("a tag chosen in a note opens the list at its top, and the list keeps its n
   assert.notEqual(before, old);
   await next.click();
   await page.locator("article .note-text").waitFor();
-  await back().click();
+  await back("Notes").click();
   await chip("Remove chosen").waitFor();
   await page.waitForFunction((y) => window.scrollY === y, before);
 

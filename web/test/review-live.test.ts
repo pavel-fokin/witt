@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create, page, read, site } from "./helpers.ts";
+import { back } from "./list-helpers.ts";
 import { agent, changed, close, count, counter, current, noAnchoring, open, panel, paragraphs, places, poll, position, reason, unread } from "./review-helpers.ts";
 
 test("a change that comes during a review joins it, the current place stays, and it is viewed", async () => {
@@ -53,7 +54,7 @@ test("the dot of a note goes out when it is opened, and its changes stay new", a
   await page.locator("article .note-text").waitFor();
   await counter().waitFor();
   assert.ok(await unread());
-  await page.getByRole("link", { name: "Notes", exact: true }).click();
+  await back().click();
   await row.waitFor();
   assert.equal(await dot.count(), 0);
 });
@@ -88,7 +89,7 @@ test("a change of the note on screen gives a new count and no dot", async () => 
   await counter().waitFor({ timeout: 12_000 });
   assert.ok(await unread());
   await page.waitForTimeout(500);
-  await page.getByRole("link", { name: "Notes", exact: true }).click();
+  await back().click();
   const row = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"]`);
   await row.waitFor();
   assert.equal(await row.locator('[title="New changes"]').count(), 0);

@@ -397,7 +397,7 @@ test("in the trash only Trash is marked as current", async () => {
   await page.getByRole("heading", { name: "Trash" }).waitFor();
   assert.equal(await places().locator("[aria-current]").count(), 0);
   assert.equal(await page.getByRole("link", { name: "Trash" }).getAttribute("aria-current"), "page");
-  await back().click();
+  await back("Notes").click();
   await chip("Remove binned").waitFor();
 });
 

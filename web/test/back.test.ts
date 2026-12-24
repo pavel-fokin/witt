@@ -2,12 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, contentOf, create, page, press, read, site, text, toEnd, type } from "./helpers.ts";
-import { button, desktop, dialog, focusIs, heading, phone, scrolled, back as toNotes } from "./list-helpers.ts";
+import { button, desktop, dialog, focusIs, heading, phone, scrolled, back as backTo } from "./list-helpers.ts";
 import { agent, close, count, open, paragraphs, unread } from "./review-helpers.ts";
 
 const linkTo = (id: string, name: string) => `[${name}](witt://notes/${id})`;
 const follow = (name: string) => page.locator("article").getByRole("link", { name, exact: true }).click();
-const backTo = (title: string) => page.getByRole("link", { name: `Back to ${title}`, exact: true });
 
 test("links lead on from note to note, and each step back returns to the place left, also after a reload", async () => {
   const filler = paragraphs(40).join("\n\n");
@@ -38,7 +37,7 @@ test("links lead on from note to note, and each step back returns to the place l
   await backTo("First note").click();
   await page.waitForURL(`${site}/notes/${a}`);
   await isAt(inFirst);
-  await toNotes().waitFor();
+  await backTo().waitFor();
   // A step back, and no new entry.
   await page.goForward();
   await page.waitForURL(`${site}/notes/${b}`);
@@ -61,12 +60,12 @@ test("a link of a note to itself keeps the way back there was, and makes none", 
   await page.goto(site);
   await read(a);
   await follow("here again");
-  await toNotes().waitFor();
+  await backTo().waitFor();
 
   await page.goto(`${site}/notes/${a}/revisions/2`);
   await follow("here again");
   await page.waitForURL(`${site}/notes/${a}`);
-  await toNotes().waitFor();
+  await backTo().waitFor();
 });
 
 test("the way back from an edit saves the text on the way", async () => {
@@ -179,7 +178,7 @@ for (const [device, widths, smallest] of [["a phone", [320, 360, 390], 44], ["th
     };
     const fromList = async (id: string) => {
       await read(id);
-      await toNotes().waitFor();
+      await backTo().waitFor();
       await count();
     };
     const fromSource = async (length: number) => {
