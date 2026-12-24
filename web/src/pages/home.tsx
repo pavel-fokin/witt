@@ -2,11 +2,12 @@ import { useContext } from "react";
 import { Link } from "react-router";
 import { compose, Icon } from "../components/icon";
 import { NoteList } from "../components/note-list";
-import { column, listColumn, NewNoteLink, PageHeader, PageTitle } from "../components/page-header";
+import { column, listColumn, PageHeader, PageTitle } from "../components/page-header";
 import { PanelContext } from "../components/panel";
 import { SyncStatus } from "../components/sync-status";
 import { ListHeading, TagRow, useFilter } from "../components/tag-filter";
 import { buttonClass } from "../components/ui/button";
+import { ViewActions, ViewRow } from "../components/views";
 import { useDesktop } from "../hooks/use-desktop";
 import { useRoot } from "../loaders";
 
@@ -22,12 +23,13 @@ export function Home() {
 
   return (
     <>
-      <PageHeader title="Notes" back={<ListHeading />} actions={<NewNoteLink />} />
+      <PageHeader title="Notes" back={<ListHeading />} actions={<ViewActions />} />
       {/* Stays under the header as the list scrolls. */}
       <div className={`sticky top-[calc(var(--seen-top)+3.75rem)] z-5 bg-bg ${listColumn}`}>
         {!docked && <SyncStatus className="px-5 md:px-3" />}
         <TagRow />
       </div>
+      <ViewRow />
       {notes.length > 0 ? (
         <nav
           aria-label="Notes"

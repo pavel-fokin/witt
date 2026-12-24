@@ -160,7 +160,7 @@ func (w *witt) contents(id string) []string {
 	return all
 }
 
-// state is the events and the notes, to compare one witt with another.
+// state is the events, the notes and the views, to compare one witt with another.
 func (w *witt) state() string {
 	w.t.Helper()
 	events := w.events()
@@ -172,6 +172,11 @@ func (w *witt) state() string {
 	for _, note := range w.notes() {
 		fmt.Fprintf(&out, "%+v\n", note)
 	}
+	views, err := w.db.SavedViews(w.t.Context(), w.user())
+	w.must(err)
+	for _, view := range views {
+		fmt.Fprintf(&out, "%+v\n", view)
+	}
 	return out.String()
 }
 
@@ -180,6 +185,9 @@ func (w *witt) sameAsBuilt() error {
 	w.t.Helper()
 	built := map[uuid.UUID]core.Note{}
 	for _, event := range w.events() {
+		if event.SubjectType == core.SubjectView {
+			continue
+		}
 		note, err := core.Apply(built[event.SubjectID], event)
 		if err != nil {
 			return err

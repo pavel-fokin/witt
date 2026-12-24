@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, contentOf, create, edit, openPage, page, press, read, site, type } from "./helpers.ts";
-import { back, boxOf, button, chip, chips, desktop, fill, focused, focusIs, heading, offered, phone, places, scrolled, settled, shortcut, tag } from "./list-helpers.ts";
+import { back, boxOf, button, chip, chips, desktop, fill, focused, focusIs, heading, moreTags, offered, phone, places, scrolled, settled, shortcut, tag } from "./list-helpers.ts";
 
 const list = () => page.getByRole("navigation", { name: "Notes" });
 
@@ -81,6 +81,7 @@ test("the page is never wider than the window, and many tags do not stretch it",
     assert.equal(await wider(), 0, `${width}`);
 
     if (width < 768) await button().click();
+    await moreTags().click();
     await tag("many0").waitFor();
     const scrolls = await places().evaluate((nav) => nav.scrollHeight > nav.clientHeight);
     assert.ok(scrolls, "the tags fit in the panel, so this checks nothing");
@@ -229,6 +230,7 @@ test("a tag chosen during an edit saves it first", async () => {
   await desktop();
   await edit(id);
   await type(" and after");
+  await moreTags().click();
   await tag("saving").click();
   await chip("Remove saving").waitFor();
   assert.match(contentOf(id), /before and after/);
@@ -241,6 +243,7 @@ test("a tag chosen during an edit that cannot be saved changes nothing", async (
   await edit(id);
   await press("ControlOrMeta+a");
   await press("Backspace");
+  await moreTags().click();
   await tag("refused").click();
 
   await page.getByRole("alert").filter({ hasText: "A note cannot be empty." }).waitFor();

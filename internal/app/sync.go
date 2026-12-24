@@ -125,6 +125,12 @@ func (a *App) take(ctx context.Context, s core.Store, user core.User, event core
 	if err := event.Check(); err != nil {
 		return "", fmt.Errorf("%w (%v)", ErrNeedsUpdate, err)
 	}
+	if event.SubjectType == core.SubjectView {
+		if err := s.RecordView(ctx, event); err != nil {
+			return "", err
+		}
+		return "", s.SetNumber(ctx, event.ID, seq, receipt)
+	}
 
 	note, err := s.NoteByID(ctx, event.SubjectID)
 	found := err == nil

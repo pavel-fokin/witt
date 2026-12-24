@@ -92,6 +92,19 @@ export const getReads = (id: string, signal?: AbortSignal) => get<ReadCount[]>(`
 /** Says that the person has read a revision of a note. */
 export const recordRead = (id: string, revision: number) => request<null>("POST", `/notes/${encodeURIComponent(id)}/reads`, { revision });
 
+/** A named choice of tags. It shows the notes that have them all. */
+export type SavedView = { id: string; name: string; tags: string[] };
+
+/** In the order in which they were first saved. */
+export const getViews = (signal?: AbortSignal) => get<SavedView[]>("/views", signal);
+
+export const createView = (view: Omit<SavedView, "id">) => request<SavedView>("POST", "/views", view);
+
+/** Gives the view this name and these tags. A deleted one is back, in the place it had. */
+export const updateView = ({ id, name, tags }: SavedView) => request<SavedView>("PUT", `/views/${id}`, { name, tags });
+
+export const deleteView = (id: string) => request<null>("DELETE", `/views/${id}`);
+
 export const createNote = (input: NoteInput) => request<Note>("POST", "/notes", input);
 
 /**

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, create, edit, page, press, read, site, text, type } from "./helpers.ts";
-import { back, boxOf, button, chip, chips, desktop, dialog, fill, focused, focusIs, heading, phone, places, scrolled, settled, shortcut, tag } from "./list-helpers.ts";
+import { back, boxOf, button, chip, chips, desktop, dialog, fill, focused, focusIs, heading, moreTags, phone, places, scrolled, settled, shortcut, tag } from "./list-helpers.ts";
 
 /** The first character of the first line under the header, and how far from the top it is. */
 const firstLine = () =>
@@ -473,4 +473,38 @@ test("in the Mac app the tools of an edit and the find bar lie over the text wit
   await page.locator("article p").last().dblclick();
   await page.locator(".ProseMirror").waitFor();
   assert.equal(await right(page.getByRole("button", { name: "Done" })), await right(page.locator(".ProseMirror")));
+});
+
+test("the list of tags is short until it is opened, and shows a chosen tag either way", async () => {
+  // More of them than of any other tag in these tests.
+  const common = Array.from({ length: 8 }, (_, i) => `common${i}`);
+  const ids = [...fill([[40, common.join(" ")]]), ...fill([[1, "zz-rare"]])];
+  const names = () => places().getByRole("list", { name: "Tags" }).getByRole("button").evaluateAll((rows) => rows.map((row) => row.firstElementChild!.textContent));
+  const less = () => places().getByRole("button", { name: "Show less tags" });
+  await desktop();
+  await page.goto(site);
+
+  const short = common.map((name) => `#${name}`);
+  await moreTags().waitFor();
+  assert.deepEqual(await names(), short);
+  assert.equal(await moreTags().getAttribute("aria-expanded"), "false");
+  const hidden = parseInt((await moreTags().textContent())!);
+
+  await moreTags().focus();
+  await press("Enter");
+  await less().waitFor();
+  const all = await names();
+  assert.equal(all.length, short.length + hidden);
+  // The focus is on the first tag that came.
+  assert.ok((await focused())!.startsWith(all[short.length]));
+
+  await tag("zz-rare").click();
+  await less().click();
+  assert.deepEqual(await names(), [...short, "#zz-rare"]);
+  assert.equal(await tag("zz-rare").getAttribute("aria-current"), "true");
+  assert.equal(parseInt((await moreTags().textContent())!), hidden - 1);
+
+  await tag("All notes").click();
+  assert.deepEqual(await names(), short);
+  for (const id of ids) cli(["write", id], "No tag");
 });

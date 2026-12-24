@@ -9,7 +9,7 @@ import { useRoot } from "../loaders";
 import { Icon, panel, search } from "./icon";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
-import { countTags, focusHeading, nameOf, untagged, useFilter } from "./tag-filter";
+import { countTags, focusHeading, nameOf, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
 import { TrashLink } from "./trash-link";
 import { IconButton, wideIconClass } from "./ui/icon-button";
 import { row, UserMenu } from "./user-menu";
@@ -21,7 +21,7 @@ const line = 80;
 const picked = "picked";
 
 /**
- * The panel of the search, the tags, the trash and the user menu. From md up it is docked at the left of every page, unless the person
+ * The panel of the search, the views, the tags, the trash and the user menu. From md up it is docked at the left of every page, unless the person
  * has hidden it; below md it is a dialog over the page.
  */
 export function usePanelState() {
@@ -163,18 +163,31 @@ export function PanelDialog() {
 function PanelContent({ dock = false }: { dock?: boolean }) {
   const { notes, username, signOut } = useRoot();
   const { chosen, choose } = useFilter();
+  const { top, parent, current } = useViews();
   const { dialog, docked } = useContext(PanelContext);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const openSearch = useContext(OpenSearch);
+  const [all, setAll] = useState(false);
+  const tagList = useRef<HTMLUListElement>(null);
   // The trash is a place of its own, with none of the notes in the list.
   const listed = !useMatch("/trash");
   const uses = countTags(notes);
+  // The tags of the view are told by its own row.
+  const isChosen = (tag: string) => chosen.includes(tag) && !(current ?? parent)?.tags.includes(tag);
   // A chosen tag stays, to be seen as chosen, when it has lost its notes.
-  const tags = [...new Set([...uses.keys(), ...chosen])]
+  const tags = [...new Set([...uses.keys(), ...chosen.filter(isChosen)])]
     .filter((tag) => tag !== untagged)
     .sort((a, b) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0) || a.localeCompare(b));
-  if (uses.has(untagged) || chosen.includes(untagged)) tags.push(untagged);
+  // A chosen tag is seen also in the short list. One tag beyond it takes no more room than "1 more".
+  const long = tags.length > often + 1;
+  const shown = long && !all ? tags.filter((tag, place) => place < often || isChosen(tag)) : tags;
+
+  /** The button goes below the tags that come, so the focus goes to the first of them. */
+  const toggleAll = () => {
+    flushSync(() => setAll(!all));
+    if (!all) moveFocus(tagList.current!.querySelectorAll("button")[tags.findIndex((tag) => !shown.includes(tag))], false);
+  };
 
   /** Closes the dialog, if the panel is in it, and says where the focus goes from there. */
   const leaveDialog = (focus: () => void) => {
@@ -184,15 +197,15 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
     focus();
   };
 
-  const pick = (tag?: string) => {
+  const pick = (tags: string[]) => {
     // From another page the choice is made on arrival at the list, as an edit may keep the person where they are.
     if (pathname !== "/") {
       // Closed first, or the heading of the list could not take the focus.
       dialog.current?.close(picked);
-      return navigate("/", { state: { choose: tag ?? null } });
+      return navigate("/", { state: { choose: tags } });
     }
 
-    flushSync(() => choose(tag));
+    flushSync(() => choose(tags));
     leaveDialog(focusHeading);
   };
 
@@ -203,12 +216,11 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
     openSearch();
   };
 
-  const tagRow = (label: string, count: number, current: boolean, onClick: () => void) => (
-    <button type="button" aria-current={current || undefined} onClick={onClick} className={tagRowLook}>
+  const placeRow = (label: React.ReactNode, count: number, current: boolean, onClick: () => void, look = "") => (
+    <button type="button" aria-current={current || undefined} onClick={onClick} className={`${placeRowLook} ${look}`}>
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       <span className="font-normal text-faint tabular-nums">
-        {count}
-        <span className="sr-only">{count === 1 ? " note" : " notes"}</span>
+        <NoteCount count={count} />
       </span>
     </button>
   );
@@ -247,17 +259,41 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
 
       {/* Relative, so that its sr-only texts scroll in it and do not stretch the page. */}
       <nav aria-label="Places and tags" className="scroll-list relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
-        {tagRow("All notes", notes.length, listed && chosen.length === 0, () => pick())}
-        {tags.length > 0 && (
-          <>
-            <h2 className="px-3 pt-3 pb-1 text-xs font-medium text-faint">Tags</h2>
-            <ul>
-              {tags.map((tag) => (
-                <li key={tag}>{tagRow(nameOf(tag), uses.get(tag) ?? 0, listed && chosen.includes(tag), () => pick(tag))}</li>
-              ))}
-            </ul>
-          </>
+        {placeRow("All notes", notes.length, listed && chosen.length === 0, () => pick([]))}
+        {top.length > 0 && (
+          <ul aria-label="Views">
+            {top.map((view) => (
+              <li key={view.id}>{placeRow(view.name, withTags(notes, view.tags).length, listed && view === parent, () => pick(view.tags))}</li>
+            ))}
+          </ul>
         )}
+        {uses.size > 0 && <hr className="mx-3 my-2 border-border" />}
+        {tags.length > 0 && (
+          <ul ref={tagList} aria-label="Tags">
+            {shown.map((tag) => (
+              <li key={tag}>
+                {placeRow(
+                  <>
+                    <span className="text-faint">#</span>
+                    {tag}
+                  </>,
+                  uses.get(tag) ?? 0,
+                  listed && isChosen(tag),
+                  () => pick([tag]),
+                  quiet,
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {(all ? long : shown.length < tags.length) && (
+          <button type="button" aria-expanded={all} onClick={toggleAll} className={`${placeRowLook} ${quiet}`}>
+            {all ? "Show less" : `${tags.length - shown.length} more`}
+            <span className="sr-only"> tags</span>
+          </button>
+        )}
+        {(uses.has(untagged) || chosen.includes(untagged)) &&
+          placeRow(nameOf(untagged), uses.get(untagged) ?? 0, listed && chosen.includes(untagged), () => pick([untagged]), quiet)}
       </nav>
 
       {/* Without the dock it is said over the list, also while the panel closes. */}
@@ -271,7 +307,13 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
 }
 
 // The focus ring is inside the row: the list clips what is outside it.
-const tagRowLook = `${row} -outline-offset-2! text-muted hover:text-text aria-[current=true]:bg-selected aria-[current=true]:font-medium aria-[current=true]:text-text aria-[current=true]:forced-colors:border aria-[current=true]:forced-colors:border-current`;
+const placeRowLook = `${row} -outline-offset-2! aria-[current=true]:bg-selected aria-[current=true]:font-medium aria-[current=true]:forced-colors:border aria-[current=true]:forced-colors:border-current`;
+
+/** Tags are quieter than the places above them. */
+const quiet = "text-muted hover:text-text aria-[current=true]:text-text";
+
+/** This many tags, the most used, are in the short list. */
+const often = 8;
 
 /** The line being read in the text under the page header, and how to put it back where it was. */
 type Line = { text: Element; putBack: () => void };

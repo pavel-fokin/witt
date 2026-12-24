@@ -97,11 +97,17 @@ Tags organize notes. Write one anywhere in a note as `#idea`, and `search
 `skill` holds a procedure, such as how to build a decision tree, that an
 agent follows when asked.
 
+On the page, choose tags and press `Save view` to give the choice a name.
+The view is then in the panel, over the tags, and shows the notes that
+have all its tags. A view with all the tags of another one and more, such
+as `#witt #idea` next to `#witt`, is not in the panel: it is over the list
+when you are in the other one. Views are on every device that syncs.
+
 Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
 of them. To back them up, copy that file, or run `witt export notes.zip`
 and restore with `witt import notes.zip`. The exported file has the notes
 of one account, the one the CLI uses: to back up a server with several,
-copy its database. It has no trash, accounts or tokens, and is not
+copy its database. It has no trash, views, accounts or tokens, and is not
 encrypted. `import` reads its `witt.json`: edits to the `.md` files in it
 are ignored. Set `WITT_HOME` to use another folder.
 

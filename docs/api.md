@@ -103,7 +103,8 @@ request with it acts as that user and sees only that user's notes. If
   `WWW-Authenticate: Bearer realm="witt"`.
 - A request with neither the header nor a session gets 401.
 - The token works only under `/api`, not for the page.
-- It cannot delete or restore a note, see Trash. A note or a revision that
+- It cannot delete or restore a note, see Trash, and has no views, see
+  Views. A note or a revision that
   it gets is recorded as read, see Reads.
 - Revisions made with the token have the source `api` and an agent
   without a name as the author. Those made through the page have `web`
@@ -138,9 +139,9 @@ these: restart the server.
 | 400    | The input is invalid: no content, a bad tag, bad JSON       |
 | 401    | No credentials, or wrong ones                               |
 | 403    | A host or an origin that is not allowed                     |
-| 404    | No such note or revision, or no such path                   |
+| 404    | No such note, revision or view, or no such path             |
 | 405    | A method that the path does not have                        |
-| 409    | The note was changed after the revision the edit started from |
+| 409    | The note was changed after the revision the edit started from, or another view has the name |
 | 415    | A body that is not `application/json`                       |
 | 500    | Something failed on the server                              |
 | 429    | Too many failed sign-ins or sign-ups (the pages only)        |
@@ -355,9 +356,46 @@ the one who read most. `[]` if nobody has.
 `actor` is as in Events, but the person has no `id`: they are one,
 wherever they read.
 
+## Views
+
+A view is a choice of tags with a name. The page shows in it the notes
+that have all of them. Like the trash, these endpoints are for a session
+and the desktop app. With the API token they are a 404.
+
+```json
+{"id": "0198f0c2-7d1e-7c3a-9a55-0f6f3c1b2a90", "name": "Work", "tags": ["witt", "idea"]}
+```
+
+A name is one line of at most 100 characters, without spaces around it.
+No two views have the same name, whatever its case, unless they come from
+two devices that had not synced. There is at least one tag. A bad name or
+tag is a 400, and a name that another view has a 409.
+
+### `GET /api/views`
+
+Returns the views as an array, in the order in which they were first
+saved.
+
+### `POST /api/views`
+
+Saves a new view: `{"name": "Work", "tags": ["witt", "idea"]}`. Answers
+201 with the view.
+
+### `PUT /api/views/{id}`
+
+Gives a view another name and other tags, with the same body. A deleted
+view is back with them, in the place it had. Answers 200 with the view,
+or 404 if there never was one with the id.
+
+### `DELETE /api/views/{id}`
+
+Deletes a view. Its notes and their tags stay as they are. Answers 204
+with no body, also for one that is deleted already, or 404 if there never
+was one with the id.
+
 ## Events
 
-What the notes are follows from a log of events (see `cli.md`). Another
+What the notes and the views are follows from a log of events (see `cli.md`). Another
 witt exchanges its events with the hosted server here. Only the sync
 token opens these endpoints, not the API token or a session, and only the
 hosted server has them.
@@ -387,11 +425,13 @@ An event:
 }
 ```
 
-`subjectId` is the permanent id of the note, not its 6-character id.
+`subjectType` is `note` or `view`. `subjectId` is the permanent id of the
+note, not its 6-character id, or the id of the view.
 `parentId` is the event that this one follows in its chain: the text of a
 note, `note.created` then `note.edited`, or its trash, `note.deleted` and
 `note.restored`. It is left out for the first of a chain, and for a
-`note.read`, which is in none. `source` is `cli`, `web`, `api` or `""`.
+`note.read` and the events of a view, which are in none: the last event of
+a view in the order of the server tells what it is. `source` is `cli`, `web`, `api` or `""`.
 `actor` is who did it:
 
 | `actor`                                 | Who                             |
@@ -411,6 +451,8 @@ A name has lowercase letters, digits and hyphens, at most 64.
 | `note.deleted`  | `{}`                                             |
 | `note.restored` | `{}`                                             |
 | `note.read`     | `text_event_id`: the event of the text that was read |
+| `view.saved`    | `name`, `tags`: separated by commas, as `witt,idea` |
+| `view.deleted`  | `{}`                                             |
 
 A `reason` that is empty is left out.
 

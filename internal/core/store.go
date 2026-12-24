@@ -22,8 +22,8 @@ const (
 	SyncOld    = "old"    // it has notes from before witt exchanged events
 )
 
-// Store keeps the users, the log of what they did and the notes that follow
-// from it.
+// Store keeps the users, the log of what they did and the notes and saved views
+// that follow from it.
 type Store interface {
 	// User returns ErrNotFound if no user has the username, which it takes as
 	// stored, in lowercase.
@@ -64,6 +64,11 @@ type Store interface {
 	// user, and then writes nothing, and ErrRevisionConflict for an event that
 	// does not follow.
 	Record(ctx context.Context, event Event) (Note, error)
+	// RecordView adds an event of a saved view to the log of its user.
+	RecordView(ctx context.Context, event Event) error
+	// SavedViews returns the user's views, the deleted ones too, in the order in
+	// which they were first saved.
+	SavedViews(ctx context.Context, userID uuid.UUID) ([]SavedView, error)
 	// Event returns the event with the id, of any user, without its place in the
 	// order, or ErrNotFound.
 	Event(ctx context.Context, id uuid.UUID) (Event, error)

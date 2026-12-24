@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -12,20 +13,27 @@ import (
 
 // The kinds of events. A note has two chains of them: its text, which is
 // created and then edited, and its trash, which it is deleted to and restored
-// from. A read is in neither and changes nothing. An event is kept forever, so
-// a new meaning takes a new kind.
+// from. A read is in neither and changes nothing. The events of a view are in no
+// chain: the last one tells what the view is. An event is kept forever, so a new
+// meaning takes a new kind.
 const (
 	NoteCreated  = "note.created"
 	NoteEdited   = "note.edited"
 	NoteDeleted  = "note.deleted"
 	NoteRestored = "note.restored"
 	NoteRead     = "note.read"
+	ViewSaved    = "view.saved"
+	ViewDeleted  = "view.deleted"
 )
 
-// SubjectNote is the type of what an event is about, when it is a note.
-const SubjectNote = "note"
+// The types of what an event is about.
+const (
+	SubjectNote = "note"
+	SubjectView = "view" // a SavedView
+)
 
-// Event is one thing that was done. What the notes are follows from the events.
+// Event is one thing that was done. What the notes and the saved views are
+// follows from the events.
 type Event struct {
 	ID     uuid.UUID
 	UserID uuid.UUID // whose log it is
@@ -56,6 +64,9 @@ type Payload struct {
 	Reason   string `json:"reason,omitempty"`
 	// TextEventID is of note.read: the event that gave the text that was read.
 	TextEventID uuid.UUID `json:"text_event_id,omitzero"`
+	Name        string    `json:"name,omitempty"` // of view.saved, as the tags
+	// Tags are separated by commas, not a list, so that two events compare with ==.
+	Tags string `json:"tags,omitempty"`
 }
 
 // Encode returns the payload as JSON, as it is kept. Text that is not UTF-8 is
@@ -168,16 +179,19 @@ func (e Event) Revision() Revision {
 }
 
 // Check reports, with an Error of kind Invalid, an event that another witt
-// sends and that no note could have. Whether it fits its note is for Apply.
+// sends and that no note or view could have. Whether it fits its note is for
+// Apply.
 func (e Event) Check() error {
 	refuse := func(why string, args ...any) error {
 		return Errorf(Invalid, why, args...)
 	}
+	// A kind begins with what it is about.
+	subject, _, _ := strings.Cut(e.Kind, ".")
 	switch {
 	case e.ID == uuid.Nil:
 		return refuse("the event has no id")
-	case e.SubjectType != SubjectNote || e.SubjectID == uuid.Nil:
-		return refuse("the event is not about a note")
+	case e.SubjectType != subject || e.SubjectID == uuid.Nil:
+		return refuse("a %q cannot be about a %q", e.Kind, e.SubjectType)
 	case !ValidSource(e.Source):
 		return refuse("unknown source %q", e.Source)
 	case !e.Actor.Valid():
@@ -203,6 +217,19 @@ func (e Event) Check() error {
 			return refuse("a %s has no parent and tells the text that was read", e.Kind)
 		}
 		want = Payload{TextEventID: p.TextEventID}
+	case ViewSaved, ViewDeleted:
+		if e.ParentID != uuid.Nil {
+			return refuse("a %s has no parent", e.Kind)
+		}
+		if e.Kind == ViewDeleted {
+			break
+		}
+		// Only in the form in which it is kept.
+		view, err := SavedView{}.With(p.Name, strings.Split(p.Tags, ","))
+		if err != nil {
+			return err
+		}
+		want = Payload{Name: view.Name, Tags: strings.Join(view.Tags, ",")}
 	default:
 		return refuse("unknown kind %q", e.Kind)
 	}

@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/google/uuid"
-
 	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 )
@@ -123,7 +121,7 @@ func (s *exchange) give(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	var batch []json.RawMessage
-	var notes []uuid.UUID // the note of each event in the batch
+	var given []core.Event // those of the batch
 	size := 0
 	send := func() error {
 		if len(batch) == 0 {
@@ -136,10 +134,14 @@ func (s *exchange) give(ctx context.Context) (bool, error) {
 		// stale and taken mean that the server has moved: the next sync takes
 		// what it has and settles that.
 		for i, result := range results {
-			if result.Status != "invalid" || i >= len(notes) {
+			if result.Status != "invalid" || i >= len(given) {
 				continue
 			}
-			id, err := s.a.ShortID(ctx, notes[i])
+			if given[i].SubjectType == core.SubjectView {
+				s.warnings = append(s.warnings, "the server does not take a change of a view: "+result.Error)
+				continue
+			}
+			id, err := s.a.ShortID(ctx, given[i].SubjectID)
 			if errors.Is(err, core.ErrNotFound) {
 				continue // another sync has made it a new note meanwhile
 			}
@@ -148,7 +150,7 @@ func (s *exchange) give(ctx context.Context) (bool, error) {
 			}
 			s.warnings = append(s.warnings, fmt.Sprintf("the server does not take a change of note %s: %s", id, result.Error))
 		}
-		batch, notes, size = nil, nil, 0
+		batch, given, size = nil, nil, 0
 		return nil
 	}
 	for _, event := range events {
@@ -162,7 +164,7 @@ func (s *exchange) give(ctx context.Context) (bool, error) {
 			}
 		}
 		batch, size = append(batch, data), size+len(data)
-		notes = append(notes, event.SubjectID)
+		given = append(given, event)
 	}
 	return len(events) > 0, send()
 }

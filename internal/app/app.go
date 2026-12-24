@@ -163,8 +163,8 @@ func recordNew(ctx context.Context, s core.Store, event core.Event) (core.Note, 
 // but in the log of the App's user. An event that is there already changes
 // nothing. It returns an error that wraps core.ErrRevisionConflict for one that
 // does not follow what is here, core.ErrShortIDTaken for a new note with the
-// short id of another, and a core.Error of kind Invalid for one that no note
-// could have.
+// short id of another, and a core.Error of kind Invalid for one that no note or
+// view could have.
 func (a *App) Accept(ctx context.Context, event core.Event) error {
 	return a.inTx(ctx, func(s core.Store, user core.User) error {
 		event.UserID = user.ID
@@ -180,6 +180,9 @@ func (a *App) Accept(ctx context.Context, event core.Event) error {
 		}
 		if err := event.Check(); err != nil {
 			return err
+		}
+		if event.SubjectType == core.SubjectView {
+			return s.RecordView(ctx, event)
 		}
 		note, err := s.NoteByID(ctx, event.SubjectID)
 		if err != nil && !errors.Is(err, core.ErrNotFound) {

@@ -111,7 +111,7 @@ dialog::backdrop {
   background-color: color-mix(in srgb, var(--graphite-950) 60%, transparent);
 }
 
-.copy-toast {
+.toast {
   position: fixed;
   inset: auto 1rem max(1rem, env(safe-area-inset-bottom, 0px));
   width: max-content;
@@ -120,7 +120,7 @@ dialog::backdrop {
 }
 
 @media (width >= 48rem) {
-  .copy-toast {
+  .toast {
     left: auto;
   }
 }

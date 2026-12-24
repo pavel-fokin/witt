@@ -177,8 +177,9 @@ id: 7k3mx9
 
 ## Events
 
-- The revisions, and the deletions and restores in the trash, are events
-  in one log, and the notes follow from it. An event has its author: the
+- The revisions, the deletions and restores in the trash, and the saved
+  views of the page are events in one log, and the notes and the views
+  follow from it. An event has its author: the
   person, an agent, `witt` itself for what a sync makes, or unknown.
   Nothing prints it.
 - A command finds the agent that runs it in the environment, the first of
@@ -234,8 +235,8 @@ goes with the next sync.
   note with its id, the sync gives the imported one another id.
 - If the file is not such a zip, has another version or holds an invalid
   note, `import` fails and nothing changes.
-- Notes of other users, notes in the trash, accounts and tokens are not in
-  the file. It is not encrypted.
+- Notes of other users, notes in the trash, views, accounts and tokens are
+  not in the file. It is not encrypted.
 
 ## Remote
 
@@ -269,6 +270,8 @@ missing `url` or `token`, or another key, is an error.
   its history, then one by `witt` that tags it `conflict` and names the
   original id, and stderr names both ids. If a note was deleted or
   restored on both sides, what the server has wins.
+- If a view was changed on both sides, the change that reaches the server
+  last wins, also over a deletion.
 - If a new local note has the id of another note on the server, the local
   one gets another id, and stderr names both. Links to the old id then
   lead to the server's note.
@@ -280,7 +283,9 @@ missing `url` or `token`, or another key, is an error.
   what it has lost and this computer has.
 - If the server has a kind of event that this witt does not know, the
   sync stops there, and stderr says to update witt. The commands go on
-  with the local notes.
+  with the local notes. So update the server first, then this computer:
+  a server that does not know a kind of event leaves it out, stderr says
+  so, and it takes the event once it is updated.
 - Warnings go to stderr only. stdout is the same with and without a
   remote.
 

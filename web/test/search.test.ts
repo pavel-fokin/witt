@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, create, edit, page, press, read, site, text, type } from "./helpers.ts";
-import { boxOf, button, desktop, dialog, focusIs, heading, phone, places, shortcut, tag } from "./list-helpers.ts";
+import { boxOf, button, desktop, dialog, focusIs, heading, moreTags, phone, places, shortcut, tag } from "./list-helpers.ts";
 
 const search = () => page.getByRole("dialog", { name: "Search" });
 const searchField = () => page.getByRole("combobox", { name: "Search notes" });
@@ -56,7 +56,7 @@ test("the Search row stays in place while the tags scroll", async () => {
   create(`Many\n\n${Array.from({ length: 60 }, (_, i) => `#still${i}`).join(" ")}`);
   await desktop();
   await page.goto(site);
-  await tag("still0").waitFor();
+  await moreTags().click();
   const before = await boxOf(searchRow());
   await places().evaluate((nav) => (nav.scrollTop = nav.scrollHeight));
   assert.ok((await places().evaluate((nav) => nav.scrollTop)) > 0);

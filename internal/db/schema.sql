@@ -5,8 +5,9 @@ CREATE TABLE users (
     created_at  TEXT    NOT NULL
 ) STRICT;
 
--- The log of what was done. What the notes are follows from it. Rows are only
--- added, but for a conflict in sync, which takes local edits out.
+-- The log of what was done. What the notes and the saved views are follows from
+-- it. Rows are only added, but for a conflict in sync, which takes local edits
+-- out.
 CREATE TABLE events (
     id           TEXT    PRIMARY KEY,          -- UUIDv7
     user_id      TEXT    NOT NULL REFERENCES users (id), -- whose log it is
@@ -14,7 +15,7 @@ CREATE TABLE events (
     actor        TEXT    NOT NULL,             -- JSON: who did it
     kind         TEXT    NOT NULL,
     source       TEXT,                         -- where the change came from, NULL if unknown
-    subject_type TEXT    NOT NULL,             -- note
+    subject_type TEXT    NOT NULL,             -- note or view
     subject_id   TEXT    NOT NULL,             -- UUID of the object
     payload      TEXT    NOT NULL,             -- JSON, by kind
     created_at   TEXT    NOT NULL,             -- when it was done, by the clock there

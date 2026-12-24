@@ -5,6 +5,7 @@ import type { NoteSummary } from "../api";
 import { moveFocus } from "../focus";
 import { useArrival } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
+import { placeAmong } from "../views";
 import { cross, Icon } from "./icon";
 
 /** Stands among the chosen tags for "has no tags". No tag is empty. */
@@ -17,8 +18,8 @@ export const untagged = "";
 type Choice = { chosen: string[]; order: string[]; made: number };
 
 type FilterState = Choice & {
-  /** Shows that tag alone, or without one all notes. */
-  choose: (tag?: string) => void;
+  /** Shows the notes with these tags alone, or without any all notes. */
+  choose: (tags: string[]) => void;
   /** Adds a tag to the chosen ones, or removes it. */
   toggle: (tag: string) => void;
 };
@@ -41,7 +42,8 @@ export function FilterProvider({ children }: { children: React.ReactNode }) {
     window.scrollTo(0, 0);
   };
 
-  const choose = (tag?: string) => change(tag === undefined ? [] : [tag], undefined, choice.made + 1);
+  // The tags of a view stand together at the start of the row, whatever they share.
+  const choose = (tags: string[]) => change(tags, [...new Set([...tags, ...orderFrom(notes, tags)])], choice.made + 1);
 
   const toggle = (tag: string) => {
     const { chosen, order } = choice;
@@ -64,7 +66,7 @@ export function ChoiceOnArrival() {
   useLayoutEffect(() => {
     if (arrived === undefined) return;
 
-    choose(arrived ?? undefined);
+    choose(arrived);
     focusHeading();
   }, [key]);
 
@@ -86,7 +88,7 @@ function orderFrom(notes: NoteSummary[], chosen: string[]): string[] {
 }
 
 /** The notes that have all the tags. */
-const withTags = (notes: NoteSummary[], tags: string[]) =>
+export const withTags = (notes: NoteSummary[], tags: string[]) =>
   notes.filter((note) => tags.every((tag) => (tag === untagged ? note.tags.length === 0 : note.tags.includes(tag))));
 
 export function useFilteredNotes(): NoteSummary[] {
@@ -95,6 +97,9 @@ export function useFilteredNotes(): NoteSummary[] {
 
   return withTags(notes, chosen);
 }
+
+/** Where the chosen tags are among the saved views. */
+export const useViews = () => placeAmong(useRoot().views, useFilter().chosen);
 
 /** A note without tags counts under `untagged`. */
 export function countTags(notes: NoteSummary[]): Map<string, number> {
@@ -108,27 +113,57 @@ export function countTags(notes: NoteSummary[]): Map<string, number> {
 
 export const nameOf = (tag: string) => (tag === untagged ? "Untagged" : tag);
 
-const countNotes = (count: number) => (count === 1 ? "1 note" : `${count} notes`);
+export const countNotes = (count: number) => (count === 1 ? "1 note" : `${count} notes`);
+
+/** The number alone for the eye, and what it counts for a screen reader. */
+export const NoteCount = ({ count }: { count: number }) => (
+  <>
+    {count}
+    <span className="sr-only">{count === 1 ? " note" : " notes"}</span>
+  </>
+);
 
 const headingId = "list-heading";
 
 export const focusHeading = () => moveFocus(document.getElementById(headingId));
 
-/** How many notes the list has, or that it has them all. The focus goes here after a choice. */
+/** The name of the view, how many notes the list has, or that it has them all. The focus goes here after a choice. */
 export function ListHeading() {
   const { chosen } = useFilter();
-  const count = countNotes(useFilteredNotes().length);
+  const { current } = useViews();
+  const found = useFilteredNotes().length;
+  const count = countNotes(found);
 
   return (
     <>
       <h1 id={headingId} tabIndex={-1} className="min-w-0 truncate rounded-md px-1 text-xl font-semibold tracking-tight">
-        {chosen.length > 0 ? count : "All notes"}
+        {current ? current.name : chosen.length > 0 ? count : "All notes"}
       </h1>
+      {current && (
+        <span aria-hidden className="flex-none text-sm text-faint tabular-nums">
+          {found}
+        </span>
+      )}
       <p role="status" className="sr-only">
         {count}
       </p>
     </>
   );
+}
+
+/** For a row of buttons of which a poll can take away the one that has the focus: the heading then gets it. */
+export function useKeptFocus() {
+  const focused = useRef(false);
+
+  // React says nothing of a blur that it causes itself.
+  useLayoutEffect(() => {
+    if (!focused.current || document.activeElement !== document.body) return;
+
+    focused.current = false;
+    focusHeading();
+  });
+
+  return { onFocus: () => void (focused.current = true), onBlur: () => void (focused.current = false) };
 }
 
 /** With this many notes or fewer under one tag there is nothing to narrow. */
@@ -143,15 +178,7 @@ export function TagRow() {
   const [more, setMore] = useState(false);
 
   const seen = useRef<HTMLDivElement>(null);
-  const focused = useRef(false);
-
-  // A poll can take away the chip that has the focus. React says nothing of a blur that it causes itself.
-  useLayoutEffect(() => {
-    if (!focused.current || document.activeElement !== document.body) return;
-
-    focused.current = false;
-    focusHeading();
-  });
+  const keepsFocus = useKeptFocus();
 
   const measure = () => {
     const { scrollLeft, clientWidth, scrollWidth } = row.current!;
@@ -195,8 +222,7 @@ export function TagRow() {
       role="group"
       aria-label="Narrow by tag"
       onScroll={measure}
-      onFocus={() => (focused.current = true)}
-      onBlur={() => (focused.current = false)}
+      {...keepsFocus}
       // The fade says that there is more to the side.
       data-more={more || undefined}
       className="flex scroll-px-10 gap-1.5 overflow-x-auto px-3 py-1 [scrollbar-width:none] data-more:[mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)]"

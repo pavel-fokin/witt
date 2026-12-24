@@ -7,7 +7,9 @@ export const button = () => page.getByRole("button", { name: "Panel", exact: tru
 export const dialog = () => page.getByRole("dialog", { name: "Panel" });
 export const places = () => page.getByRole("navigation", { name: "Places and tags" });
 export const heading = (name: string) => page.getByRole("heading", { name, exact: true });
-export const tag = (name: string) => places().getByRole("button", { name: new RegExp(`^${name}\\b`) });
+export const tag = (name: string) => places().getByRole("button", { name: new RegExp(`^#?${name}\\b`) });
+/** The button for the tags that the short list leaves out. */
+export const moreTags = () => places().getByRole("button", { name: /^\d+ more tags$/ });
 export const chips = () => page.getByRole("group", { name: "Narrow by tag" });
 export const chip = (name: string | RegExp) => chips().getByRole("button", { name });
 export const offered = () => chips().getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.firstElementChild!.textContent));

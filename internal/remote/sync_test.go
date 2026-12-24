@@ -794,6 +794,49 @@ func TestServerThatDoesNotTakeAChange(t *testing.T) {
 	}
 }
 
+// A server from before the views says that it does not know them.
+func TestServerThatDoesNotTakeAView(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceWeb)
+	_, err := local.app.SaveView(t.Context(), "Work", []string{"witt"})
+	local.must(err)
+	l := &line{server: server}
+	l.on = func(r *http.Request, pass func() *http.Response) (*http.Response, error) {
+		if r.Method != http.MethodPost {
+			return pass(), nil
+		}
+		results := `{"results":[{"status":"invalid","error":"unknown kind"}]}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(results))}, nil
+	}
+	warnings, err := Sync(t.Context(), local.app, l.client())
+	if err != nil || !slices.Equal(warnings, []string{"the server does not take a change of a view: unknown kind"}) {
+		t.Errorf("sync = %q, %v, want one warning", warnings, err)
+	}
+	// It takes the view once it knows them.
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+}
+
+// The last change to reach the server wins, also over a deletion.
+func TestViewChangedOnBothSides(t *testing.T) {
+	server, first, second := newHosted(t), newWitt(t, core.SourceWeb), newWitt(t, core.SourceWeb)
+	view, err := first.app.SaveView(t.Context(), "Work", []string{"witt", "idea"})
+	first.must(err)
+	first.sync(server)
+	second.sync(server)
+
+	first.must(first.app.DeleteView(t.Context(), view.ID))
+	_, err = second.app.ChangeView(t.Context(), view.ID, "Ideas", view.Tags)
+	second.must(err)
+	for _, local := range []*witt{first, second, first} {
+		noWarnings(t, local.sync(server))
+	}
+	same(t, server.witt, first, second)
+	views, err := first.app.Views(t.Context())
+	if err != nil || len(views) != 1 || views[0].Name != "Ideas" || !slices.Equal(views[0].Tags, view.Tags) {
+		t.Errorf("views = %+v, %v, want the renamed one", views, err)
+	}
+}
+
 // A sync that asks from the start has nothing to clear, so it does not ask again.
 func TestServerThatRefusesTheStart(t *testing.T) {
 	server, local := newHosted(t), newWitt(t, core.SourceCLI)

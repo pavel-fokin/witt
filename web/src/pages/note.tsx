@@ -3,7 +3,6 @@ import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
 import { caretAt, firstSeen, scrollToPlace, type Caret } from "../caret";
 import { DeleteDialog } from "../components/delete-note";
-import { CopyToast, type CopyResult } from "../components/copy-toast";
 import { Editor } from "../components/editor";
 import { FindBar, findShortcut, useFind } from "../components/find-bar";
 import { ellipsis, Icon } from "../components/icon";
@@ -11,6 +10,7 @@ import { Markdown } from "../components/markdown";
 import { column, NewNoteLink, PageHeader } from "../components/page-header";
 import { Reads } from "../components/reads";
 import { holdLines, ReviewButton, ReviewPanel } from "../components/review";
+import { Toast, type Notice } from "../components/toast";
 import { buttonClass } from "../components/ui/button";
 import { menuClass } from "../components/ui/menu";
 import { IconButton } from "../components/ui/icon-button";
@@ -96,12 +96,12 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
   const actionsId = useId();
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const copyAttempt = useRef(0);
-  const [copyResult, setCopyResult] = useState<CopyResult>();
+  const [copyResult, setCopyResult] = useState<Notice>();
 
-  const copy = async (what: CopyResult["what"], text: string) => {
+  const copy = async (what: "Note" | "Note ID", text: string) => {
     const attempt = ++copyAttempt.current;
     const copied = await copyText(text);
-    if (attempt === copyAttempt.current) setCopyResult({ attempt, what, copied });
+    if (attempt === copyAttempt.current) setCopyResult({ attempt, message: copied ? `${what} copied` : "Copy failed", failed: !copied });
   };
 
   // Before the paint, so the text stays where it was.
@@ -352,7 +352,7 @@ function Reading({ note, place, onEdit, actionsButton }: ReadingProps) {
         </div>
         {shown && <ReviewPanel id={panelId} article={article} places={shown.places} finding={find.finding} onCloseFind={closeFind} onClose={closeReview} />}
       </div>
-      <CopyToast result={copyResult} onClose={() => setCopyResult(undefined)} returnFocus={actionsButton} />
+      <Toast notice={copyResult} onClose={() => setCopyResult(undefined)} returnFocus={() => actionsButton.current?.focus({ preventScroll: true })} />
     </>
   );
 }

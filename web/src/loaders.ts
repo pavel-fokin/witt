@@ -1,5 +1,5 @@
 import { useRouteLoaderData, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
-import { getNote, getNotes, getRevision, getTrash, getRevisions, getUser, HttpError, isUnavailable, type Note } from "./api";
+import { getNote, getNotes, getRevision, getTrash, getRevisions, getUser, getViews, HttpError, isUnavailable, type Note } from "./api";
 
 export const rootId = "root";
 export const historyId = "history";
@@ -30,9 +30,13 @@ const loadPage = <T>(loader: string, request: Request, fetch: () => Promise<T>) 
 export function loadRoot({ request }: LoaderFunctionArgs) {
   // The same path for every address: once loaded, the layout never fails because of the server, and an open editor keeps its text.
   return load("root", "", async () => {
-    const [user, notes] = await Promise.all([getUser(request.signal), getNotes({ q: "", tags: "" }, request.signal)]);
+    const [user, notes, views] = await Promise.all([
+      getUser(request.signal),
+      getNotes({ q: "", tags: "" }, request.signal),
+      getViews(request.signal),
+    ]);
 
-    return { ...user, notes };
+    return { ...user, notes, views };
   });
 }
 

@@ -24,7 +24,7 @@ var (
 
 var errBroken = errors.New("the connection broke")
 
-// Two witts and a server end with the same notes, history and trash, whatever
+// Two witts and a server end with the same notes, history, trash and views, whatever
 // is done on each of them, and whatever becomes of the syncs in between: their
 // requests and answers are lost or come late, they are stopped, two sync one
 // database at once, and the server is put back from a copy.
@@ -53,7 +53,8 @@ type world struct {
 
 	backups []string
 	made    int // things made, to tell each from the others
-	// What must be on the server at the end: the texts that a witt has had and
+	// What must be on the server at the end: the texts that a witt has had, the
+	// names of its views among them, and
 	// the reads made on one, each told by its time.
 	texts map[string]bool
 	reads map[time.Time]bool
@@ -107,6 +108,9 @@ func (w *world) note() {
 			if event.Kind == core.NoteCreated || event.Kind == core.NoteEdited {
 				w.texts[event.Payload.Content] = true
 			}
+			if event.Kind == core.ViewSaved {
+				w.texts[event.Payload.Name] = true
+			}
 		}
 	}
 }
@@ -118,6 +122,8 @@ func (w *world) check() {
 		switch event.Kind {
 		case core.NoteCreated, core.NoteEdited:
 			texts[event.Payload.Content] = true
+		case core.ViewSaved:
+			texts[event.Payload.Name] = true
 		case core.NoteRead:
 			reads[event.CreatedAt] = true
 		}
@@ -146,6 +152,10 @@ func (w *world) change() {
 	}
 	w.made++
 	text := fmt.Sprintf("text %d", w.made)
+	if w.oneIn(5) {
+		w.changeView(at)
+		return
+	}
 
 	// In an order that does not depend on random ids.
 	notes := at.notes()
@@ -179,6 +189,22 @@ func (w *world) change() {
 	if local < 2 {
 		w.note()
 	}
+}
+
+// changeView saves a view, changes one or brings it back, or deletes one.
+func (w *world) changeView(at *witt) {
+	ctx, name, tags := w.t.Context(), fmt.Sprintf("view %d", w.made), []string{fmt.Sprintf("t%d", w.made)}
+	views, err := at.db.SavedViews(ctx, at.user())
+	at.must(err)
+	slices.SortFunc(views, func(x, y core.SavedView) int { return strings.Compare(x.Name, y.Name) })
+	if len(views) == 0 || w.oneIn(3) {
+		_, err = at.app.SaveView(ctx, name, tags)
+	} else if view := views[w.rng.IntN(len(views))]; w.oneIn(2) {
+		_, err = at.app.ChangeView(ctx, view.ID, name, tags)
+	} else {
+		err = at.app.DeleteView(ctx, view.ID)
+	}
+	at.must(err)
 }
 
 // create makes a note, mostly with one of a few short ids, so that two have the

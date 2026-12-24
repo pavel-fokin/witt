@@ -37,14 +37,6 @@ func (s store) Record(ctx context.Context, event core.Event) (core.Note, error) 
 	if err != nil {
 		return core.Note{}, err
 	}
-	payload, err := event.Payload.Encode()
-	if err != nil {
-		return core.Note{}, err
-	}
-	actor, err := json.Marshal(event.Actor)
-	if err != nil {
-		return core.Note{}, err
-	}
 	// The note comes first: if its short id is taken, nothing is written.
 	write := s.updateNote
 	if event.Kind == core.NoteCreated {
@@ -53,20 +45,60 @@ func (s store) Record(ctx context.Context, event core.Event) (core.Note, error) 
 	if err := write(ctx, note); err != nil {
 		return core.Note{}, err
 	}
+	if err := s.addEvent(ctx, event); err != nil {
+		return core.Note{}, err
+	}
+	return note, nil
+}
+
+// addEvent writes the event alone, for a store in a transaction.
+func (s store) addEvent(ctx context.Context, event core.Event) error {
+	payload, err := event.Payload.Encode()
+	if err != nil {
+		return err
+	}
+	actor, err := json.Marshal(event.Actor)
+	if err != nil {
+		return err
+	}
 	_, err = s.q.ExecContext(ctx, `
 		INSERT INTO events (id, user_id, parent_id, actor, kind, source, subject_type, subject_id, payload, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		event.ID, event.UserID, nullableID(event.ParentID), string(actor), event.Kind, nullable(event.Source),
 		event.SubjectType, event.SubjectID, payload, formatTime(event.CreatedAt))
+	if err != nil || !s.orders {
+		return err
+	}
+	return s.number(ctx, event.UserID)
+}
+
+// RecordView adds the event and gives it its number, in one transaction.
+func (d *DB) RecordView(ctx context.Context, event core.Event) error {
+	return d.inTx(ctx, func(s store) error { return s.RecordView(ctx, event) })
+}
+
+func (s store) RecordView(ctx context.Context, event core.Event) error { return s.addEvent(ctx, event) }
+
+// SavedViews reads the views from their events, which are few. Those that the
+// hosted witt has not put in order come after those that it has, as they will
+// once it does, so that every witt comes to the same views.
+func (s store) SavedViews(ctx context.Context, userID uuid.UUID) ([]core.SavedView, error) {
+	rows, err := s.q.QueryContext(ctx, numberedEvents+`
+		WHERE user_id = ? AND subject_type = 'view' ORDER BY subject_id, seq IS NULL, seq, rowid`, userID)
+	events, err := scanAll(rows, err, scanNumbered)
 	if err != nil {
-		return core.Note{}, err
+		return nil, err
 	}
-	if s.orders {
-		if err := s.number(ctx, event.UserID); err != nil {
-			return core.Note{}, err
+	var views []core.SavedView
+	for _, event := range events {
+		last := len(views) - 1
+		if last < 0 || views[last].ID != event.SubjectID {
+			views = append(views, core.SavedView{})
+			last++
 		}
+		views[last] = core.ApplyToView(views[last], event)
 	}
-	return note, nil
+	return views, nil
 }
 
 // NumberEvents makes this witt the one that puts the events in order, as the

@@ -232,7 +232,15 @@ func TestCheckRefusesWhatNoNoteCouldHave(t *testing.T) {
 	edit := textEvent(note, "two", eventTime)
 	deletion := note.TrashEvent(NoteDeleted, Actor{Type: ActorUnknown}, SourceWeb, eventTime)
 	read := readOf(note)
-	for name, event := range map[string]Event{"creation": first, "edit": edit, "deletion": deletion, "read": read} {
+	view, err := NewSavedView(note.UserID, "Work", []string{"witt", "idea"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := view.SavedEvent(Actor{Type: ActorUnknown}, SourceWeb, eventTime)
+	gone := view.DeletedEvent(Actor{Type: ActorUnknown}, SourceWeb, eventTime)
+	for name, event := range map[string]Event{
+		"creation": first, "edit": edit, "deletion": deletion, "read": read, "view": saved, "deletion of a view": gone,
+	} {
 		if err := event.Check(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -259,6 +267,20 @@ func TestCheckRefusesWhatNoNoteCouldHave(t *testing.T) {
 		"read with a reason":         {read, func(e *Event) { e.Payload.Reason = "why" }},
 		"content that is not UTF-8":  {edit, func(e *Event) { e.Payload.Content = "a\xffb" }},
 		"reason that is not UTF-8":   {edit, func(e *Event) { e.Payload.Reason = "a\xffb" }},
+		"edit of a view":             {edit, func(e *Event) { e.SubjectType = SubjectView }},
+		"view that is a note":        {saved, func(e *Event) { e.SubjectType = SubjectNote }},
+		"view with a parent":         {saved, func(e *Event) { e.ParentID = newID() }},
+		"view without a name":        {saved, func(e *Event) { e.Payload.Name = "" }},
+		"view with spaces around":    {saved, func(e *Event) { e.Payload.Name = " Work" }},
+		"view of two lines":          {saved, func(e *Event) { e.Payload.Name = "Work\nplay" }},
+		"view that is not UTF-8":     {saved, func(e *Event) { e.Payload.Name = "a\xffb" }},
+		"view with a long name":      {saved, func(e *Event) { e.Payload.Name = strings.Repeat("я", 101) }},
+		"view without tags":          {saved, func(e *Event) { e.Payload.Tags = "" }},
+		"view with a tag twice":      {saved, func(e *Event) { e.Payload.Tags = "witt,witt" }},
+		"view with a bad tag":        {saved, func(e *Event) { e.Payload.Tags = "a b" }},
+		"view with an uppercase tag": {saved, func(e *Event) { e.Payload.Tags = "Witt" }},
+		"view with a text":           {saved, func(e *Event) { e.Payload.Content = "one" }},
+		"deleted view with a name":   {gone, func(e *Event) { e.Payload.Name = "Work" }},
 	} {
 		event := c.event
 		c.change(&event)

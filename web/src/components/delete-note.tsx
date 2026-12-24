@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { useNavigate } from "react-router";
 import { deleteNote, HttpError } from "../api";
 import { Button, buttonClass } from "./ui/button";
+import { dialogClass } from "./ui/dialog";
 
 /** The dialog that asks before a note goes to the trash, and then takes the person to the list. It is opened with `showModal()`, from the note menu: outside the menu, which hides when an item is pressed. */
 export function DeleteDialog({ id, ref: dialog }: { id: string; ref: React.RefObject<HTMLDialogElement | null> }) {
@@ -30,7 +31,7 @@ export function DeleteDialog({ id, ref: dialog }: { id: string; ref: React.RefOb
       ref={dialog}
       aria-labelledby={titleId}
       onClose={() => setError(undefined)}
-      className="m-auto w-[min(24rem,calc(100%-2rem))] rounded-xl border border-border bg-panel p-5 text-text"
+      className={dialogClass}
     >
       <h1 id={titleId} className="text-lg font-semibold">
         Delete this note?

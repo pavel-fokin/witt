@@ -36,6 +36,10 @@ func api(person, signOut bool) http.Handler {
 		r.Post("/trash/{id}/restore", handle(s.restore))
 		r.Get("/notes/{id}/reads", handle(s.reads))
 		r.Post("/notes/{id}/reads", handle(s.opened))
+		r.Get("/views", handle(listViews))
+		r.Post("/views", handle(saveView))
+		r.Put("/views/{id}", handle(changeView))
+		r.Delete("/views/{id}", handle(deleteView))
 	}
 	r.Get("/notes/{id}/revisions", handle(s.history))
 	r.Get("/notes/{id}/revisions/{number}", handle(s.revision))
