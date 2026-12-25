@@ -14,7 +14,7 @@ import { holdLines, ReviewButton, ReviewPanel } from "../components/review";
 import { Toast, type Notice } from "../components/toast";
 import { buttonClass } from "../components/ui/button";
 import { menuClass } from "../components/ui/menu";
-import { IconButton } from "../components/ui/icon-button";
+import { IconButton, headerIconClass } from "../components/ui/icon-button";
 import { copyText } from "../copy";
 import { readDraft } from "../drafts";
 import { findPassage, markMatches, showMatch, textToFind, type Passage } from "../find";
@@ -315,7 +315,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
               />
             )}
             <NewNoteLink />
-            <IconButton ref={actionsButton} label="More actions" popoverTarget={actionsId}>
+            <IconButton ref={actionsButton} label="More actions" popoverTarget={actionsId} className={headerIconClass}>
               <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
             </IconButton>
             <div

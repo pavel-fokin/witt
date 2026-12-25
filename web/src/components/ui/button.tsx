@@ -2,7 +2,7 @@ type Variant = "primary" | "accent" | "secondary" | "ghost";
 type Size = "default" | "icon";
 
 const base =
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-sm whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-base whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 pointer-fine:text-sm pointer-coarse:[&>svg]:size-5";
 
 // primary: the one main action of a screen; accent: the same where attention must stay, as while editing; secondary: an ordinary action; ghost: a quiet action in a toolbar or panel.
 const variants: Record<Variant, string> = {
@@ -14,7 +14,7 @@ const variants: Record<Variant, string> = {
 
 const sizes: Record<Size, string> = {
   default: "",
-  icon: "max-md:pointer-coarse:min-w-11 max-md:pointer-coarse:[&>svg]:size-5",
+  icon: "max-md:pointer-coarse:min-w-11",
 };
 
 /** Shared by buttons and links. Icon controls have a 44px minimum width in the mobile touch layout. */

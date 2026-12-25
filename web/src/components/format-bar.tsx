@@ -116,7 +116,7 @@ function StyleMenu({ actions, isOn }: { actions: Action[]; isOn: (action: Action
             popoverTarget={id}
             popoverTargetAction="hide"
             onClick={action.press}
-            className={`${buttonClass("ghost")} h-16! min-w-0 flex-col gap-1! px-0!`}
+            className={`${buttonClass("ghost")} h-16! min-w-0 flex-col gap-1! px-0! text-sm!`}
           >
             <span className="flex h-5 items-center">{action.face}</span>
             <span className="text-xs">{action.label}</span>

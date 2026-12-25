@@ -25,8 +25,8 @@ export function ReviewButton({ ref, count, unread, open, controls, onClick }: Bu
       aria-controls={open ? controls : undefined}
       data-unread={unread || undefined}
       onClick={onClick}
-      // The dot is a border, which forced colors keep.
-      className={`${buttonClass("ghost")} tabular-nums aria-expanded:bg-selected aria-expanded:text-text data-unread:font-medium data-unread:text-accent data-unread:before:rounded-full data-unread:before:border-3 data-unread:before:border-current`}
+      // The dot is a border, which forced colors keep. The text stays small on touch too: the header has little room.
+      className={`${buttonClass("ghost")} text-sm! tabular-nums aria-expanded:bg-selected aria-expanded:text-text data-unread:font-medium data-unread:text-accent data-unread:before:rounded-full data-unread:before:border-3 data-unread:before:border-current`}
     >
       {/* In a narrow header a count of three digits leaves the word only to screen readers. */}
       <span>

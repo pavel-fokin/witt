@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, contentOf, create, page, press, read, site, text, toEnd, type } from "./helpers.ts";
-import { button, desktop, dialog, focusIs, heading, phone, scrolled, back as backTo } from "./list-helpers.ts";
+import { boxOf, button, desktop, dialog, focusIs, heading, phone, scrolled, back as backTo } from "./list-helpers.ts";
 import { agent, close, count, open, paragraphs, unread } from "./review-helpers.ts";
 
 const linkTo = (id: string, name: string) => `[${name}](witt://notes/${id})`;
@@ -26,6 +26,8 @@ test("links lead on from note to note, and each step back returns to the place l
   await read(a);
   const inFirst = await leave("on to second");
   await backTo("First note").waitFor();
+  // With its name, where there is room.
+  assert.ok((await boxOf(backTo("First note").locator("span"))).width > 1);
   const inSecond = await leave("on to third");
   await backTo("Second").waitFor();
   await page.reload();
@@ -171,8 +173,8 @@ for (const [device, widths, smallest] of [["a phone", [320, 360, 390], 44], ["th
         const { back, word } = await header(width, smallest);
         // The word goes only where three digits do not fit.
         assert.equal(word, !(length === 123 && (width === 320 || mac)), `${length} at ${width}px`);
-        // There is room for the name beside a short counter.
-        if (length === 1 && width === 390) assert.ok(back, `${length} at ${width}px`);
+        // A phone shows only the arrow, however much room there is.
+        if (!mac) assert.ok(!back, `${length} at ${width}px`);
       }
       await page.getByRole("button", { name: new RegExp(`^${length} changes?\\b`) }).waitFor();
     };

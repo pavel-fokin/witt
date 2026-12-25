@@ -11,7 +11,7 @@ import { PlaceLinks } from "./place-links";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
 import { countTags, focusHeading, nameOf, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
-import { IconButton, wideIconClass } from "./ui/icon-button";
+import { IconButton, headerIconClass } from "./ui/icon-button";
 import { row, UserMenu } from "./user-menu";
 
 const buttonId = "panel-button";
@@ -116,7 +116,7 @@ export function PanelButton() {
         if (!desktop) moveFocus(event.currentTarget);
         toggle();
       }}
-      className={wideIconClass}
+      className={headerIconClass}
     >
       <Icon d={panel} />
     </IconButton>

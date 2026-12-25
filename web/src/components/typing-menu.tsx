@@ -118,7 +118,7 @@ function Menu({ label, at, options, width, onClose }: Offer & { onClose: () => v
           tabIndex={-1}
           onClick={option.choose}
           onPointerMove={() => setActive(index)}
-          className="flex min-h-11 w-full cursor-pointer items-center rounded-md px-3 py-1.5 text-left text-sm aria-selected:bg-border/50 pointer-fine:min-h-8"
+          className="flex min-h-11 w-full cursor-pointer items-center rounded-md px-3 py-1.5 text-left text-base aria-selected:bg-border/50 pointer-fine:min-h-8 pointer-fine:text-sm"
         >
           <span className="line-clamp-2 min-w-0 wrap-anywhere">{option.label}</span>
         </button>

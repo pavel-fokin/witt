@@ -83,7 +83,7 @@ export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () =
     >
       <div className="flex flex-none items-center gap-2 border-b border-border py-2 pr-2 pl-4 md:pr-4">
         <span className="text-faint">
-          <Icon d={linkIcon} />
+          <Icon d={linkIcon} className="size-5 pointer-fine:size-4" />
         </span>
         <input
           type="text"

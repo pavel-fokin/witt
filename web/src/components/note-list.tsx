@@ -15,7 +15,7 @@ export function NoteList({ large = false }: { large?: boolean }) {
       {found.length === 0 && <p className="px-3 py-2 text-sm text-faint">No notes match</p>}
       {groupByTime(found).map(({ label, items }) => (
         <section key={label} className="mb-5">
-          <h2 className={large ? "px-3 pb-1.5 text-sm font-medium text-faint" : "px-3 pb-1 text-xs font-medium text-faint"}>{label}</h2>
+          <h2 className={large ? "px-3 pb-1.5 text-sm font-medium text-faint" : "px-3 pb-1 text-sm font-medium text-faint pointer-fine:text-xs"}>{label}</h2>
           <ul>
             {items.map((note) => (
               <NoteRow key={note.id} note={note} changed={isChanged(note)} large={large} />

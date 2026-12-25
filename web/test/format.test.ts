@@ -401,6 +401,8 @@ test("an edit on a phone has a way back only when it cannot be saved", async () 
   await page.context().setOffline(true);
   await page.getByRole("button", { name: "Done" }).tap();
   await page.getByRole("alert").filter({ hasText: "Your text is kept in this browser." }).waitFor();
+  // With its name, which the header of a phone leaves out.
+  assert.ok((await back().locator("span").boundingBox())!.width > 1);
   await back().tap();
   await page.waitForURL(`${site}/`);
 

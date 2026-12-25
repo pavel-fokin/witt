@@ -11,6 +11,20 @@
 
   /* The fonts are Tailwind's system ones. Serif is for a note's title and its two top levels of headings, mono for code. */
 
+  /*
+   * Sizes are Tailwind's own steps, by role. On touch what is pressed and read most is a step larger than with a mouse.
+   *
+   *   role                                                mouse       touch
+   *   main: rows, buttons, menus, fields                  text-sm     text-base
+   *   second: tags to narrow by, headings of groups       text-xs     text-sm
+   *   labels: counts in a chip, dates                     text-xs     text-xs
+   *   the name of the list in the header                  text-xl     text-xl
+   *   an icon in a row or a button                        size-4      size-5
+   *   an icon in the page header                          size-4      size-6
+   *
+   * The counter of changes stays text-sm on touch, and the tools of an edit size-5. The text of a note has sizes of its own.
+   */
+
   /* One background for the whole page; a line parts the panel from the page. Surface is for what lies on it, selected for the chosen row, panel for what lies over it. */
   --color-bg: #000;
   --color-surface: var(--graphite-900);

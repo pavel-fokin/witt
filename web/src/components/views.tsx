@@ -10,7 +10,7 @@ import { countNotes, focusHeading, NoteCount, untagged, useFilter, useViews, wit
 import { Toast, type Notice } from "./toast";
 import { Button, buttonClass } from "./ui/button";
 import { dialogClass } from "./ui/dialog";
-import { IconButton } from "./ui/icon-button";
+import { IconButton, headerIconClass } from "./ui/icon-button";
 import { menuClass } from "./ui/menu";
 
 /** For a row of buttons of which a poll can take away the one that has the focus: the heading then gets it. */
@@ -78,7 +78,7 @@ export function ViewRow() {
 }
 
 const viewLook =
-  "h-11 flex-none cursor-pointer border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-muted -outline-offset-2! hover:text-text aria-[current=true]:border-text aria-[current=true]:text-text pointer-fine:h-8";
+  "h-11 flex-none cursor-pointer border-b-2 border-transparent text-base font-medium whitespace-nowrap text-muted -outline-offset-2! hover:text-text aria-[current=true]:border-text aria-[current=true]:text-text pointer-fine:h-8 pointer-fine:text-sm";
 
 /** What the dialog asks a name for: a new view of the tags, or with an id one that is there. */
 type Asked = Omit<SavedView, "id"> & { attempt: number; id?: string };
@@ -143,7 +143,7 @@ export function ViewActions() {
       <NewNoteLink tags={chosen} />
       {current && (
         <>
-          <IconButton ref={menuButton} label="View actions" popoverTarget={menuId}>
+          <IconButton ref={menuButton} label="View actions" popoverTarget={menuId} className={headerIconClass}>
             <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
           </IconButton>
           <div ref={menu} id={menuId} popover="auto" role="group" aria-label="View actions" className={menuClass}>

@@ -199,7 +199,7 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
     <>
       <div className="flex flex-none flex-wrap items-center gap-2 border-b border-border py-2 pr-2 pl-4 md:pr-4">
         <span className="text-faint">
-          <Icon d={search} />
+          <Icon d={search} className="size-5 pointer-fine:size-4" />
         </span>
         {chosen.map((tag) => (
           <button

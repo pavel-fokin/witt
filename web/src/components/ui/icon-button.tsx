@@ -6,6 +6,8 @@ import { buttonClass } from "./button";
 const iconClass = buttonClass("ghost", "icon");
 /** One that keeps its width, and on touch is as wide as it is high. */
 export const wideIconClass = `${iconClass} flex-none pointer-coarse:min-w-11`;
+/** One in the page header. On touch its icon is larger, and has the room of the padding. */
+export const headerIconClass = `${wideIconClass} pointer-coarse:px-0 pointer-coarse:[&>svg]:size-6!`;
 
 // Whether Tab was the last thing pressed. `:focus-visible` does not tell: it is also there when a script moves the focus
 // from a field, as when the search closes on a phone.

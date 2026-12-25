@@ -41,7 +41,7 @@ function Row({ link: { from, to, href, words }, onChange }: { link: TextLink; on
           <Icon d={outside} />
         </a>
       ) : (
-        <span className="truncate px-3 text-sm text-faint">{name}</span>
+        <span className="truncate px-3 text-base text-faint pointer-fine:text-sm">{name}</span>
       )}
       <IconButton label="Change link" onClick={onChange}>
         <Icon d={pencil} />

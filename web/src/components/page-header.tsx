@@ -9,7 +9,7 @@ import { PanelButton, PanelContext } from "./panel";
 import { isSearchKept } from "./search";
 import { useListName } from "./tag-filter";
 import { buttonClass } from "./ui/button";
-import { IconButton, wideIconClass } from "./ui/icon-button";
+import { IconButton, headerIconClass } from "./ui/icon-button";
 
 type Props = {
   /** Only names the tab. */
@@ -61,13 +61,13 @@ type BackProps = {
   onClick?: (event: React.MouseEvent) => void;
 };
 
-/** A long label is cut, and in a container without room for a few letters of it only the arrow is seen. */
+/** A long label is cut. In the header of a phone, and in a container without room for a few letters of it, only the arrow is seen. */
 export function Back({ to, label, name, short, onClick }: BackProps) {
   return (
-    <Link to={to} aria-label={name} onClick={onClick} className={`${buttonClass("ghost", short ? "icon" : "default")} ${short ? "" : "max-w-full pointer-coarse:min-w-11"}`}>
+    <Link to={to} aria-label={name} onClick={onClick} className={`${buttonClass("ghost")} pointer-coarse:min-w-11 max-md:pointer-coarse:in-[header]:px-0 pointer-coarse:in-[header]:[&>svg]:size-6! ${short ? "" : "max-w-full"}`}>
       <Icon d={chevron} className="size-4 rotate-180" />
       {/* Closer than the gap, as the icon has room of its own beside the arrow. */}
-      <span className={short ? "sr-only" : "-ml-1 truncate @max-[5.5rem]:sr-only"}>{label}</span>
+      <span className={short ? "sr-only" : "-ml-1 truncate @max-[5.5rem]:sr-only max-md:pointer-coarse:in-[header]:sr-only"}>{label}</span>
     </Link>
   );
 }
@@ -109,7 +109,7 @@ export function WayBack({ short }: { short?: boolean }) {
 /** The new note opens with `tags`, those chosen in the list. */
 export function NewNoteLink({ tags }: NewNoteState) {
   return (
-    <IconButton to="/new" state={{ tags } satisfies NewNoteState} label="New note" className={wideIconClass}>
+    <IconButton to="/new" state={{ tags } satisfies NewNoteState} label="New note" className={headerIconClass}>
       <Icon d={compose} />
     </IconButton>
   );

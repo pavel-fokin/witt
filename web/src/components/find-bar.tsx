@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { findText, firstBelow, markMatches, showMatch } from "../find";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { chevron, cross, Icon } from "./icon";
-import { IconButton, wideIconClass } from "./ui/icon-button";
+import { IconButton, headerIconClass } from "./ui/icon-button";
 
 /** The Mac app and the Home Screen app of a phone have no find of their own. In a browser ⌘F is left to it. */
 const ownShortcut = location.protocol === "wails:" || matchMedia("(display-mode: standalone)").matches;
@@ -123,13 +123,13 @@ export function FindBar({ text, input, initial = "", onClose }: Props) {
         <p role="status" className="flex-none px-1 text-xs whitespace-nowrap text-faint tabular-nums">
           {query.trim() && `${matches.length && current + 1} / ${matches.length}`}
         </p>
-        <IconButton label="Previous match" disabled={matches.length === 0} onClick={() => go(-1)} className={wideIconClass}>
+        <IconButton label="Previous match" disabled={matches.length === 0} onClick={() => go(-1)} className={headerIconClass}>
           <Icon d={chevron} className="size-4 -rotate-90" />
         </IconButton>
-        <IconButton label="Next match" disabled={matches.length === 0} onClick={() => go(1)} className={wideIconClass}>
+        <IconButton label="Next match" disabled={matches.length === 0} onClick={() => go(1)} className={headerIconClass}>
           <Icon d={chevron} className="size-4 rotate-90" />
         </IconButton>
-        <IconButton label="Close find" hint="Close" onClick={() => onClose(matches[current])} className={wideIconClass}>
+        <IconButton label="Close find" hint="Close" onClick={() => onClose(matches[current])} className={headerIconClass}>
           <Icon d={cross} />
         </IconButton>
       </div>
