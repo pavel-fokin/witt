@@ -28,8 +28,8 @@ Read only when the person asks, or refers to something in witt.
 
 - Operations: search, read, create, write, patch, history.
 - Write in the language of the conversation.
-- Before create, search for the topic a few times: a short word stem,
-  a synonym, its tags. Read the notes that look close. If one is about
+- Before create, search for the topic a few times: one or two of its
+  words, a synonym, its tags. Read the notes that look close. If one is about
   the same thing, revise it instead.
 - To revise a note, read it first. Use patch for local changes and write
   for a full rewrite. Revise the existing note rather than create a near-copy.
@@ -65,7 +65,7 @@ say what the note is: `[sync decisions](witt://notes/7k3mx9)`. The person
 sees only the words, so a bare id tells them nothing.
 
 To find the notes that refer to a note, search for its id. The note
-itself is in the list too.
+itself comes first in the list.
 
 ## Skills
 
@@ -112,11 +112,13 @@ EOF
 witt patch <id> [-m reason] <<'EOF'       # applies edits, prints the result as JSON
 [{"op":"replace","old_text":"old text","new_text":"new text"}]
 EOF
-witt search [--tags a,b] [query]          # id, first line and tags, newest first
+witt search [--tags a,b] [query]          # id, first line and tags, best first
 ```
 
 - The CLI adds the frontmatter with the id to read. Patch matches the
   Markdown below it.
+- A query finds the notes that have all its words, in any order and form.
+  Without one the newest notes come first.
 - `--tags a,b` takes tags without `#`.
 - witt may sync with a hosted witt. Then a command can print a warning
   on stderr, such as that the server could not be reached. The work is

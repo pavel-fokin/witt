@@ -172,6 +172,11 @@ these: restart the server.
 `revision` is the number of the latest revision. `hash` is the SHA-256 of
 the content, in lowercase hex.
 
+A summary found by a query can have two more fields. `"excerpt"` is the
+piece of the text, under the title and without its markup, that answers the
+query best. `"matched"` lists the words found, as the note has them, up to
+30, those of the excerpt first.
+
 A summary in the trash has one more field, `"deletedAt":
 "2026-12-16T10:15:30.000Z"`: when the note was deleted.
 
@@ -200,12 +205,11 @@ content, in characters.
 
 ### `GET /api/notes?q=<text>&tags=<a,b>`
 
-Searches the notes and returns an array of `NoteSummary`, the most
-recently updated first. Both parameters are optional; without them, all
-notes are returned.
+Searches the notes and returns an array of `NoteSummary`. Both parameters
+are optional; without them, all notes are returned.
 
-- `q` keeps the notes whose text has it, in any case. It is plain text,
-  not a pattern.
+- `q` keeps the notes that answer it, the best first, by the rules under
+  Search in `cli.md`. Without it the most recently updated come first.
 - `tags` is a comma-separated list, without `#`, and keeps the notes that
   have all of them. A value that cannot be a tag is a 400.
 

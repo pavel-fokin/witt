@@ -18,9 +18,9 @@ function NoteLink({ to, ...props }: LinkProps) {
   const { id } = useParams();
   const cameFrom = useCameFrom();
   // A link to the note itself keeps the mark there is, and makes none.
-  const from = to === `/notes/${id}` ? cameFrom : id;
+  const state: LinkState = to === `/notes/${id}` ? cameFrom : { from: id };
 
-  return <Link to={to} state={{ from } satisfies LinkState} {...props} />;
+  return <Link to={to} state={state} {...props} />;
 }
 
 const components: Components = {

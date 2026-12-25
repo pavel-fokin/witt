@@ -186,6 +186,9 @@ func (n Note) HasTags(tags []string) bool {
 
 const shortIDAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"
 
+// shortIDPattern matches a short id in a regular expression.
+const shortIDPattern = `[` + shortIDAlphabet + `]{6}`
+
 // ValidShortID reports whether id looks like what NewShortID returns.
 func ValidShortID(id string) bool {
 	return len(id) == 6 && !strings.ContainsFunc(id, func(r rune) bool { return !strings.ContainsRune(shortIDAlphabet, r) })

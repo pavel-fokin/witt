@@ -12,8 +12,14 @@ const wall = "\0";
  * text that a review puts into a note.
  */
 export function findText(root: Element, query: string): Range[] {
-  if (!query.trim()) return [];
+  // Without the space that a phone adds after a suggested word.
+  return query.trim() ? findPattern(root, new RegExp(literal(query), "giu")) : [];
+}
 
+/** The source of a pattern for a text, in which a space stands for any run of spaces. */
+const literal = (text: string) => text.trim().split(/\s+/).map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\s+");
+
+function findPattern(root: Element, pattern: RegExp): Range[] {
   let text = "";
   const parts: { node: Text; start: number; end: number }[] = [];
   const walk = (element: Element) => {
@@ -35,10 +41,7 @@ export function findText(root: Element, query: string): Range[] {
   };
   walk(root);
 
-  // Without the space that a phone adds after a suggested word.
-  const pattern = query.trim().split(/\s+/).map((word) => word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\s+");
-
-  return Array.from(text.matchAll(new RegExp(pattern, "giu")), ({ 0: match, index }) => {
+  return Array.from(text.matchAll(pattern), ({ 0: match, index }) => {
     const end = index + match.length;
     // A line break is in no text node, so a match that starts or ends with one is cut to the text.
     const first = parts.find((part) => part.end > index)!;
@@ -48,6 +51,46 @@ export function findText(root: Element, query: string): Range[] {
     range.setEnd(last.node, Math.min(last.node.length, end - last.start));
     return range;
   });
+}
+
+/** What stands at the ends of whole words, so not between two letters. Letters and numbers go on, as in `isLetter` on the server. */
+const edge = String.raw`(?!(?<=[\p{L}\p{N}])[\p{L}\p{N}])`;
+
+/** One edge for all the texts: with one for each, the browser takes long to make the pattern. */
+const wholeWords = (sources: string[]) => new RegExp(`${edge}(?:${sources.join("|")})${edge}`, "gu");
+
+/** What finds the words of a note that a search has matched. */
+export const wordsPattern = (words: string[]) => wholeWords(words.toSorted((a, b) => b.length - a.length).map(literal));
+
+/** What a search has shown of a note: a piece of its text, and the words in it that were found. */
+export type Passage = { excerpt: string; matched: string[] };
+
+/** Where the words of the passage are in the text of a note, `root`. If the passage is not there as it was, the first of the words. */
+export function findPassage(root: Element, { excerpt, matched }: Passage): Range[] {
+  const title = root.querySelector(".note-text")?.firstElementChild;
+  // A passage is under the title, but one in the same block as the title is better than none.
+  const first = (ranges: Range[]) => ranges.find((range) => !title?.contains(range.startContainer)) ?? ranges[0];
+
+  const words = findPattern(root, wordsPattern(matched));
+  // By its words alone: the server adds dots at the ends and between the cells of a table.
+  const parts = excerpt.match(/[\p{L}\p{N}]+/gu);
+  const place = parts && first(findPattern(root, wholeWords([parts.join(String.raw`[^\p{L}\p{N}]+`)])));
+  const inside = place ? words.filter((word) => place.isPointInRange(word.startContainer, word.startOffset)) : [];
+
+  return inside.length > 0 || words.length === 0 ? inside : [first(words)];
+}
+
+/** The words found, as one text to find again if they stand side by side, or else the longest of them. */
+export function textToFind(words: Range[]): string {
+  if (words.length === 0) return "";
+
+  const all = new Range();
+  all.setStart(words[0].startContainer, words[0].startOffset);
+  all.setEnd(words.at(-1)!.endContainer, words.at(-1)!.endOffset);
+  const texts = words.map(String);
+  const count = (text: string) => text.split(/\s+/).length;
+
+  return count(String(all)) === count(texts.join(" ")) ? String(all) : texts.reduce((longest, text) => (text.length > longest.length ? text : longest));
 }
 
 /** All the matches, and the current one over them. Browsers without highlights only count and scroll. */

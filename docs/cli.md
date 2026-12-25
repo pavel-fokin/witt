@@ -147,10 +147,22 @@ id: 7k3mx9
 ## Search
 
 - Prints one line per note: id, title and tags, separated by tabs, tags
-  joined by commas. Most recently updated first.
-- The query is a piece of text to find anywhere in the note, not a
-  pattern. Several words are joined by spaces. Case does not matter in
-  any alphabet or locale.
+  joined by commas. Without a query the most recently updated come first.
+- A note answers the query if it has all of its words, in any order and
+  anywhere in the text that the page shows, code included. The query is not
+  a pattern. What does not matter: case, in any alphabet or locale; marks on
+  letters, so `Godel` finds `Gödel` and `ещё` finds `еще`, but `й` and `и`
+  are two letters; the kind of quotes and dashes; markdown in the query.
+- A word is also found in its other forms, in Russian and English, and as a
+  part of a longer word.
+- The best come first: the notes with all the words in the title, then with
+  the query as a phrase, then with all the words as typed, then the others.
+  Those alike keep the order by the last update.
+- The id of a note finds the note, first, and then those that link to it or
+  mention it. So does a link to it, `witt://notes/<id>`, also as `Copy link`
+  on the page gives it, and the address of its page.
+- The address of a site or a page finds the notes that link there. Other
+  words are not looked for in addresses.
 - `--tags` takes a comma-separated list, without `#`, and keeps the notes
   that have all of the tags. Case does not matter. Something that cannot
   be a tag is an error.

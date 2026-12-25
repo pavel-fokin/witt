@@ -67,26 +67,38 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.Foo
 // they are between the markup. Code is not among them.
 func shownTexts(source []byte) []string {
 	var texts []string
-	var piece []byte
 	// The walker returns no error of its own.
 	_ = ast.Walk(markdown.Parse(text.NewReader(source)), func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if kind := node.Kind(); kind == ast.KindCodeSpan || kind == ast.KindImage {
 			return ast.WalkSkipChildren, nil
 		}
-		words, ok := node.(*ast.Text)
-		if !ok || !entering {
-			return ast.WalkContinue, nil
-		}
-		piece = append(piece, words.Segment.Value(source)...)
-		if words.SoftLineBreak() || words.HardLineBreak() {
-			piece = append(piece, '\n')
-		}
-		// The parser cuts a text where markup could have been, as at the _ of #a_b.
-		if next := node.NextSibling(); next == nil || next.Kind() != ast.KindText {
-			texts = append(texts, string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(piece)))))
-			piece = nil
+		if entering && startsText(node) {
+			texts = append(texts, wholeText(node, source))
 		}
 		return ast.WalkContinue, nil
 	})
 	return texts
+}
+
+// The parser cuts a text where markup could have been, as at the _ of #a_b.
+// startsText reports whether the node is the first piece of a text.
+func startsText(node ast.Node) bool {
+	previous := node.PreviousSibling()
+	return node.Kind() == ast.KindText && (previous == nil || previous.Kind() != ast.KindText)
+}
+
+// wholeText returns the text that starts with the node, as a page shows it.
+func wholeText(node ast.Node, source []byte) string {
+	var whole []byte
+	for ; node != nil; node = node.NextSibling() {
+		piece, ok := node.(*ast.Text)
+		if !ok {
+			break
+		}
+		whole = append(whole, piece.Segment.Value(source)...)
+		if piece.SoftLineBreak() || piece.HardLineBreak() {
+			whole = append(whole, '\n')
+		}
+	}
+	return string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(whole))))
 }

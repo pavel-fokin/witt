@@ -6,6 +6,7 @@ import { useRoot } from "../loaders";
 import { linkText } from "../note-links";
 import { chevron, compose, Icon } from "./icon";
 import { PanelButton, PanelContext } from "./panel";
+import { isSearchKept } from "./search";
 import { useListName } from "./tag-filter";
 import { buttonClass } from "./ui/button";
 import { IconButton, wideIconClass } from "./ui/icon-button";
@@ -71,17 +72,17 @@ export function Back({ to, label, name, short, onClick }: BackProps) {
   );
 }
 
-/** The way back: to the note whose link opened this page or, without one, to the list, by its name if it has one. */
+/** The way back: to the note whose link opened this page, to the search that found it or, without them, to the list, by its name if it has one. */
 export function WayBack({ short }: { short?: boolean }) {
   const { notes } = useRoot();
-  const from = useCameFrom();
+  const { from, search } = useCameFrom();
   const navigate = useNavigate();
   const { state } = useNavigation();
   const listName = useListName() ?? "Notes";
   const source = notes.find((note) => note.id === from);
   const title = source && (linkText(source.title) || "Untitled");
 
-  /** A real step back, to the same place in the note. A click for a new tab or window is left to the browser. */
+  /** A real step back, to the same place in the note or in what the search found. A click for a new tab or window is left to the browser. */
   const stepBack = (event: React.MouseEvent) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
@@ -92,6 +93,8 @@ export function WayBack({ short }: { short?: boolean }) {
 
   const link = title ? (
     <Back to={`/notes/${from}`} label={title} name={`Back to ${title}`} short={short} onClick={stepBack} />
+  ) : isSearchKept(search) ? (
+    <Back to="/" label="Search" name="Back to search" short={short} onClick={stepBack} />
   ) : (
     <Back to="/" label={listName} name={`Back to ${listName}`} short={short} />
   );

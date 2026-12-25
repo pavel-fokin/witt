@@ -16,6 +16,7 @@ import { menuClass } from "../components/ui/menu";
 import { IconButton } from "../components/ui/icon-button";
 import { copyText } from "../copy";
 import { readDraft } from "../drafts";
+import { findPassage, markMatches, showMatch, textToFind, type Passage } from "../find";
 import { useWide } from "../hooks/use-desktop";
 import { useArrival, useHandOver } from "../hooks/use-handover";
 import { useReadMark } from "../hooks/use-read-mark";
@@ -49,7 +50,9 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   }
   // An edit that could not be saved goes on.
   const [editing, setEditing] = useState<Mode | false>(() => readDraft(loaded) !== null && "text");
-  const { place: left, fromHistory } = useArrival();
+  const { place: left, fromHistory, found } = useArrival();
+  // What a search has found is shown until the note is edited.
+  const [behind, setBehind] = useState(editing ? found : undefined);
   // Where the person is in the text, kept from reading to editing and back. An edit without one starts at the end.
   const [place, setPlace] = useState(left);
   const actionsButton = useRef<HTMLButtonElement>(null);
@@ -67,11 +70,12 @@ function NotePage({ loaded }: { loaded: NoteData }) {
 
   const edit = (from?: Caret, how: Mode = "text") => {
     setPlace(from);
+    setBehind(found);
     saving.start(note);
     setEditing(how);
   };
 
-  if (!editing) return <Reading note={note} saving={saving} place={place} onEdit={edit} actionsButton={actionsButton} />;
+  if (!editing) return <Reading note={note} saving={saving} place={place} found={found === behind ? undefined : found} onEdit={edit} actionsButton={actionsButton} />;
 
   return (
     <Editor
@@ -92,12 +96,14 @@ type ReadingProps = {
   note: NoteData;
   saving: Saving;
   place?: Caret;
+  /** What the search that led here has found. */
+  found?: Passage;
   onEdit: (caret?: Caret, how?: Mode) => void;
   actionsButton: React.RefObject<HTMLButtonElement | null>;
 };
 
 /** A double click or double tap on the text starts editing at that place. `place` is where the last edit ended, or where the history was left. */
-function Reading({ note, saving, place, onEdit, actionsButton }: ReadingProps) {
+function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingProps) {
   const wide = useWide();
   const handOver = useHandOver();
   const article = useRef<HTMLElement>(null);
@@ -122,6 +128,19 @@ function Reading({ note, saving, place, onEdit, actionsButton }: ReadingProps) {
   // Before the paint, so the text stays where it was.
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));
   useLayoutEffect(() => void returnToPlace(), []);
+
+  const [toFind, setToFind] = useState("");
+  // The marks stay until the person finds something else or leaves the text.
+  useLayoutEffect(() => {
+    if (!found) return;
+
+    const words = findPassage(article.current!, found);
+    setToFind(textToFind(words));
+    markMatches(words, -1);
+    window.scrollTo(0, 0);
+    if (words.length > 0) showMatch(words[0]);
+    return () => markMatches([]);
+  }, [found]);
 
   // This is also where the note becomes seen, as what counts as a change depends on what was seen before.
   // Puts the lines on screen back after more changes have come into the review.
@@ -275,7 +294,7 @@ function Reading({ note, saving, place, onEdit, actionsButton }: ReadingProps) {
     <>
       <PageHeader
         title={note.title}
-        find={find.finding && <FindBar text={article} input={find.input} onClose={closeFind} />}
+        find={find.finding && <FindBar key={toFind} text={article} input={find.input} initial={toFind} onClose={closeFind} />}
         actions={
           <>
             {review.data && review.data.places.length > 0 && (

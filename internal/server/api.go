@@ -103,7 +103,7 @@ func (n notes) search(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, each(found, toNoteSummary), nil
+	return http.StatusOK, each(found, toFound), nil
 }
 
 func (n notes) create(r *http.Request) (int, any, error) {

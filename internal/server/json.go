@@ -33,6 +33,13 @@ type noteSummaryJSON struct {
 	UpdatedAt string   `json:"updatedAt"`
 }
 
+// foundJSON is a summary that tells what a query has found in the note.
+type foundJSON struct {
+	noteSummaryJSON
+	Excerpt string   `json:"excerpt,omitempty"`
+	Matched []string `json:"matched,omitempty"` // the words found, as the note has them
+}
+
 // deletedSummaryJSON is a summary that tells when the note was deleted.
 type deletedSummaryJSON struct {
 	noteSummaryJSON
@@ -87,6 +94,10 @@ type errorJSON struct {
 
 func toNoteSummary(n core.Note) noteSummaryJSON {
 	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, core.ContentHash(n.Content), timestamp(n.UpdatedAt)}
+}
+
+func toFound(f core.Found) foundJSON {
+	return foundJSON{toNoteSummary(f.Note), f.Excerpt, f.Matched}
 }
 
 func toDeletedSummary(n core.Note) deletedSummaryJSON {

@@ -1,12 +1,15 @@
 import { useLocation, useNavigate, useNavigationType } from "react-router";
 import type { Caret } from "../caret";
+import type { Passage } from "../find";
 
-type Handover = {
+export type Handover = {
   /** Where the person was in the text. */
   place?: Caret;
   fromHistory?: boolean;
   /** The tags chosen on the way to the list, none for all notes. */
   choose?: string[];
+  /** What a search has shown of the note. */
+  found?: Passage;
 };
 
 /** What the page before left for this one. After a reload or a step back there is nothing: the browser returns to the place itself. */
@@ -17,12 +20,16 @@ export function useArrival(): Handover {
 }
 
 /**
- * The mark of a page opened by a link in a note: the id of that note. It is no part of a Handover, as it stays with its entry in the
- * history, also over a reload and a step back.
+ * The mark of a page opened by a link in a note, the id of that note, or from the search: the key of the page that the search was
+ * over. It is no part of a Handover, as it stays with its entry in the history, also over a reload and a step back.
  */
-export type LinkState = { from?: string };
+export type LinkState = { from?: string; search?: string };
 
-export const useCameFrom = () => (useLocation().state as LinkState | null)?.from;
+export function useCameFrom(): LinkState {
+  const { from, search } = (useLocation().state as LinkState | null) ?? {};
+
+  return { from, search };
+}
 
 /** The choice in the list, whose tags a new note opens with. It stays with its entry in the history as well. */
 export type NewNoteState = { tags?: string[] };

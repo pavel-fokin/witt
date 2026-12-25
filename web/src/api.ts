@@ -62,13 +62,16 @@ const get = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, u
 
 export const getUser = (signal?: AbortSignal) => get<{ username: string; signOut: boolean }>("/user", signal);
 
+/** A note in the list. One found by a query tells what was found: a piece of its text, and the words as the note has them. */
+export type FoundNote = NoteSummary & { excerpt?: string; matched?: string[] };
+
 /** `tags` are joined by commas; a note must have them all. */
 export function getNotes(filter: { q: string; tags: string }, signal?: AbortSignal) {
   const params = new URLSearchParams();
   if (filter.q) params.set("q", filter.q);
   if (filter.tags) params.set("tags", filter.tags);
 
-  return get<NoteSummary[]>(`/notes?${params}`, signal);
+  return get<FoundNote[]>(`/notes?${params}`, signal);
 }
 
 export const getNote = (id: string, signal?: AbortSignal) => get<Note>(`/notes/${encodeURIComponent(id)}`, signal);

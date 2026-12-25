@@ -33,13 +33,15 @@ type Props = {
   /** The element with the text to search. */
   text: React.RefObject<HTMLElement | null>;
   input: React.RefObject<HTMLInputElement | null>;
+  /** What to find at first. */
+  initial?: string;
   /** Gets the current match, if there is one. */
   onClose: (match?: Range) => void;
 };
 
 /** Finds in the note as the query is typed. Takes the place of what the page header holds. */
-export function FindBar({ text, input, onClose }: Props) {
-  const [query, setQuery] = useState("");
+export function FindBar({ text, input, initial = "", onClose }: Props) {
+  const [query, setQuery] = useState(initial);
   const [{ matches, current }, setFound] = useState<{ matches: Range[]; current: number }>({ matches: [], current: 0 });
 
   const search = (next: string) => {
@@ -57,6 +59,9 @@ export function FindBar({ text, input, onClose }: Props) {
     setFound({ matches, current: next });
     showMatch(matches[next]);
   };
+
+  const start = useEffectEvent(() => initial && search(initial));
+  useLayoutEffect(() => void start(), []);
 
   useLayoutEffect(() => {
     markMatches(matches, current);

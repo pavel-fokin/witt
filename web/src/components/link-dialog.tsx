@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useRoot } from "../loaders";
-import { addressIn, addressOf, findNotes, fullAddress, idIn, nameOf, saysAddress, shortAddress } from "../note-links";
+import { addressIn, addressInLink, addressOf, findNotes, fullAddress, idIn, nameOf, saysAddress, shortAddress } from "../note-links";
 import { linkHere, setLink } from "../rich-text";
 import { Icon, link as linkIcon } from "./icon";
 import { Button } from "./ui/button";
@@ -28,7 +28,7 @@ export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () =
 
   function optionsFor(asked: string): Option[] {
     const typed = asked.trim();
-    const address = addressIn(typed);
+    const address = addressIn(typed) ?? addressInLink(typed);
     const toAddress = (href: string) => ({ href, label: `Link to ${shortAddress(href)}`, words: href });
     if (address && !idIn(address)) return [toAddress(address)];
 

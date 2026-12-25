@@ -266,8 +266,18 @@ func TestSearchQuery(t *testing.T) {
 	equal(t, "ids", c.ids("a.c"), one)
 	equal(t, "ids", c.ids(one), one)
 	equal(t, "number of notes", len(c.search("IS", "here")), 2)
-	equal(t, "output", c.witt("", "search", "here is"), "")
+	equal(t, "number of notes in another order", len(c.search("here is")), 2)
 	equal(t, "output", c.witt("", "search", "nothing"), "")
+}
+
+func TestSearchListsTheBestFirst(t *testing.T) {
+	c := newCLI(t)
+	named := c.create("# Roasting coffee\n")
+	linking := c.create("# Drinks\n\nSee [how to roast](witt://notes/" + named + ")\n")
+	c.create("# Tea\n\nNot a coffee\n")
+	equal(t, "ids", c.ids("coffee")[:6], named)
+	equal(t, "ids by an id", c.ids(named), named+" "+linking)
+	equal(t, "ids by a link", c.ids("[Roasting coffee](witt://notes/"+named+")"), named+" "+linking)
 }
 
 func TestSearchIgnoresCaseInAnyLocale(t *testing.T) {

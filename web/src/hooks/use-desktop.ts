@@ -20,3 +20,6 @@ export const useWide = matching("(min-width: 64rem)");
 
 /** From md up and with a mouse: room for many small buttons in a row. A phone on its side is as wide, but not for a finger. */
 export const useWideTools = matching("(min-width: 48rem) and (pointer: fine)");
+
+/** On touch the keyboard takes half of the screen, and comes and goes with the focus. */
+export const isTouch = () => window.matchMedia("(pointer: coarse)").matches;

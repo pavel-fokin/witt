@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"time"
 
@@ -392,27 +391,19 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 	return result, nil
 }
 
-// Search returns the notes that have the query somewhere in their text, in any
-// case, and all of the tags. The most recently updated come first.
-func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.Note, error) {
-	// Unlike LIKE in SQLite, (?i) ignores case in all alphabets. Unlike comparing
-	// lowercased text, it also matches letters with several lowercase forms, such
-	// as the Greek sigma.
-	pattern, err := regexp.Compile("(?i)" + regexp.QuoteMeta(query))
-	if err != nil {
-		return nil, fmt.Errorf("bad query: %w", err)
-	}
+// Search returns the notes that answer the query, see core.Search, and have all
+// of the tags. Without a query the most recently updated come first.
+func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.Found, error) {
 	var notes []core.Note
-	err = a.view(ctx, func(s core.Store, user core.User) error {
+	err := a.view(ctx, func(s core.Store, user core.User) (err error) {
 		notes, err = s.Notes(ctx, user.ID)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(notes, func(note core.Note) bool {
-		return !note.HasTags(tags) || query != "" && !pattern.MatchString(note.Text())
-	}), nil
+	notes = slices.DeleteFunc(notes, func(note core.Note) bool { return !note.HasTags(tags) })
+	return core.Search(notes, query), nil
 }
 
 // Export returns the notes with their revisions, as they are at one moment.

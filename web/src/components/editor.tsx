@@ -4,6 +4,7 @@ import type { Note } from "../api";
 import type { Caret } from "../caret";
 import { tagLine } from "../drafts";
 import { showMatch } from "../find";
+import { isTouch } from "../hooks/use-desktop";
 import type { Saving } from "../hooks/use-saving";
 import { useSeenTop } from "../hooks/use-seen-top";
 import { useShortcut } from "../hooks/use-shortcut";
@@ -123,7 +124,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
 
   // The ✓ over the keyboard of a phone takes the focus from the text, and that finishes too.
   useEffect(() => {
-    if (!matchMedia("(pointer: coarse)").matches) return;
+    if (!isTouch()) return;
 
     let timer: number | undefined;
     const onFocusOut = () => {
