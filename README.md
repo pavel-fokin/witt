@@ -85,7 +85,7 @@ the exchange of events, `/api/events`. See `docs/cli.md` and
 `docs/api.md`.
 
 Only you delete notes, from the page of a note in `witt serve` or the app.
-A deleted note is in the trash for 30 days, where you can restore it.
+A deleted note stays in Recently deleted for 30 days, where you can restore it.
 There is no command for it, and the API token cannot.
 
 Under a note, the page says how often it was read, by you and by each

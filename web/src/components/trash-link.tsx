@@ -10,7 +10,7 @@ export function TrashLink() {
       className={`${row} text-muted hover:text-text aria-[current=page]:bg-selected aria-[current=page]:text-text`}
     >
       <Icon d={trash} />
-      Trash
+      Recently deleted
     </NavLink>
   );
 }

@@ -37,7 +37,7 @@ export function DeleteDialog({ id, onDeleted, ref: dialog }: { id: string; onDel
       <h1 id={titleId} className="text-lg font-semibold">
         Delete this note?
       </h1>
-      <p className="mt-2 text-sm text-muted">It goes to the trash, where you can restore it for 30 days.</p>
+      <p className="mt-2 text-sm text-muted">It goes to Recently deleted, where you can restore it for 30 days.</p>
       <p role="alert" className="mt-2 min-h-5 text-sm text-accent">
         {error}
       </p>

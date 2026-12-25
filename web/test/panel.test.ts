@@ -62,7 +62,7 @@ test("on a phone the panel is a dialog that a choice, Escape and a press outside
   await phone();
   await page.goto(site);
   await heading("All notes").waitFor();
-  assert.equal(await page.getByRole("link", { name: "Trash" }).count(), 0);
+  assert.equal(await page.getByRole("link", { name: "Recently deleted" }).count(), 0);
 
   await button().click();
   await dialog().waitFor();
@@ -388,15 +388,15 @@ test("the panel button is in the panel while it is shown, and at the left of the
   }
 });
 
-test("in the trash only Trash is marked as current", async () => {
+test("in the trash only Recently deleted is marked as current", async () => {
   fill([[1, "binned"]]);
   await desktop();
   await page.goto(site);
   await tag("binned").click();
-  await page.getByRole("link", { name: "Trash" }).click();
-  await page.getByRole("heading", { name: "Trash" }).waitFor();
+  await page.getByRole("link", { name: "Recently deleted" }).click();
+  await page.getByRole("heading", { name: "Recently deleted" }).waitFor();
   assert.equal(await places().locator("[aria-current]").count(), 0);
-  assert.equal(await page.getByRole("link", { name: "Trash" }).getAttribute("aria-current"), "page");
+  assert.equal(await page.getByRole("link", { name: "Recently deleted" }).getAttribute("aria-current"), "page");
   await back("Notes").click();
   await chip("Remove binned").waitFor();
 });

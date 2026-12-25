@@ -20,8 +20,8 @@ test("a note is deleted after a confirmation, listed in the trash and restored",
   await remove();
   await dialog().getByRole("button", { name: "Delete" }).click();
   await page.waitForURL(`${site}/`);
-  await page.getByRole("link", { name: "Trash" }).click();
-  await page.getByRole("heading", { name: "Trash" }).waitFor();
+  await page.getByRole("link", { name: "Recently deleted" }).click();
+  await page.getByRole("heading", { name: "Recently deleted" }).waitFor();
   const deleted = page.getByRole("main").getByRole("listitem").filter({ hasText: "Thrown away" });
   await deleted.getByRole("button", { name: "Restore" }).click();
   await deleted.waitFor({ state: "detached" });

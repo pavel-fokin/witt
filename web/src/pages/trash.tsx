@@ -29,17 +29,17 @@ export function Trash() {
 
   return (
     <>
-      <PageHeader title="Trash" />
+      <PageHeader title="Recently deleted" />
       <div className={`${column} flex flex-col gap-3`}>
-        <PageTitle>Trash</PageTitle>
-        <p className="text-sm text-faint">Notes deleted in the last 30 days.</p>
+        <PageTitle>Recently deleted</PageTitle>
+        <p className="text-sm text-faint">Deleted notes stay here for 30 days. After that they leave this list, but are not erased.</p>
         {error && (
           <p role="alert" className="text-sm text-accent">
             {error}
           </p>
         )}
         {notes.length === 0 ? (
-          <p className="text-muted">The trash is empty.</p>
+          <p className="text-muted">No deleted notes.</p>
         ) : (
           <ul>
             {notes.map((note) => (

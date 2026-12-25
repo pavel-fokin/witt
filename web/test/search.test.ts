@@ -122,7 +122,7 @@ test("the editor, the trash and the history have no link for a new note", async 
     assert.equal(await newNote().count(), 0);
 
     await page.goto(`${site}/trash`);
-    await heading("Trash").waitFor();
+    await heading("Recently deleted").waitFor();
     assert.equal(await newNote().count(), 0);
 
     await page.goto(`${site}/notes/${id}/revisions`);

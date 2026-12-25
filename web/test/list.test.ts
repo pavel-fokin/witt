@@ -86,8 +86,8 @@ test("the page is never wider than the window, and many tags do not stretch it",
     const scrolls = await places().evaluate((nav) => nav.scrollHeight > nav.clientHeight);
     assert.ok(scrolls, "the tags fit in the panel, so this checks nothing");
     assert.equal(await wider(), 0, `${width}`);
-    // Trash stays in sight under the tags.
-    assert.ok(await page.getByRole("link", { name: "Trash" }).evaluate((link) => link.getBoundingClientRect().bottom <= innerHeight));
+    // Recently deleted stays in sight under the tags.
+    assert.ok(await page.getByRole("link", { name: "Recently deleted" }).evaluate((link) => link.getBoundingClientRect().bottom <= innerHeight));
 
     await tag(long).click();
     await chips().waitFor();
