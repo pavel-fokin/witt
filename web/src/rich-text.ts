@@ -333,6 +333,18 @@ function toggleTasks() {
   if (tr.docChanged) view.dispatch(closeHistory(tr).scrollIntoView());
 }
 
+/** Makes plain list items of the tasks at the caret or in the selection. Without a task, takes the text out of its list or puts it in one. */
+function toggleList() {
+  view.focus();
+  const { doc, schema, tr } = view.state;
+  const tasks = blocksHere().filter(isTask);
+  for (const start of tasks) tr.setNodeAttribute(itemAt(doc, start)!.at, "checked", null);
+  if (tasks.length > 0) return view.dispatch(closeHistory(tr).scrollIntoView());
+
+  const { bullet_list, list_item, paragraph } = schema.nodes;
+  if (!run(liftListItem(list_item))) run(setBlockType(paragraph), wrapInList(bullet_list));
+}
+
 /** Makes one code block of the blocks at the caret or in the selection, or plain text again of code. */
 function toggleCodeBlock() {
   view.focus();
@@ -552,10 +564,7 @@ export const format = {
     // A list item cannot be a heading, so it leaves the list first.
     run(liftListItem(list_item), setBlockType(same ? paragraph : heading, { level }));
   },
-  list: () => {
-    const { bullet_list, list_item, paragraph } = view.state.schema.nodes;
-    if (!run(liftListItem(list_item))) run(setBlockType(paragraph), wrapInList(bullet_list));
-  },
+  list: toggleList,
 };
 
 /** Calls back after every change of the text or the caret. Returns what stops it. */
@@ -753,7 +762,8 @@ export function formatsHere(): string {
 
   return [
     $from.parent.type.name === "heading" && `heading${$from.parent.attrs.level}`,
-    $from.node(-1)?.type.name === "list_item" && "list",
+    // A task is an item of a list too, but only the button of the to-dos is on for it.
+    $from.node(-1)?.type.name === "list_item" && !inText.some(({ start }) => isTask(start)) && "list",
     linkHere() && "link",
     has(strong) && "bold",
     has(inlineCode) && "code",

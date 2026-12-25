@@ -155,6 +155,46 @@ test("only the item at the caret becomes a to-do, in any list", async () => {
   assert.equal(contentOf(id), "Nested\n\n- one\n  - [ ] two\n  - three\n\n1. first\n2. [ ] second");
 });
 
+test("a to-do shows only its own button, and the list button makes an item of it and then plain text", async () => {
+  const id = create("Item\n\n- [x] done\n- plain");
+  const before = revision(id);
+  await edit(id);
+  await after("done");
+  await shows("To-do list", true);
+  await shows("List", false);
+
+  await pick("List");
+  await shows("To-do list", false);
+  await shows("List", true);
+  await press("ControlOrMeta+z");
+  await shows("To-do list", true);
+  await done();
+  assert.equal(revision(id), before);
+
+  await edit(id);
+  await after("done");
+  await pick("List");
+  await done();
+  assert.equal(contentOf(id), "Item\n\n- done\n- plain");
+
+  await edit(id);
+  await after("done");
+  await pick("List");
+  await done();
+  assert.equal(contentOf(id), "Item\n\ndone\n\n- plain");
+});
+
+test("the list button makes items of all the to-dos in a selection, in any list", async () => {
+  const id = create("Items\n\n- one\n- [ ] two\n  1. [x] three\n- [ ] four");
+  await edit(id);
+  await select("one", "three");
+  await shows("List", false);
+  await pick("List");
+  await shows("List", true);
+  await done();
+  assert.equal(contentOf(id), "Items\n\n- one\n- two\n  1. three\n- [ ] four");
+});
+
 test("all of a selection become to-dos, and plain text again", async () => {
   const id = create("Many\n\nalpha\n\n## beta\n\n- gamma\n- [x] delta");
   await edit(id);
