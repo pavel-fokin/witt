@@ -195,6 +195,41 @@ test("the list button makes items of all the to-dos in a selection, in any list"
   assert.equal(contentOf(id), "Items\n\n- one\n- two\n  1. three\n- [ ] four");
 });
 
+test("all of a selection become items of one list, and plain text again, each in one undo step", async () => {
+  const id = create("Many\n\nalpha\n\n## beta\n\n- gamma\n- [x] delta\n\nomega");
+  const before = revision(id);
+  await edit(id);
+  await select("alpha", "omega");
+  await shows("List", false);
+  await pick("List");
+  await shows("List", true);
+  await press("ControlOrMeta+z");
+  await done();
+  assert.equal(revision(id), before);
+
+  await edit(id);
+  await select("alpha", "omega");
+  await pick("List");
+  await done();
+  assert.equal(contentOf(id), "Many\n\n- alpha\n- beta\n- gamma\n- delta\n- omega");
+
+  await edit(id);
+  await select("alpha", "omega");
+  await pick("List");
+  await done();
+  assert.equal(contentOf(id), "Many\n\nalpha\n\nbeta\n\ngamma\n\ndelta\n\nomega");
+});
+
+test("taking back a list keeps what was typed before it", async () => {
+  const id = create("Undo\n\nword");
+  await edit(id);
+  await type(" now");
+  await pick("List");
+  await press("ControlOrMeta+z");
+  await done();
+  assert.equal(contentOf(id), "Undo\n\nword now");
+});
+
 test("all of a selection become to-dos, and plain text again", async () => {
   const id = create("Many\n\nalpha\n\n## beta\n\n- gamma\n- [x] delta");
   await edit(id);

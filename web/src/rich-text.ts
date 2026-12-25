@@ -30,7 +30,7 @@ import { getMarkRange } from "@milkdown/kit/prose";
 import { setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
 import { closeHistory, undo, undoDepth } from "@milkdown/kit/prose/history";
 import type { MarkType, Node } from "@milkdown/kit/prose/model";
-import { liftListItem, wrapInList } from "@milkdown/kit/prose/schema-list";
+import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { EditorState, Selection, TextSelection, type Command, type Transaction } from "@milkdown/kit/prose/state";
 import { canJoin } from "@milkdown/kit/prose/transform";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
@@ -260,9 +260,15 @@ function blocksHere(): number[] {
     .map(({ start }) => start);
 }
 
-const isTask = (start: number) => itemAt(view.state.doc, start)?.node.attrs.checked != null;
+/** Whether there are blocks and all are in tasks, or all in plain items of a list. */
+const allIn = (kind: "task" | "item", blocks: number[]) =>
+  blocks.length > 0 &&
+  blocks.every((start) => {
+    const item = itemAt(view.state.doc, start);
+    return !!item && (item.node.attrs.checked != null) === (kind === "task");
+  });
 
-/** Takes the item around `place` one level out of its list, as the list button does. Returns whether it could. */
+/** Takes the item around `place` one level out of its list. Returns whether it could. */
 function liftItem(tr: Transaction, place: number): boolean {
   const there = EditorState.create({ doc: tr.doc, selection: TextSelection.create(tr.doc, place) });
   return liftListItem(there.schema.nodes.list_item)(there, (lifted) => lifted.steps.forEach((step) => tr.step(step)));
@@ -274,13 +280,13 @@ function joinLists(tr: Transaction, seam: number) {
   if (nodeBefore?.type.name.endsWith("_list") && nodeAfter?.type === nodeBefore.type && canJoin(tr.doc, seam)) tr.join(seam);
 }
 
-/** Puts the block in a task of its own, and in one list with the lists right before and after it. */
-function wrapInTask(tr: Transaction, place: number) {
+/** Puts the block in a task or a plain item of its own, and in one list with the lists right before and after it. */
+function wrapInItem(tr: Transaction, place: number, checked: false | null) {
   const { bullet_list, list_item, paragraph } = view.state.schema.nodes;
   // A list item starts with a paragraph, so a heading becomes one first.
   if (tr.doc.resolve(place).parent.type !== paragraph) tr.setNodeMarkup(place - 1, paragraph);
   const range = tr.doc.resolve(place).blockRange()!;
-  tr.wrap(range, [{ type: bullet_list }, { type: list_item, attrs: { checked: false, spread: false } }]);
+  tr.wrap(range, [{ type: bullet_list }, { type: list_item, attrs: { checked, spread: false } }]);
   const end = range.start + tr.doc.nodeAt(range.start)!.nodeSize;
   // The end first, as joining the start moves it.
   joinLists(tr, end);
@@ -303,10 +309,10 @@ function startWithText(tr: Transaction, item: number) {
 }
 
 /**
- * Makes tasks of the blocks at the caret or in the selection, in one step. If they all are tasks, their items leave
- * their lists as the list button does it: a nested one goes one level out, and is an ordinary item there.
+ * Makes tasks, or plain items, of the blocks at the caret or in the selection, in one step. If they all are that already,
+ * their items leave their lists: a nested one goes one level out, and is a plain item there.
  */
-function toggleTasks() {
+function toggleItems(kind: "task" | "item") {
   view.focus();
   const { doc } = view.state;
   const blocks = blocksHere();
@@ -314,7 +320,7 @@ function toggleTasks() {
 
   const tr = view.state.tr;
   const items = [...new Set(blocks.flatMap((start) => itemAt(doc, start)?.at ?? []))];
-  if (blocks.every(isTask)) {
+  if (allIn(kind, blocks)) {
     // From the end, so that a nested item leaves before the one around it.
     for (const item of items.reverse()) {
       // Inside its first paragraph.
@@ -323,26 +329,15 @@ function toggleTasks() {
       liftItem(tr, place);
     }
   } else {
+    const checked = kind === "task" ? false : null;
     // From the end, so that the items before stay at their places.
     for (const item of [...items].reverse()) {
-      if (doc.nodeAt(item)!.attrs.checked == null) tr.setNodeAttribute(item, "checked", false);
-      startWithText(tr, item);
+      if ((doc.nodeAt(item)!.attrs.checked == null) === (kind === "task")) tr.setNodeAttribute(item, "checked", checked);
+      if (kind === "task") startWithText(tr, item);
     }
-    for (const start of blocks.filter((start) => !itemAt(doc, start)).reverse()) wrapInTask(tr, tr.mapping.map(start));
+    for (const start of blocks.filter((start) => !itemAt(doc, start)).reverse()) wrapInItem(tr, tr.mapping.map(start), checked);
   }
   if (tr.docChanged) view.dispatch(closeHistory(tr).scrollIntoView());
-}
-
-/** Makes plain list items of the tasks at the caret or in the selection. Without a task, takes the text out of its list or puts it in one. */
-function toggleList() {
-  view.focus();
-  const { doc, schema, tr } = view.state;
-  const tasks = blocksHere().filter(isTask);
-  for (const start of tasks) tr.setNodeAttribute(itemAt(doc, start)!.at, "checked", null);
-  if (tasks.length > 0) return view.dispatch(closeHistory(tr).scrollIntoView());
-
-  const { bullet_list, list_item, paragraph } = schema.nodes;
-  if (!run(liftListItem(list_item))) run(setBlockType(paragraph), wrapInList(bullet_list));
 }
 
 /** Makes one code block of the blocks at the caret or in the selection, or plain text again of code. */
@@ -550,7 +545,7 @@ export const format = {
   code: () => run(toggleMark(view.state.schema.marks.inlineCode)),
   italic: () => run(toggleMark(view.state.schema.marks.emphasis)),
   strike: () => run(toggleMark(view.state.schema.marks.strike_through)),
-  todo: toggleTasks,
+  todo: () => toggleItems("task"),
   codeBlock: toggleCodeBlock,
   clear: clearFormats,
   undo: () => {
@@ -564,7 +559,7 @@ export const format = {
     // A list item cannot be a heading, so it leaves the list first.
     run(liftListItem(list_item), setBlockType(same ? paragraph : heading, { level }));
   },
-  list: toggleList,
+  list: () => toggleItems("item"),
 };
 
 /** Calls back after every change of the text or the caret. Returns what stops it. */
@@ -762,14 +757,13 @@ export function formatsHere(): string {
 
   return [
     $from.parent.type.name === "heading" && `heading${$from.parent.attrs.level}`,
-    // A task is an item of a list too, but only the button of the to-dos is on for it.
-    $from.node(-1)?.type.name === "list_item" && !inText.some(({ start }) => isTask(start)) && "list",
+    allIn("item", blocks) && "list",
     linkHere() && "link",
     has(strong) && "bold",
     has(inlineCode) && "code",
     has(emphasis) && "italic",
     has(strike_through) && "strike",
-    blocks.length > 0 && blocks.every(isTask) && "todo",
+    allIn("task", blocks) && "todo",
     inText.length > 0 && inText.every(({ node }) => node.type.spec.code) && "codeblock",
   ]
     .filter(Boolean)
