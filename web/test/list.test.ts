@@ -37,17 +37,17 @@ test("the row narrows the list and keeps its order until the first tag goes", as
   assert.equal(await focused(), "All notes");
 });
 
-test("a tag of 10 notes or fewer is shown alone, and one that lost its notes can still be removed", async () => {
-  const ids = fill([[10, "ten few"]]);
+test("a tag of one note is shown alone, and one that lost its notes can still be removed", async () => {
+  const [id] = fill([[1, "single side"]]);
   await desktop();
   await page.goto(site);
-  await tag("ten").click();
-  assert.deepEqual(await offered(), ["ten"]);
+  await tag("single").click();
+  assert.deepEqual(await offered(), ["single"]);
 
-  for (const id of ids) cli(["write", id], "No tag now");
+  cli(["write", id], "No tag now");
   await heading("0 notes").waitFor();
   await page.getByText("No notes match").waitFor();
-  await chips().getByRole("button", { name: "Remove ten" }).click();
+  await chips().getByRole("button", { name: "Remove single" }).click();
   await heading("All notes").waitFor();
 });
 

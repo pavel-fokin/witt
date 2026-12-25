@@ -174,9 +174,6 @@ export function useKeptFocus() {
   return { onFocus: () => void (focused.current = true), onBlur: () => void (focused.current = false) };
 }
 
-/** With this many notes or fewer under one tag there is nothing to narrow. */
-const few = 10;
-
 /** While something is chosen: the chosen tags, and those that narrow the list further. */
 export function TagRow() {
   const { chosen, order, made, toggle } = useFilter();
@@ -211,7 +208,8 @@ export function TagRow() {
 
   if (chosen.length === 0) return null;
 
-  const shown = chosen.length === 1 && found.length <= few ? chosen : order;
+  // With one note or none under one tag there is nothing to narrow.
+  const shown = chosen.length === 1 && found.length <= 1 ? chosen : order;
   const uses = countTags(found);
   // No count of a chip is more than this one, so its digits, or two, give the room for a number that does not change with the choice.
   const most = countTags(withTags(notes, chosen.slice(0, 1)));
