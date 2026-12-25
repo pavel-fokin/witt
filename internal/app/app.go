@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -316,7 +317,7 @@ type Base struct {
 }
 
 // Write replaces the content of a note. If the note is not as in base by now,
-// nothing is changed. It returns the note as it is after the write.
+// or is archived and the App is not that of the person, nothing is changed. It returns the note as it is after the write.
 func (a *App) Write(ctx context.Context, id string, base Base, content, reason string) (core.Note, error) {
 	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
 		before := *note
@@ -376,6 +377,10 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 		if err != nil {
 			return err
 		}
+		// Others would change it where the person does not look.
+		if note.Archived() && a.author(user).Type != core.ActorUser {
+			return core.Errorf(core.Conflict, "the note %q is archived, so only the person can change it: ask them to unarchive it on its page", id)
+		}
 		now := now()
 		changed, err := edit(&note, now)
 		result = note
@@ -392,8 +397,10 @@ func (a *App) change(ctx context.Context, id, reason string, edit func(*core.Not
 }
 
 // Search returns the notes that answer the query, see core.Search, and have all
-// of the tags. Without a query the most recently updated come first.
-func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.Found, error) {
+// of the tags. Without a query the most recently updated come first, and
+// archived notes are left out. With archived it returns only those, the most
+// recently archived first.
+func (a *App) Search(ctx context.Context, query string, tags []string, archived bool) ([]core.Found, error) {
 	var notes []core.Note
 	err := a.view(ctx, func(s core.Store, user core.User) (err error) {
 		notes, err = s.Notes(ctx, user.ID)
@@ -402,7 +409,14 @@ func (a *App) Search(ctx context.Context, query string, tags []string) ([]core.F
 	if err != nil {
 		return nil, err
 	}
-	notes = slices.DeleteFunc(notes, func(note core.Note) bool { return !note.HasTags(tags) })
+	// Words find both the notes in use and the archived ones.
+	both := !archived && strings.TrimSpace(query) != ""
+	notes = slices.DeleteFunc(notes, func(note core.Note) bool {
+		return !note.HasTags(tags) || !both && note.Archived() != archived
+	})
+	if archived {
+		slices.SortStableFunc(notes, func(a, b core.Note) int { return b.ArchivedAt.Compare(a.ArchivedAt) })
+	}
 	return core.Search(notes, query), nil
 }
 
@@ -429,14 +443,14 @@ func (a *App) Export(ctx context.Context) ([]core.NoteHistory, error) {
 }
 
 // Import makes the notes with their short ids and revisions, each with its
-// content, reason, source, author and time. A note whose id is taken, also by
+// content, reason, source, author and time, and archived if they were. A note whose id is taken, also by
 // one in the trash, is left out, and its id is returned. If any note is invalid,
 // nothing changes.
 func (a *App) Import(ctx context.Context, notes []core.NoteHistory) (skipped []string, err error) {
 	err = a.inTx(ctx, func(s core.Store, user core.User) error {
 		for _, n := range notes {
 			id := n.Note.ShortID
-			err := importNote(ctx, s, user, id, n.Revisions)
+			err := importNote(ctx, s, user, n)
 			if errors.Is(err, core.ErrShortIDTaken) {
 				skipped = append(skipped, id)
 				continue
@@ -455,7 +469,8 @@ func (a *App) Import(ctx context.Context, notes []core.NoteHistory) (skipped []s
 
 // importNote makes a note of revisions made elsewhere. It returns
 // core.ErrShortIDTaken, and changes nothing, if the user has a note with the id.
-func importNote(ctx context.Context, s core.Store, user core.User, id string, revisions []core.Revision) error {
+func importNote(ctx context.Context, s core.Store, user core.User, n core.NoteHistory) error {
+	id := n.Note.ShortID
 	if !core.ValidShortID(id) {
 		return core.Errorf(core.Invalid, "%q is not a note id", id)
 	}
@@ -464,11 +479,11 @@ func importNote(ctx context.Context, s core.Store, user core.User, id string, re
 	} else if !errors.Is(err, core.ErrNotFound) {
 		return err
 	}
-	if len(revisions) == 0 {
+	if len(n.Revisions) == 0 {
 		return core.Errorf(core.Invalid, "no revisions to append")
 	}
 	note := core.EmptyNote(user.ID, id)
-	for _, revision := range revisions {
+	for _, revision := range n.Revisions {
 		own, err := note.Append(revision)
 		if err != nil {
 			return err
@@ -477,7 +492,30 @@ func importNote(ctx context.Context, s core.Store, user core.User, id string, re
 			return err
 		}
 	}
-	return nil
+	if !n.Note.Archived() {
+		return nil
+	}
+	// Only the person archives, and only on the page.
+	person := core.ActorOfSource(core.SourceWeb, user.ID)
+	_, err := s.Record(ctx, note.ArchiveEvent(core.NoteArchived, person, core.SourceWeb, n.Note.ArchivedAt))
+	return err
+}
+
+// Archive puts a note away, or brings it back. Its text, revisions and time
+// stay. For a note that is so already nothing changes. It returns the note.
+func (a *App) Archive(ctx context.Context, id string, archived bool) (note core.Note, err error) {
+	err = a.inTx(ctx, func(s core.Store, user core.User) error {
+		if note, err = a.note(ctx, s, user, id); err != nil || note.Archived() == archived {
+			return err
+		}
+		kind := core.NoteUnarchived
+		if archived {
+			kind = core.NoteArchived
+		}
+		note, err = s.Record(ctx, note.ArchiveEvent(kind, a.author(user), a.source, now()))
+		return err
+	})
+	return note, err
 }
 
 // trashDays is how long a deleted note is listed in the trash.

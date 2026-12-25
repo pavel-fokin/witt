@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 9
+const schemaVersion = 10
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -77,6 +77,7 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 		{from: 6, to: 7, foreignKeysOff: true, change: func(s store) error { return s.addAccounts(ctx, path) }},
 		{from: 7, to: 8, change: func(s store) error { return s.moveToEvents(ctx, path) }},
 		{from: 8, to: 9, change: func(s store) error { return s.addOrder(ctx, path) }},
+		{from: 9, to: 10, change: func(s store) error { return s.addArchive(ctx, path) }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err
@@ -304,7 +305,7 @@ func (s store) moveToEvents(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.exec(ctx, "DROP TABLE revisions; DROP TABLE notes;"+eventsChange); err != nil {
+	if err := s.exec(ctx, "DROP TABLE revisions; DROP TABLE notes;"+eventsChange+archiveChange); err != nil {
 		return err
 	}
 	for _, old := range notes {
@@ -313,7 +314,8 @@ func (s store) moveToEvents(ctx context.Context, path string) error {
 			return fmt.Errorf("note %s (%s): %w", old.ShortID, old.ID, err)
 		}
 	}
-	return nil
+	// The columns are only there for Record. They come with version 10.
+	return s.exec(ctx, "ALTER TABLE notes DROP COLUMN archived_at; ALTER TABLE notes DROP COLUMN archive_event_id")
 }
 
 // eventsChange has the tables of version 8, as schema.sql had them then. The
@@ -454,6 +456,22 @@ ALTER TABLE tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'api';
 ALTER TABLE installation ADD COLUMN sync TEXT NOT NULL DEFAULT 'new';
 ALTER TABLE installation ADD COLUMN resets INTEGER NOT NULL DEFAULT 0;
 UPDATE installation SET sync = 'old' WHERE EXISTS (SELECT 1 FROM notes);
+`
+
+// addArchive is for version 10, where a note can be archived. A copy of the
+// database as it was is left next to it.
+func (s store) addArchive(ctx context.Context, path string) error {
+	// The transaction keeps the others from writing until the copy is made.
+	if err := copyTo(ctx, path, path+".v9"); err != nil {
+		return fmt.Errorf("copy the database before changing it: %w", err)
+	}
+	return s.exec(ctx, archiveChange)
+}
+
+// archiveChange is the change to version 10.
+const archiveChange = `
+ALTER TABLE notes ADD COLUMN archived_at TEXT;
+ALTER TABLE notes ADD COLUMN archive_event_id TEXT;
 `
 
 // copyTo copies the database in a file to another file, replacing it. The copy

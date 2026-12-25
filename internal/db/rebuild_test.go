@@ -51,6 +51,8 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 			continue
 		}
 		id := own[random.IntN(len(own))]
+		// The person, who can also change what is archived.
+		a = a.WithActor(core.ActorOfSource(core.SourceWeb, owner))
 		note, err := a.Read(ctx, id)
 		if err != nil { // in the trash
 			if _, err := a.Restore(ctx, id); err != nil {
@@ -63,7 +65,7 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 				t.Fatalf("operation %d: read %s: %v", i, id, err)
 			}
 		}
-		switch random.IntN(5) {
+		switch random.IntN(6) {
 		case 0:
 			_, err = a.Write(ctx, id, app.Base{}, content(), "write")
 		case 1:
@@ -77,6 +79,8 @@ func TestNotesBuiltAgainFromTheEvents(t *testing.T) {
 			}
 		case 4:
 			_, err = a.Write(ctx, id, app.Base{}, note.Content, "the same")
+		case 5:
+			_, err = a.WithSource(core.SourceWeb).Archive(ctx, id, !note.Archived())
 		}
 		if err != nil {
 			t.Fatalf("operation %d on %s: %v", i, id, err)

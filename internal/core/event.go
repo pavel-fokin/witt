@@ -11,19 +11,21 @@ import (
 	"github.com/google/uuid"
 )
 
-// The kinds of events. A note has two chains of them: its text, which is
-// created and then edited, and its trash, which it is deleted to and restored
-// from. A read is in neither and changes nothing. The events of a view are in no
+// The kinds of events. A note has three chains of them: its text, which is
+// created and then edited, its trash, which it is deleted to and restored from,
+// and its archive. A read is in none and changes nothing. The events of a view are in no
 // chain: the last one tells what the view is. An event is kept forever, so a new
 // meaning takes a new kind.
 const (
-	NoteCreated  = "note.created"
-	NoteEdited   = "note.edited"
-	NoteDeleted  = "note.deleted"
-	NoteRestored = "note.restored"
-	NoteRead     = "note.read"
-	ViewSaved    = "view.saved"
-	ViewDeleted  = "view.deleted"
+	NoteCreated    = "note.created"
+	NoteEdited     = "note.edited"
+	NoteDeleted    = "note.deleted"
+	NoteRestored   = "note.restored"
+	NoteArchived   = "note.archived"
+	NoteUnarchived = "note.unarchived"
+	NoteRead       = "note.read"
+	ViewSaved      = "view.saved"
+	ViewDeleted    = "view.deleted"
 )
 
 // The types of what an event is about.
@@ -143,6 +145,12 @@ func (n Note) TrashEvent(kind string, actor Actor, source string, at time.Time) 
 	return n.event(kind, n.TrashEventID, actor, source, at)
 }
 
+// ArchiveEvent returns the event that archives the note or takes it out of the
+// archive, with NoteArchived or NoteUnarchived as the kind.
+func (n Note) ArchiveEvent(kind string, actor Actor, source string, at time.Time) Event {
+	return n.event(kind, n.ArchiveEventID, actor, source, at)
+}
+
 // ReadEvent returns the event that says who read a text of the note, the one
 // that the event with textEventID gave. It changes nothing.
 func (n Note) ReadEvent(textEventID uuid.UUID, actor Actor, source string, at time.Time) Event {
@@ -211,7 +219,7 @@ func (e Event) Check() error {
 			return refuse("a %s has a parent", e.Kind)
 		}
 		want = Payload{Revision: p.Revision, Content: p.Content, Reason: p.Reason}
-	case NoteDeleted, NoteRestored:
+	case NoteDeleted, NoteRestored, NoteArchived, NoteUnarchived:
 	case NoteRead:
 		if e.ParentID != uuid.Nil || p.TextEventID == uuid.Nil {
 			return refuse("a %s has no parent and tells the text that was read", e.Kind)
@@ -240,14 +248,39 @@ func (e Event) Check() error {
 	return err
 }
 
+// Chain is one of the chains of a note's events.
+type Chain int
+
+const (
+	NoChain Chain = iota
+	TextChain
+	TrashChain
+	ArchiveChain
+)
+
+// Chain returns the chain that the event is in.
+func (e Event) Chain() Chain {
+	switch e.Kind {
+	case NoteCreated, NoteEdited:
+		return TextChain
+	case NoteDeleted, NoteRestored:
+		return TrashChain
+	case NoteArchived, NoteUnarchived:
+		return ArchiveChain
+	}
+	return NoChain
+}
+
 // Follows reports whether the event follows the last one of its chain in the
 // note. A read is in no chain.
 func (n Note) Follows(event Event) bool {
-	switch event.Kind {
-	case NoteCreated, NoteEdited:
+	switch event.Chain() {
+	case TextChain:
 		return event.ParentID == n.TextEventID
-	case NoteDeleted, NoteRestored:
+	case TrashChain:
 		return event.ParentID == n.TrashEventID
+	case ArchiveChain:
+		return event.ParentID == n.ArchiveEventID
 	}
 	return true
 }
@@ -297,6 +330,15 @@ func Apply(note Note, event Event) (Note, error) {
 			note.DeletedAt = event.CreatedAt
 		}
 		note.TrashEventID = event.ID
+	case NoteArchived, NoteUnarchived:
+		if !note.Follows(event) || note.Archived() == (event.Kind == NoteArchived) {
+			return refuse("does not follow the last change of the archive")
+		}
+		note.ArchivedAt = time.Time{}
+		if event.Kind == NoteArchived {
+			note.ArchivedAt = event.CreatedAt
+		}
+		note.ArchiveEventID = event.ID
 	case NoteRead:
 	default:
 		return Note{}, fmt.Errorf("%s has an unknown kind %q", event.ID, event.Kind)

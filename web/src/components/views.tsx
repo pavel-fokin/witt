@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useRevalidator } from "react-router";
-import { createView, deleteView, HttpError, updateView, type SavedView } from "../api";
+import { createView, deleteView, sayWhy, updateView, type SavedView } from "../api";
 import { moveFocus } from "../focus";
 import { useRoot } from "../loaders";
 import { ellipsis, Icon } from "./icon";
@@ -254,5 +254,3 @@ function NameForm({ asked: { id, tags, name: first } }: { asked: Asked }) {
     </form>
   );
 }
-
-const sayWhy = (failure: unknown, so: string) => (failure instanceof HttpError ? failure.message : `Cannot reach the server. ${so}`);

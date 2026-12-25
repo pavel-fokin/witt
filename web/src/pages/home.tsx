@@ -14,7 +14,7 @@ import { useRoot } from "../loaders";
 
 /** The list of notes. With none, offers the first. */
 export function Home() {
-  const { notes } = useRoot();
+  const { notes, all } = useRoot();
   const { chosen } = useFilter();
   const { docked } = useContext(PanelContext);
   const desktop = useDesktop();
@@ -40,7 +40,7 @@ export function Home() {
         </nav>
       ) : (
         <div className={`flex flex-1 flex-col items-start gap-4 ${desktop ? column : "px-4 pt-3"}`}>
-          <PageTitle>No notes yet</PageTitle>
+          <PageTitle>{all.length > 0 ? "All notes are archived" : "No notes yet"}</PageTitle>
           <Link to="/new" state={{ tags: chosen } satisfies NewNoteState} className={buttonClass("primary")}>
             <Icon d={compose} />
             New note

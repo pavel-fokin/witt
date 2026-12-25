@@ -36,8 +36,10 @@ CREATE TABLE notes (
     content        TEXT    NOT NULL,
     updated_at     TEXT    NOT NULL,
     trashed_at     TEXT,                          -- when the note went to the trash, NULL if live
+    archived_at    TEXT,                          -- when the person archived the note, NULL if in use
     text_event_id  TEXT    NOT NULL,              -- the last event of the note's text
     trash_event_id TEXT,                          -- the last event of its trash, NULL if never deleted
+    archive_event_id TEXT,                        -- the last event of its archive, NULL if never archived
     UNIQUE (user_id, short_id)
 ) STRICT;
 

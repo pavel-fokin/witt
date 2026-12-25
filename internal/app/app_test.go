@@ -95,7 +95,7 @@ func TestNothingChangesWithoutAnEvent(t *testing.T) {
 	if err := a.Delete(t.Context(), note.ShortID, now()); !errors.Is(err, failure) {
 		t.Errorf("delete: %v, want %v", err, failure)
 	}
-	notes, err := a.Search(t.Context(), "", nil)
+	notes, err := a.Search(t.Context(), "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestImportRefusesBadInput(t *testing.T) {
 			t.Errorf("%s: %v, want invalid", name, err)
 		}
 	}
-	if notes, err := a.Search(t.Context(), "", nil); err != nil || len(notes) != 0 {
+	if notes, err := a.Search(t.Context(), "", nil, false); err != nil || len(notes) != 0 {
 		t.Errorf("notes = %v, %v, want none", notes, err)
 	}
 }
@@ -286,7 +286,7 @@ func TestImportWithAnIDOfAnotherUserMakesTheNote(t *testing.T) {
 			t.Errorf("import: %v, skipped %v", err, skipped)
 		}
 	}
-	if notes, err := a.Search(t.Context(), "", nil); err != nil || len(notes) != 1 || notes[0].Content != "mine" {
+	if notes, err := a.Search(t.Context(), "", nil, false); err != nil || len(notes) != 1 || notes[0].Content != "mine" {
 		t.Errorf("notes = %v, %v, want mine only", notes, err)
 	}
 }
@@ -305,7 +305,7 @@ func TestImportFailingInTheMiddleChangesNothing(t *testing.T) {
 	if _, err := a.Import(t.Context(), []core.NoteHistory{note}); !errors.Is(err, failure) {
 		t.Errorf("import: %v, want %v", err, failure)
 	}
-	if notes, err := a.Search(t.Context(), "", nil); err != nil || len(notes) != 0 {
+	if notes, err := a.Search(t.Context(), "", nil, false); err != nil || len(notes) != 0 {
 		t.Errorf("notes = %+v, %v, want none", notes, err)
 	}
 }
@@ -333,7 +333,7 @@ func TestDeletedNoteIsNotFoundEverywhere(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if found, err := a.Search(ctx, "", nil); err != nil || len(found) != 0 {
+	if found, err := a.Search(ctx, "", nil, false); err != nil || len(found) != 0 {
 		t.Errorf("search = %v, %v, want nothing", found, err)
 	}
 	checks := map[string]error{}
@@ -370,7 +370,7 @@ func TestRestoredNoteIsAsItWas(t *testing.T) {
 		t.Fatalf("restored = %+v, %v, want %+v", restored, err, note)
 	}
 	checkHistory(t, a, note.ShortID, core.Revision{Content: "one", Source: core.SourceCLI}, core.Revision{Content: "two", Source: core.SourceCLI}, core.Revision{Content: "three", Source: core.SourceCLI})
-	if found, err := a.Search(ctx, "", nil); err != nil || len(found) != 1 {
+	if found, err := a.Search(ctx, "", nil, false); err != nil || len(found) != 1 {
 		t.Errorf("search = %v, %v, want the note", found, err)
 	}
 	if _, err := a.Restore(ctx, note.ShortID); !isKind(err, core.NotFound) {
@@ -529,7 +529,7 @@ func TestReadsDoNotWaitForAWrite(t *testing.T) {
 		_, readErr := a.Read(ctx, note.ShortID)
 		_, _, revisionErr := a.Revision(ctx, note.ShortID, 1)
 		_, historyErr := a.History(ctx, note.ShortID)
-		_, searchErr := a.Search(ctx, "", nil)
+		_, searchErr := a.Search(ctx, "", nil, false)
 		_, trashErr := a.Trash(ctx)
 		return errors.Join(readErr, revisionErr, historyErr, searchErr, trashErr)
 	})

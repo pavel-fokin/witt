@@ -7,10 +7,10 @@ import { useDesktop } from "../hooks/use-desktop";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { Icon, panel, search } from "./icon";
+import { PlaceLinks } from "./place-links";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
 import { countTags, focusHeading, nameOf, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
-import { TrashLink } from "./trash-link";
 import { IconButton, wideIconClass } from "./ui/icon-button";
 import { row, UserMenu } from "./user-menu";
 
@@ -21,7 +21,7 @@ const line = 80;
 const picked = "picked";
 
 /**
- * The panel of the search, the views, the tags, the trash and the user menu. From md up it is docked at the left of every page, unless the person
+ * The panel of the search, the views, the tags, the archive, the trash and the user menu. From md up it is docked at the left of every page, unless the person
  * has hidden it; below md it is a dialog over the page.
  */
 export function usePanelState() {
@@ -169,8 +169,10 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   const openSearch = useContext(OpenSearch);
   const [all, setAll] = useState(false);
   const tagList = useRef<HTMLUListElement>(null);
-  // The trash is a place of its own, with none of the notes in the list.
-  const listed = !useMatch("/trash");
+  // The archive and the trash are places of their own, with none of the notes in the list.
+  const inArchive = useMatch("/archive");
+  const inTrash = useMatch("/trash");
+  const listed = !inArchive && !inTrash;
   const uses = countTags(notes);
   // The tags of the view are told by its own row.
   const isChosen = (tag: string) => chosen.includes(tag) && !(current ?? parent)?.tags.includes(tag);
@@ -298,7 +300,7 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
       {/* Without the dock it is said over the list, also while the panel closes. */}
       {docked && <SyncStatus className="px-5" />}
       <div className="flex-none border-t border-border px-2 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
-        <TrashLink />
+        <PlaceLinks />
         <UserMenu username={username} signOut={signOut} />
       </div>
     </div>

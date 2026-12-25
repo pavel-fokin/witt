@@ -25,17 +25,30 @@ func (c *cli) export() string {
 	return path
 }
 
-// trash deletes a note, which the CLI cannot do.
-func (c *cli) trash(id string) {
+// asPerson does what the CLI cannot, as the page does.
+func (c *cli) asPerson(do func(*app.App) error) {
 	c.t.Helper()
 	a, store, err := local.Open(c.t.Context(), c.wittHome, core.SourceWeb)
 	if err != nil {
 		c.t.Fatal(err)
 	}
 	defer store.Close()
-	if err := a.Delete(c.t.Context(), id, time.Now()); err != nil {
+	if err := do(a); err != nil {
 		c.t.Fatal(err)
 	}
+}
+
+func (c *cli) trash(id string) {
+	c.t.Helper()
+	c.asPerson(func(a *app.App) error { return a.Delete(c.t.Context(), id, time.Now()) })
+}
+
+func (c *cli) archive(id string) {
+	c.t.Helper()
+	c.asPerson(func(a *app.App) error {
+		_, err := a.Archive(c.t.Context(), id, true)
+		return err
+	})
 }
 
 // kept returns what an import has to preserve. The ids of the store are not.
@@ -44,7 +57,7 @@ func (c *cli) kept() string {
 	return c.query(`SELECT json_array(n.short_id, n.updated_at, e.kind, e.payload, e.source, e.actor, e.created_at)
 		FROM notes n JOIN events e ON e.subject_id = n.id WHERE e.kind IN ('note.created', 'note.edited')
 		ORDER BY n.short_id, json_extract(e.payload, '$.revision')`) + "\n" +
-		c.query(`SELECT json_array(short_id, revision, tags, links, content) FROM notes ORDER BY short_id`)
+		c.query(`SELECT json_array(short_id, revision, tags, links, content, archived_at) FROM notes ORDER BY short_id`)
 }
 
 func TestExportAndImportKeepTheNotes(t *testing.T) {
@@ -53,6 +66,7 @@ func TestExportAndImportKeepTheNotes(t *testing.T) {
 	two := c.create("see [one](witt://notes/" + one + ")\n\n#a #b\n")
 	c.witt("see [one](witt://notes/"+one+") again\n\n#a\n", "write", two, "-m", "why <b> & \"c\"")
 	c.witt(`[{"op":"append","text":"more"}]`, "patch", two)
+	c.archive(two)
 	path := filepath.Join(c.t.TempDir(), "notes.zip")
 	equal(t, "output", c.witt("", "export", path), "exported 2 notes\n")
 
@@ -258,4 +272,27 @@ func userOf(t *testing.T, a *app.App) core.User {
 		t.Fatal(err)
 	}
 	return user
+}
+
+func TestArchivedNotes(t *testing.T) {
+	c := newCLI(t)
+	away, used := c.create("# Old sync\n\n#witt\n"), c.create("# New\n\nsync #witt\n")
+	c.archive(away)
+
+	equal(t, "without a query", c.ids(), used)
+	equal(t, "by a tag", c.ids("--tags", "witt"), used)
+	equal(t, "by a word", c.witt("", "search", "sync"), used+"\tNew\twitt\n"+away+"\tOld sync\twitt\tarchived\n")
+	equal(t, "only archived", c.witt("", "search", "--archived"), away+"\tOld sync\twitt\tarchived\n")
+	equal(t, "only archived, by a word", c.witt("", "search", "--archived", "new"), "")
+
+	text := "---\nid: " + away + "\narchived: true\n---\n\n# Old sync\n\n#witt\n"
+	equal(t, "read", c.read(away), text)
+	equal(t, "read a revision", c.witt("", "read", away, "--rev", "1"), text)
+	contains(t, c.refuses("new text\n", "write", away), "archived")
+	contains(t, c.refuses(`[{"op":"append","text":"more"}]`, "patch", away), "archived")
+	equal(t, "after the refusals", c.read(away), text)
+
+	// The mark is not taken for content.
+	equal(t, "made from it", c.read(c.create(text)) != "", true)
+	lacks(t, c.read(strings.Fields(c.ids())[0]), "archived")
 }

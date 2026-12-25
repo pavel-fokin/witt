@@ -11,8 +11,8 @@ export default function App() {
   // Agents change notes while the page is open.
   useAutoRevalidate(5000);
 
-  const { notes } = useRoot();
-  useEffect(() => startSeeing(notes), [notes]);
+  const { all } = useRoot();
+  useEffect(() => startSeeing(all), [all]);
 
   return (
     <SearchProvider>

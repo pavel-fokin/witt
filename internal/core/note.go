@@ -35,14 +35,17 @@ type Note struct {
 	Content   string   // without blank lines around it
 	UpdatedAt time.Time
 	DeletedAt time.Time // when the note was put in the trash, zero for a live note
-	// TextEventID and TrashEventID are the last events of the two chains of the
-	// note, which the next event of each follows. TrashEventID is uuid.Nil until
-	// the note is deleted for the first time.
-	TextEventID  uuid.UUID
-	TrashEventID uuid.UUID
+	// ArchivedAt is when the person put the note away, zero for a note in use.
+	ArchivedAt time.Time
+	// TextEventID, TrashEventID and ArchiveEventID are the last events of the
+	// chains of the note, which the next event of each follows. The last two are
+	// uuid.Nil until the note is deleted or archived for the first time.
+	TextEventID    uuid.UUID
+	TrashEventID   uuid.UUID
+	ArchiveEventID uuid.UUID
 }
 
-// NoteHistory is a note with all the states it has had, the oldest first.
+// NoteHistory is a note with all the revisions it has had, the oldest first.
 type NoteHistory struct {
 	Note      Note
 	Revisions []Revision
@@ -172,6 +175,10 @@ func (n Note) At(revision Revision) Note {
 
 // Deleted reports whether the note is in the trash.
 func (n Note) Deleted() bool { return !n.DeletedAt.IsZero() }
+
+// Archived reports whether the person has put the note away. It is not in the
+// lists then, but words still find it.
+func (n Note) Archived() bool { return !n.ArchivedAt.IsZero() }
 
 // Title returns the first non-blank line of the content without leading #s.
 func (n Note) Title() string {

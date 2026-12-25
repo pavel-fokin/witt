@@ -220,20 +220,23 @@ func (s store) Receipt(ctx context.Context, userID uuid.UUID, seq int64) (receip
 
 func (s store) insertNote(ctx context.Context, note core.Note) error {
 	result, err := s.q.ExecContext(ctx, `
-		INSERT INTO notes (id, short_id, user_id, revision, tags, links, content, updated_at, trashed_at, text_event_id, trash_event_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO notes (id, short_id, user_id, revision, tags, links, content, updated_at, trashed_at, archived_at, text_event_id, trash_event_id, archive_event_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, short_id) DO NOTHING`,
 		note.ID, note.ShortID, note.UserID, note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content,
-		formatTime(note.UpdatedAt), optionalTime(note.DeletedAt), note.TextEventID, nullableID(note.TrashEventID))
+		formatTime(note.UpdatedAt), optionalTime(note.DeletedAt), optionalTime(note.ArchivedAt),
+		note.TextEventID, nullableID(note.TrashEventID), nullableID(note.ArchiveEventID))
 	return changedRow(result, err, core.ErrShortIDTaken)
 }
 
 func (s store) updateNote(ctx context.Context, note core.Note) error {
 	result, err := s.q.ExecContext(ctx, `
-		UPDATE notes SET revision = ?, tags = ?, links = ?, content = ?, updated_at = ?, trashed_at = ?, text_event_id = ?, trash_event_id = ?
+		UPDATE notes SET revision = ?, tags = ?, links = ?, content = ?, updated_at = ?, trashed_at = ?, archived_at = ?,
+			text_event_id = ?, trash_event_id = ?, archive_event_id = ?
 		WHERE id = ?`,
 		note.Revision, encodeTags(note.Tags), encodeTags(note.Links), note.Content, formatTime(note.UpdatedAt),
-		optionalTime(note.DeletedAt), note.TextEventID, nullableID(note.TrashEventID), note.ID)
+		optionalTime(note.DeletedAt), optionalTime(note.ArchivedAt),
+		note.TextEventID, nullableID(note.TrashEventID), nullableID(note.ArchiveEventID), note.ID)
 	return changedRow(result, err, core.ErrNotFound)
 }
 

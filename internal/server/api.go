@@ -14,7 +14,7 @@ import (
 
 // api returns the handler of the JSON API, to be mounted at /api. It acts on
 // the App that the request carries, see withApp. The API of a person, through
-// the page, deletes and restores notes, and is told which the person has read.
+// the page, deletes, restores and archives notes, and is told which the person has read.
 // That of a program does neither, and what a program reads is recorded. The
 // sessions of a signed-in person have signOut, which the page offers.
 func api(person, signOut bool) http.Handler {
@@ -32,6 +32,8 @@ func api(person, signOut bool) http.Handler {
 	r.Patch("/notes/{id}", handle(s.patch))
 	if person {
 		r.Delete("/notes/{id}", handle(s.delete))
+		r.Put("/notes/{id}/archive", handle(s.archive(true)))
+		r.Delete("/notes/{id}/archive", handle(s.archive(false)))
 		r.Get("/trash", handle(s.listTrash))
 		r.Post("/trash/{id}/restore", handle(s.restore))
 		r.Get("/notes/{id}/reads", handle(s.reads))
@@ -78,6 +80,17 @@ func (n notes) delete(r *http.Request) (int, any, error) {
 	return http.StatusNoContent, nil, nil
 }
 
+// archive returns the handler that archives a note, or takes it out.
+func (n notes) archive(archived bool) func(*http.Request) (int, any, error) {
+	return func(r *http.Request) (int, any, error) {
+		note, err := appOf(r).Archive(r.Context(), chi.URLParam(r, "id"), archived)
+		if err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, toNote(note), nil
+	}
+}
+
 func (n notes) listTrash(r *http.Request) (int, any, error) {
 	deleted, err := appOf(r).Trash(r.Context())
 	if err != nil {
@@ -99,7 +112,13 @@ func (n notes) search(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	found, err := appOf(r).Search(r.Context(), r.URL.Query().Get("q"), tags)
+	archived := false
+	if text := r.URL.Query().Get("archived"); text != "" {
+		if archived, err = strconv.ParseBool(text); err != nil {
+			return 0, nil, core.Errorf(core.Invalid, "archived is true or false, not %q.", text)
+		}
+	}
+	found, err := appOf(r).Search(r.Context(), r.URL.Query().Get("q"), tags, archived)
 	if err != nil {
 		return 0, nil, err
 	}

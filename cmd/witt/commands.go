@@ -124,6 +124,7 @@ func patch(ctx context.Context, a *app.App, args []string) error {
 func search(ctx context.Context, a *app.App, args []string) error {
 	flags := newFlags("search")
 	tagList := flags.String("tags", "", "comma-separated tags")
+	archived := flags.Bool("archived", false, "only the archived notes")
 	args, err := parseArgs(flags, args, 0, math.MaxInt)
 	if err != nil {
 		return err
@@ -132,12 +133,16 @@ func search(ctx context.Context, a *app.App, args []string) error {
 	if err != nil {
 		return err
 	}
-	found, err := a.Search(ctx, strings.Join(args, " "), tags)
+	found, err := a.Search(ctx, strings.Join(args, " "), tags, *archived)
 	if err != nil {
 		return err
 	}
 	for _, note := range found {
-		if _, err := fmt.Printf("%s\t%s\t%s\n", note.ShortID, printable(note.Title()), strings.Join(note.Tags, ",")); err != nil {
+		line := []string{note.ShortID, printable(note.Title()), strings.Join(note.Tags, ",")}
+		if note.Archived() {
+			line = append(line, "archived")
+		}
+		if _, err := fmt.Println(strings.Join(line, "\t")); err != nil {
 			return err
 		}
 	}

@@ -15,9 +15,9 @@ export function LinkRow({ onChange }: { onChange: () => void }) {
 }
 
 function Row({ link: { from, to, href, words }, onChange }: { link: TextLink; onChange: () => void }) {
-  const { notes } = useRoot();
+  const { all } = useRoot();
   const id = idIn(href);
-  const note = notes.find((note) => note.id === id);
+  const note = all.find((note) => note.id === id);
   const name = note ? nameOf(note) : id ? "Note not found" : shortAddress(href);
   const page = note ? pageOf(href) : leadsOut(href) ? href : undefined;
 

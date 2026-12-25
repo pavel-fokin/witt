@@ -11,12 +11,12 @@ type Option = { href: string; label: string; words: string };
 
 /** Asks where the link at the caret or of the selected words leads: to a note, found by its title, or to an address. */
 export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () => void }) {
-  const { notes } = useRoot();
+  const { all } = useRoot();
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [here] = useState(linkHere);
-  const target = here && notes.find((note) => note.id === idIn(here.href));
+  const target = here && all.find((note) => note.id === idIn(here.href));
   const [text, setText] = useState(target?.title ?? here?.href ?? "");
   const [active, setActive] = useState(0);
   // Then the row chosen is scrolled to.
@@ -35,9 +35,12 @@ export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () =
     const typed = asked.trim();
     const address = addressIn(typed) ?? addressInLink(typed);
     const toAddress = (href: string) => ({ href, label: `Link to ${shortAddress(href)}`, words: href });
-    if (address && !idIn(address)) return [toAddress(address)];
+    const noteAt = idIn(address);
+    if (address && !noteAt) return [toAddress(address)];
 
-    const found = findNotes(idIn(address) ?? typed, notes.filter((note) => note.id !== noteId));
+    // An archived note is offered only for its address, or where the link leads to it already.
+    const offered = all.filter((note) => note.id !== noteId && (!note.archived || note === target || note.id === noteAt));
+    const found = findNotes(noteAt ?? typed, offered);
     // Enter at once changes nothing, also when another note has the same title.
     if (target && asked === target.title) found.sort((a, b) => Number(b === target) - Number(a === target));
     const toNotes = found.map((note) => ({ href: addressOf(note.id), label: note.title || note.id, words: nameOf(note) }));

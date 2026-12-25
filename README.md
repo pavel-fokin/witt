@@ -65,7 +65,7 @@ witt read <id>                                         # --rev 1 for an old revi
 witt history <id>                                      # revisions, when and why
 echo "a revised thought #idea #witt" | witt write <id> -m "why it changed"
 echo '[{"op":"replace","old_text":"revised","new_text":"clarified"}]' | witt patch <id>
-witt search [--tags idea,witt] [query]
+witt search [--tags idea,witt] [--archived] [query]
 witt export notes.zip                                  # all notes and their history, to one file
 witt import notes.zip                                  # add them to another witt
 witt serve                                             # the notes in a browser, at http://127.0.0.1:8080, with sign-in
@@ -87,6 +87,12 @@ the exchange of events, `/api/events`. See `docs/cli.md` and
 Only you delete notes, from the page of a note in `witt serve` or the app.
 A deleted note stays in Recently deleted for 30 days, where you can restore it.
 There is no command for it, and the API token cannot.
+
+To put a note away without deleting it, choose `Archive` in its menu. It
+leaves the lists, the views and their counts, and is in Archive in the panel
+until you unarchive it. Its text, date and history stay as they are. A search
+by words still finds it, after the others. You can edit it where it is; agents
+can read it, but not change it.
 
 Under a note, the page says how often it was read, by you and by each
 agent, and when each last did: `witt read` and reading with the API token
@@ -117,7 +123,7 @@ witt.app shows the same notes in a window of its own, without a running
 `witt serve`. It is not in the releases yet: `just install` builds it into
 `~/Applications`, together with the CLI. Update both at once, since they
 share the database: the first command of a new version brings it up to
-date and leaves the old one next to it, such as `witt.db.v8`, and an older
+date and leaves the old one next to it, such as `witt.db.v9`, and an older
 witt refuses it. The app needs no sign-in. It opens `~/.witt`: a `WITT_HOME` set in the
 shell does not reach an app started from the Dock.
 
@@ -147,8 +153,10 @@ touches the network.
 - A sync of a command has a short deadline, about two seconds. If the
   server cannot be reached, the command still works on the local notes,
   exits as it would have and prints a warning on stderr.
-- A note keeps its id and every revision on both sides. Deleting and
-  restoring a note reaches the other side too.
+- A note keeps its id and every revision on both sides. Deleting, restoring
+  and archiving a note reaches the other side too.
+- When witt gets something new to sync, update the server first, then every
+  computer. The archive is such a change: archive notes once all are updated.
 - If a note's text was changed on both sides, the server's version stays
   in the note. Your local edits are saved, with their history, as a new
   note tagged `#conflict`, which names the original id. witt does not

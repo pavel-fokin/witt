@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -81,8 +82,8 @@ func TestMigrationToTheOrder(t *testing.T) {
 			}
 
 			d := open(t, path)
-			if version := count(t, d, "PRAGMA user_version"); version != 9 {
-				t.Errorf("version = %d, want 9", version)
+			if version := count(t, d, "PRAGMA user_version"); version != 10 {
+				t.Errorf("version = %d, want 10", version)
 			}
 			if got := text(t, d, "SELECT sync || ' ' || resets FROM installation"); got != c.sync+" 0" {
 				t.Errorf("sync and resets = %q, want %q", got, c.sync+" 0")
@@ -146,8 +147,8 @@ func TestVersion7DatabaseGoesToTheOrderAtOnce(t *testing.T) {
 	h := makeHistoryV7(t)
 	execAll(t, h.conn, `INSERT INTO installation (id, user_id) SELECT 1, id FROM users WHERE username = 'local'`)
 	d := open(t, h.path)
-	if version := count(t, d, "PRAGMA user_version"); version != 9 {
-		t.Errorf("version = %d, want 9", version)
+	if version := count(t, d, "PRAGMA user_version"); version != 10 {
+		t.Errorf("version = %d, want 10", version)
 	}
 	if got := text(t, d, "SELECT sync FROM installation"); got != "old" {
 		t.Errorf("sync = %q, want old", got)
@@ -155,7 +156,7 @@ func TestVersion7DatabaseGoesToTheOrderAtOnce(t *testing.T) {
 	if n := count(t, d, "SELECT count(*) FROM events WHERE seq IS NULL"); n != 4*4+2 {
 		t.Errorf("%d events are without a number, want all", n)
 	}
-	for suffix, want := range map[string]int{".v7": 7, ".v8": 8} {
+	for suffix, want := range map[string]int{".v7": 7, ".v8": 8, ".v9": 9} {
 		if version := versionOf(t, h.path+suffix); version != want {
 			t.Errorf("the copy %s has version %d, want %d", suffix, version, want)
 		}
@@ -324,5 +325,34 @@ func TestHostedEventsAreNumberedAsTheyAreRecorded(t *testing.T) {
 	// A number is given once: the database refuses it again.
 	if _, err := d.conn.Exec("UPDATE events SET seq = 1 WHERE seq = 2"); err == nil || !strings.Contains(err.Error(), "UNIQUE") {
 		t.Errorf("error = %v, want one about the unique number", err)
+	}
+}
+
+// makeV9 makes a database of version 9, which has no archive, with a note.
+func makeV9(t *testing.T) (path string, conn *sql.DB, user core.User) {
+	t.Helper()
+	path, conn, user = makeV8(t, oneNote(t, time.Time{}))
+	d := &DB{store: store{q: conn}, conn: conn}
+	change := func(s store) error { return s.addOrder(t.Context(), path) }
+	if err := d.migrate(t.Context(), migration{from: 8, to: 9, change: change}); err != nil {
+		t.Fatal(err)
+	}
+	return path, conn, user
+}
+
+func TestMigrationToTheArchive(t *testing.T) {
+	path, _, user := makeV9(t)
+	d := open(t, path)
+	notes := allNotes(t, d, user.ID)
+	if len(notes) != 1 || notes[0].Content != "text" || notes[0].Archived() {
+		t.Fatalf("notes = %+v, want the one there was, not archived", notes)
+	}
+	event := notes[0].ArchiveEvent(core.NoteArchived, core.Actor{Type: core.ActorUnknown}, core.SourceWeb, now)
+	want := record(t, d, event)
+	if got := allNotes(t, d, user.ID); len(got) != 1 || !got[0].ArchivedAt.Equal(now) || !reflect.DeepEqual(got[0], want) {
+		t.Errorf("archived = %+v, want %+v", got, want)
+	}
+	if version := versionOf(t, path+".v9"); version != 9 {
+		t.Errorf("the copy has version %d, want 9", version)
 	}
 }

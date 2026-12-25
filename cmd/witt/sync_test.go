@@ -213,7 +213,7 @@ func TestSyncRefusesAWorldReadableFile(t *testing.T) {
 	}
 	contains(t, stderr, "witt: warning: ")
 	contains(t, stderr, "remote")
-	if notes, _ := server.Search(t.Context(), "", nil); len(notes) != 0 {
+	if notes, _ := server.Search(t.Context(), "", nil, false); len(notes) != 0 {
 		t.Errorf("the server has %d notes, want none", len(notes))
 	}
 }

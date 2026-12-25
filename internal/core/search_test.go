@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -179,5 +180,24 @@ func TestSearchExcerpt(t *testing.T) {
 				t.Errorf("excerpt %q, matched %q, want %q, %q", found[0].Excerpt, found[0].Matched, tt.excerpt, tt.matched)
 			}
 		})
+	}
+}
+
+func TestArchivedNotesComeLast(t *testing.T) {
+	archived := func(letter, content string) Note {
+		note := noteOf(letter, content)
+		note.ArchivedAt = time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+		return note
+	}
+	notes := []Note{
+		archived("a", "sync"),
+		noteOf("b", "title\n\nabout syncing"),
+		archived("c", "title\n\nsync, see [it](witt://notes/aaaaaa)"),
+		noteOf("d", "title\n\nsee [it](witt://notes/aaaaaa)"),
+	}
+	for query, want := range map[string]string{"sync": "bac", "aaaaaa": "adc", "witt://notes/aaaaaa": "adc"} {
+		if got := idsOf(query, notes...); got != want {
+			t.Errorf("%q finds %q, want %q", query, got, want)
+		}
 	}
 }

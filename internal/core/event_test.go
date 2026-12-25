@@ -290,3 +290,38 @@ func TestCheckRefusesWhatNoNoteCouldHave(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveIsAChainOfItsOwn(t *testing.T) {
+	note, _ := created(t, "one")
+	person := Actor{Type: ActorUser, ID: note.UserID.String()}
+	archive := note.ArchiveEvent(NoteArchived, person, SourceWeb, eventTime.Add(time.Hour))
+	if err := archive.Check(); err != nil {
+		t.Fatal(err)
+	}
+	before := note
+	note = apply(t, note, archive)
+	want := before
+	want.ArchivedAt, want.ArchiveEventID = eventTime.Add(time.Hour), archive.ID
+	if archive.ParentID != uuid.Nil || !note.Archived() || !reflect.DeepEqual(note, want) {
+		t.Errorf("archived = %+v by %+v, want %+v", note, archive, want)
+	}
+
+	// An edit and a deletion made at the same time do not clash.
+	note = apply(t, note, before.TrashEvent(NoteDeleted, person, SourceWeb, eventTime), textEvent(before, "two", eventTime))
+	if !note.Archived() || !note.Deleted() || note.Content != "two" {
+		t.Errorf("edited and deleted = %+v, want all three", note)
+	}
+	for name, event := range map[string]Event{
+		"archived again":    note.ArchiveEvent(NoteArchived, person, SourceWeb, eventTime),
+		"does not follow":   before.ArchiveEvent(NoteUnarchived, person, SourceWeb, eventTime),
+		"follows the trash": before.TrashEvent(NoteRestored, person, SourceWeb, eventTime),
+	} {
+		if _, err := Apply(note, event); !errors.Is(err, ErrRevisionConflict) {
+			t.Errorf("%s: %v, want ErrRevisionConflict", name, err)
+		}
+	}
+	note = apply(t, note, note.ArchiveEvent(NoteUnarchived, person, SourceWeb, eventTime))
+	if note.Archived() || !note.Deleted() {
+		t.Errorf("unarchived = %+v, want it still deleted", note)
+	}
+}

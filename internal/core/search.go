@@ -37,7 +37,8 @@ const (
 )
 
 // Search returns the notes that answer the query, the best first and otherwise
-// in the order given. An empty query finds all.
+// in the order given. Archived ones come after the others, but the note that the
+// query names is always the first. An empty query finds all.
 func Search(notes []Note, query string) []Found {
 	asked := parseQuery(query)
 	var all []Found
@@ -46,8 +47,22 @@ func Search(notes []Note, query string) []Found {
 			all = append(all, found)
 		}
 	}
-	slices.SortStableFunc(all, func(a, b Found) int { return cmp.Compare(a.rank, b.rank) })
+	slices.SortStableFunc(all, func(a, b Found) int {
+		return cmp.Or(cmp.Compare(a.group(), b.group()), cmp.Compare(a.rank, b.rank))
+	})
 	return all
+}
+
+// group is what counts before the rank: the note itself, the notes in use, the
+// archived ones.
+func (f Found) group() int {
+	switch {
+	case f.rank == isTheNote:
+		return 0
+	case !f.Archived():
+		return 1
+	}
+	return 2
 }
 
 // query is what a person looks for. All its texts are folded.

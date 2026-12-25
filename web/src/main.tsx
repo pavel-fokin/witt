@@ -4,6 +4,7 @@ import { createBrowserRouter, RouterProvider } from "react-router";
 import App, { RootError } from "./app";
 import { NotesLayout } from "./components/layout";
 import { alwaysRevalidate, historyId, loadHistory, loadNote, loadRevision, loadRoot, loadTrash, rootId } from "./loaders";
+import { Archive } from "./pages/archive";
 import { History, HistoryLayout } from "./pages/history";
 import { Home } from "./pages/home";
 import { NewNote } from "./pages/new-note";
@@ -48,6 +49,7 @@ const router = createBrowserRouter([
                   },
                 ],
               },
+              { path: "archive", Component: Archive },
               { path: "trash", Component: Trash, loader: loadTrash },
               { path: "*", Component: NotFound },
             ],

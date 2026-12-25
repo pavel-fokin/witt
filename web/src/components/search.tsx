@@ -9,6 +9,7 @@ import { useSheetRoom } from "../hooks/use-seen-top";
 import { useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { formatDay } from "../time";
+import { ArchivedMark } from "./archived";
 import { cross, Icon, search } from "./icon";
 import { countNotes, countTags, untagged } from "./tag-filter";
 import { Button } from "./ui/button";
@@ -74,7 +75,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
 
 /** With nothing asked the panel offers the tags and the latest notes. */
 function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogElement | null>; open: boolean; session?: Session }) {
-  const { notes } = useRoot();
+  const { notes, all } = useRoot();
   const { key: page } = useLocation();
   const id = useId();
   const [text, setText] = useState(session?.text ?? "");
@@ -254,7 +255,7 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
 
       <div ref={list} tabIndex={-1} className={searchListClass}>
         <p role="status" className="px-3 pt-1 pb-1 text-xs font-medium text-faint">
-          {asked ? answer && (answer.error ?? (found.length === 0 ? "Nothing found" : countNotes(found.length))) : notes.length > 0 ? "Recent" : "No notes yet"}
+          {asked ? answer && (answer.error ?? (found.length === 0 ? "Nothing found" : countNotes(found.length))) : notes.length > 0 ? "Recent" : all.length > 0 ? "All notes are archived" : "No notes yet"}
         </p>
         {fewer.length > 0 && (
           <div role="group" aria-label="Search again" className="flex flex-wrap gap-1.5 px-3 py-1">
@@ -286,6 +287,7 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
                 <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere">
                   <Marked text={note.title} words={note.matched} />
                 </span>
+                {note.archived && <ArchivedMark />}
                 <time dateTime={note.updatedAt} className="flex-none text-xs text-faint">
                   {formatDay(note.updatedAt)}
                 </time>

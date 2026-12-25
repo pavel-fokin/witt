@@ -555,7 +555,7 @@ func TestFirstSyncTakesTheUserOfTheServer(t *testing.T) {
 
 	noWarnings(t, command.sync(server))
 	// The App that was open goes on, on the notes of both sides.
-	found, err := used.app.Search(t.Context(), "", nil)
+	found, err := used.app.Search(t.Context(), "", nil, false)
 	if err != nil || len(found) != 1 {
 		t.Errorf("notes = %+v, %v, want the server's", found, err)
 	}
@@ -850,4 +850,75 @@ func TestServerThatRefusesTheStart(t *testing.T) {
 	if _, err := Sync(t.Context(), local.app, l.client()); !errors.Is(err, ErrPutBack) {
 		t.Errorf("sync: %v, want %v", err, ErrPutBack)
 	}
+}
+
+func TestArchiveChangedOnBothSides(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("one")
+	local.sync(server)
+
+	// Archive and trash are apart: neither makes the other clash.
+	local.archive(id, true)
+	server.delete(id)
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	if note := local.note(id); !note.Archived() || !note.Deleted() {
+		t.Errorf("note = %+v, want it archived and deleted", note)
+	}
+	server.restore(id)
+	noWarnings(t, local.sync(server))
+
+	// Of two changes of the archive the server's wins.
+	local.archive(id, false)
+	local.archive(id, true)
+	server.archive(id, false)
+	noWarnings(t, local.sync(server))
+	same(t, server.witt, local)
+	if note := local.note(id); note.Archived() || note.Deleted() {
+		t.Errorf("note = %+v, want it as on the server, not archived", note)
+	}
+}
+
+func TestEditOfANoteArchivedMeanwhile(t *testing.T) {
+	for name, source := range map[string]string{"by an agent": core.SourceCLI, "by the person": core.SourceWeb} {
+		t.Run(name, func(t *testing.T) {
+			server, local := newHosted(t), newWitt(t, source)
+			id := local.create("one")
+			local.sync(server)
+			server.archive(id, true)
+			local.write(id, "two")
+
+			warnings := local.sync(server)
+			if source == core.SourceWeb {
+				noWarnings(t, warnings)
+			} else if len(warnings) != 1 || !strings.Contains(warnings[0], id) || !strings.Contains(warnings[0], "archived") {
+				t.Errorf("warnings = %q, want one that names the archived note", warnings)
+			}
+			same(t, server.witt, local)
+			if note := server.note(id); note.Content != "two" || !note.Archived() {
+				t.Errorf("note = %+v, want the edit in it, archived", note)
+			}
+			noWarnings(t, local.sync(server))
+		})
+	}
+}
+
+func TestWarningOfAnArchivedNoteTellsHowItEnds(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("one")
+	local.sync(server)
+	local.write(id, "two")
+	server.archive(id, true)
+	server.archive(id, false)
+	noWarnings(t, local.sync(server))
+
+	// Changes of the archive here, which the server's take the place of, do not hide it.
+	local.archive(id, true)
+	local.archive(id, false)
+	local.write(id, "three")
+	server.archive(id, true)
+	if warnings := local.sync(server); len(warnings) != 1 || !strings.Contains(warnings[0], "archived note "+id) {
+		t.Errorf("warnings = %q, want one of the archived note", warnings)
+	}
+	same(t, server.witt, local)
 }

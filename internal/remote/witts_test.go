@@ -96,6 +96,12 @@ func (w *witt) restore(id string) {
 	w.must(err)
 }
 
+func (w *witt) archive(id string, archived bool) {
+	w.t.Helper()
+	_, err := w.app.WithSource(core.SourceWeb).Archive(w.t.Context(), id, archived)
+	w.must(err)
+}
+
 // note returns a note, deleted or not.
 func (w *witt) note(id string) core.Note {
 	w.t.Helper()

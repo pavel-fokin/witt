@@ -13,8 +13,9 @@ import (
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
-// version is that of the format of witt.json.
-const version = 1
+// version is that of the format of witt.json. Version 1 did not tell which
+// notes are archived, and is read as well.
+const version = 2
 
 const dataFile = "witt.json"
 
@@ -26,8 +27,9 @@ type data struct {
 }
 
 type note struct {
-	ID        string     `json:"id"`
-	Revisions []revision `json:"revisions"`
+	ID         string     `json:"id"`
+	ArchivedAt time.Time  `json:"archivedAt,omitzero"`
+	Revisions  []revision `json:"revisions"`
 }
 
 type revision struct {
@@ -44,7 +46,7 @@ func Write(w io.Writer, notes []core.NoteHistory) error {
 	z := zip.NewWriter(w)
 	all := make([]note, len(notes)) // [] in JSON, not null, when there are none
 	for i, n := range notes {
-		all[i] = note{ID: n.Note.ShortID, Revisions: make([]revision, len(n.Revisions))}
+		all[i] = note{ID: n.Note.ShortID, ArchivedAt: n.Note.ArchivedAt, Revisions: make([]revision, len(n.Revisions))}
 		for j, r := range n.Revisions {
 			all[i].Revisions[j] = revision{r.Number, r.Content, r.Reason, r.Source, r.Actor, r.CreatedAt}
 		}
@@ -72,8 +74,8 @@ func Write(w io.Writer, notes []core.NoteHistory) error {
 	return z.Close()
 }
 
-// Read returns the notes of an archive, which have only their short ids and
-// revisions. It does not check them: that is for those who keep them.
+// Read returns the notes of an archive, which have only their short ids, when
+// they were archived and revisions. It does not check them: that is for those who keep them.
 func Read(r io.ReaderAt, size int64) ([]core.NoteHistory, error) {
 	z, err := zip.NewReader(r, size)
 	if err != nil {
@@ -97,8 +99,8 @@ func Read(r io.ReaderAt, size int64) ([]core.NoteHistory, error) {
 	if err := json.Unmarshal(text, &d); err != nil {
 		return nil, invalid(err)
 	}
-	if d.Version != version {
-		return nil, core.Errorf(core.Invalid, "the archive has version %d, this witt reads %d", d.Version, version)
+	if d.Version != 1 && d.Version != version {
+		return nil, core.Errorf(core.Invalid, "the archive has version %d, this witt reads up to %d", d.Version, version)
 	}
 	var all []note
 	if err := json.Unmarshal(d.Notes, &all); err != nil {
@@ -106,7 +108,7 @@ func Read(r io.ReaderAt, size int64) ([]core.NoteHistory, error) {
 	}
 	notes := make([]core.NoteHistory, len(all))
 	for i, n := range all {
-		notes[i].Note.ShortID = n.ID
+		notes[i].Note.ShortID, notes[i].Note.ArchivedAt = n.ID, n.ArchivedAt
 		for _, r := range n.Revisions {
 			notes[i].Revisions = append(notes[i].Revisions, core.Revision{
 				Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, Actor: r.Actor, CreatedAt: r.CreatedAt,

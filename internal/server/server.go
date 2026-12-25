@@ -59,7 +59,7 @@ type Config struct {
 //
 // A signed-in request is by a session, or for the API by a token, whose
 // revisions have the source api. A session and the desktop are a person, who
-// alone deletes and restores notes. Only a hosted server exchanges events, with
+// alone deletes, restores and archives notes. Only a hosted server exchanges events, with
 // the sync token alone, and New makes its Store the one that gives them their
 // order.
 func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {

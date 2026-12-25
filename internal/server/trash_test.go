@@ -67,3 +67,38 @@ func TestThePersonHasTheTrashAndTheTokenHasNot(t *testing.T) {
 		equal(t, name+" notes", len(c.list(c.send("GET", "/api/notes", "", headers...), 200)), 1)
 	}
 }
+
+func TestThePersonArchivesNotesAndTheTokenDoesNot(t *testing.T) {
+	c := accountsClient(t, Hosted)
+	token := c.token()
+	id := c.is(c.send("POST", "/api/notes", `{"content":"put away"}`, token...), 201)["id"].(string)
+	c.refused(c.send("PUT", "/api/notes/"+id+"/archive", "", token...), 404)
+
+	// The desktop is the person.
+	d := newClient(t, built)
+	id = d.is(d.send("POST", "/api/notes", `{"content":"put away"}`), 201)["id"].(string)
+	before := d.is(d.send("GET", "/api/notes/"+id, ""), 200)
+	equal(t, "archived at first", before["archived"], any(false))
+	for range 2 {
+		note := d.is(d.send("PUT", "/api/notes/"+id+"/archive", ""), 200)
+		equal(t, "archived", note["archived"], any(true))
+		equal(t, "updatedAt", note["updatedAt"], before["updatedAt"])
+		equal(t, "revision", note["revision"], before["revision"])
+	}
+	equal(t, "notes", len(d.list(d.send("GET", "/api/notes", ""), 200)), 0)
+	equal(t, "found by a word", len(d.list(d.send("GET", "/api/notes?q=away", ""), 200)), 1)
+	equal(t, "archived notes", len(d.list(d.send("GET", "/api/notes?archived=true", ""), 200)), 1)
+	d.refused(d.send("GET", "/api/notes?archived=maybe", ""), 400)
+	d.refused(d.send("PUT", "/api/notes/abc234/archive", ""), 404)
+
+	// The person changes it where it is.
+	d.is(d.send("PUT", "/api/notes/"+id, `{"content":"changed","revision":1}`), 200)
+	// Deleted it is in the trash alone, and restored it is back in the archive.
+	equal(t, "delete", d.send("DELETE", "/api/notes/"+id, "").status, 204)
+	equal(t, "archived notes after delete", len(d.list(d.send("GET", "/api/notes?archived=true", ""), 200)), 0)
+	equal(t, "mark in the trash", d.list(d.send("GET", "/api/trash", ""), 200)[0]["archived"], any(true))
+	equal(t, "restored", d.is(d.send("POST", "/api/trash/"+id+"/restore", ""), 200)["archived"], any(true))
+
+	equal(t, "unarchived", d.is(d.send("DELETE", "/api/notes/"+id+"/archive", ""), 200)["archived"], any(false))
+	equal(t, "notes at the end", len(d.list(d.send("GET", "/api/notes", ""), 200)), 1)
+}

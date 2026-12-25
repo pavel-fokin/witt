@@ -63,7 +63,7 @@ func (s store) SetInstallation(ctx context.Context, userID uuid.UUID) error {
 	return err
 }
 
-const selectNotes = `SELECT id, short_id, user_id, revision, tags, links, content, updated_at, trashed_at, text_event_id, trash_event_id FROM notes `
+const selectNotes = `SELECT id, short_id, user_id, revision, tags, links, content, updated_at, trashed_at, archived_at, text_event_id, trash_event_id, archive_event_id FROM notes `
 
 func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
 	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC, id DESC`, userID)
@@ -92,7 +92,7 @@ type row interface{ Scan(dest ...any) error }
 
 func scanNote(r row) (core.Note, error) {
 	var note core.Note
-	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, tagsColumn{&note.Links}, &note.Content, timeColumn{&note.UpdatedAt}, optionalTimeColumn{&note.DeletedAt}, &note.TextEventID, &note.TrashEventID)
+	err := r.Scan(&note.ID, &note.ShortID, &note.UserID, &note.Revision, tagsColumn{&note.Tags}, tagsColumn{&note.Links}, &note.Content, timeColumn{&note.UpdatedAt}, optionalTimeColumn{&note.DeletedAt}, optionalTimeColumn{&note.ArchivedAt}, &note.TextEventID, &note.TrashEventID, &note.ArchiveEventID)
 	return note, notFound(err)
 }
 

@@ -31,6 +31,7 @@ type noteSummaryJSON struct {
 	Revision  int      `json:"revision"`
 	Hash      string   `json:"hash"` // SHA-256 of the content, in lowercase hex
 	UpdatedAt string   `json:"updatedAt"`
+	Archived  bool     `json:"archived"`
 }
 
 // foundJSON is a summary that tells what a query has found in the note.
@@ -93,7 +94,7 @@ type errorJSON struct {
 }
 
 func toNoteSummary(n core.Note) noteSummaryJSON {
-	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, core.ContentHash(n.Content), timestamp(n.UpdatedAt)}
+	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, core.ContentHash(n.Content), timestamp(n.UpdatedAt), n.Archived()}
 }
 
 func toFound(f core.Found) foundJSON {

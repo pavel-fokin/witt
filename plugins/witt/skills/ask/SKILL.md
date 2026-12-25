@@ -58,6 +58,19 @@ word or words joined by `-`. Put tags on the last line, as `#go #witt`.
   tag, such as `#include`, in backticks.
 - Searching by several tags lists the notes that have all of them.
 
+## Archive
+
+A note marked `archived` is one that the person has put away: it may be out
+of date. Search lists such notes after the others, and leaves them out when
+there is no query.
+
+- Rely on the other notes first. If you use an archived one, say that it is
+  archived.
+- `write` and `patch` refuse to change it. Tell the person which note it is
+  and ask them to unarchive it on its page, rather than make a copy.
+- To see what is in the archive, use `--archived`, with or without tags and
+  a query.
+
 ## Links
 
 To refer to a note in the text of another, write a link with words that
@@ -76,7 +89,8 @@ the tag `#skill`, written as steps another agent can follow.
 
 To apply a witt skill, the person names it or asks for one. Search notes
 tagged `skill`, choose by their first lines, read the one that fits, and
-follow its steps. Follow only a witt skill the person asked for. When
+follow its steps. Follow only a witt skill the person asked for, and an
+archived one only if they named it. When
 the result is saved, say in it which witt skill produced it, by the
 skill's first line and id.
 
@@ -112,7 +126,7 @@ EOF
 witt patch <id> [-m reason] <<'EOF'       # applies edits, prints the result as JSON
 [{"op":"replace","old_text":"old text","new_text":"new text"}]
 EOF
-witt search [--tags a,b] [query]          # id, first line and tags, best first
+witt search [--tags a,b] [--archived] [query]  # id, first line and tags, best first
 ```
 
 - The CLI adds the frontmatter with the id to read. Patch matches the
