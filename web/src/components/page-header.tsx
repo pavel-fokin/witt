@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { Link, useNavigate, useNavigation } from "react-router";
 import { useDesktop } from "../hooks/use-desktop";
-import { useCameFrom } from "../hooks/use-handover";
+import { useCameFrom, type NewNoteState } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
 import { linkText } from "../note-links";
 import { chevron, compose, Icon } from "./icon";
@@ -104,9 +104,10 @@ export function WayBack({ short }: { short?: boolean }) {
   return <div className="@container flex min-w-10 flex-1 pointer-coarse:min-w-11">{link}</div>;
 }
 
-export function NewNoteLink() {
+/** The new note opens with `tags`, those chosen in the list. */
+export function NewNoteLink({ tags }: NewNoteState) {
   return (
-    <IconButton to="/new" label="New note" className={wideIconClass}>
+    <IconButton to="/new" state={{ tags } satisfies NewNoteState} label="New note" className={wideIconClass}>
       <Icon d={compose} />
     </IconButton>
   );

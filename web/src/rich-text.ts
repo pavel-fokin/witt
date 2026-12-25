@@ -492,11 +492,18 @@ export function openText(parent: HTMLElement, content: string, change: (content:
   };
 }
 
-/** Puts the caret where it was in the text that was read, or at the end, and gives the text the focus. */
-export function placeCaret(caret?: Caret) {
-  const { doc, tr } = view.state;
+/**
+ * Puts the caret where it was in the text that was read, or at the end, and gives the text the focus. The end is over the
+ * last line if that is `tags`, those a new note was opened with, and in a line of its own if there is no other.
+ */
+export function placeCaret(caret?: Caret, tags?: string) {
+  const { doc, schema, tr } = view.state;
   const point = caret && pointOf(view.dom, caret);
-  const selection = point ? Selection.near(doc.resolve(view.posAtDOM(point.node, point.offset))) : Selection.atEnd(doc);
+  const last = doc.lastChild!;
+  const overTags = tags && last.textContent === tags;
+  if (overTags && doc.childCount === 1) tr.insert(0, schema.nodes.paragraph.create());
+  const end = overTags ? Selection.near(tr.doc.resolve(tr.doc.content.size - last.nodeSize), -1) : Selection.atEnd(doc);
+  const selection = point ? Selection.near(doc.resolve(view.posAtDOM(point.node, point.offset))) : end;
   // What the editor adds to the text by itself, as a line after a list, is not for the person to undo.
   tr.setMeta("addToHistory", false);
   view.dispatch(tr.setSelection(selection));

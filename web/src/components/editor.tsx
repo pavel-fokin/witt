@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { flushSync } from "react-dom";
 import type { Note } from "../api";
 import type { Caret } from "../caret";
+import { tagLine } from "../drafts";
 import { showMatch } from "../find";
 import type { Saving } from "../hooks/use-saving";
 import { useSeenTop } from "../hooks/use-seen-top";
@@ -33,7 +34,7 @@ type EditorProps = {
  * was saved. In markdown that is `caret`, where the person was reading before.
  */
 export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
-  const { text, id, saved, problem, change, save } = saving;
+  const { text, tags, unsaved, id, saved, problem, change, save } = saving;
   const [finishing, setFinishing] = useState(false);
   const [linking, setLinking] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -41,6 +42,8 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
   const source = useRef<HTMLTextAreaElement>(null);
   const find = useFind(!markdown);
   const { notes } = useRoot();
+  /** Nothing is written yet, but the tags of a new note may be there. */
+  const blank = !text.content.trim() || (!id && !unsaved);
 
   const closeFind = (match?: Range) => {
     // The person went on in the text: the bar only goes.
@@ -82,7 +85,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
     }
 
     const close = openText(area.current!, text.content, change, (id) => titleOf(id));
-    placeCaret(caret);
+    placeCaret(caret, tagLine(tags));
     return close;
   });
   useLayoutEffect(() => open(), []);
@@ -201,7 +204,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
             )}
           </div>
         )}
-        <div ref={area} className="flex flex-1 flex-col" data-placeholder={text.content.trim() ? undefined : "Write here. The first line is the title."}>
+        <div ref={area} className="flex flex-1 flex-col" data-blank={blank || undefined}>
           {markdown && (
             <div className="markdown-box" data-value={text.content}>
               <textarea

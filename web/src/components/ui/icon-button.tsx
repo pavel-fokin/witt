@@ -24,6 +24,8 @@ type Props = Pick<
   shortcut?: string;
   /** Makes it a link. */
   to?: string;
+  /** What the link gives the page it leads to. */
+  state?: unknown;
   /** The hint opens down and to the left: these turn it round where that would cut it. */
   up?: boolean;
   toRight?: boolean;
@@ -31,7 +33,7 @@ type Props = Pick<
 };
 
 /** A button or a link with only an icon to see, and a hint for pointer and keyboard users. */
-export function IconButton({ label, hint = label, shortcut, to, up, toRight, className = iconClass, children, onClick, ...props }: Props) {
+export function IconButton({ label, hint = label, shortcut, to, state, up, toRight, className = iconClass, children, onClick, ...props }: Props) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -86,7 +88,7 @@ export function IconButton({ label, hint = label, shortcut, to, up, toRight, cla
       }}
       onPointerLeave={() => setHovered(false)}
     >
-      {to ? <Link to={to} {...control} /> : <button type="button" {...props} {...control} />}
+      {to ? <Link to={to} state={state} {...control} /> : <button type="button" {...props} {...control} />}
       {/* It takes no press from what it lies over. */}
       <span
         role="tooltip"

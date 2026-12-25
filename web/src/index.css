@@ -540,9 +540,9 @@ textarea,
     }
   }
 
-  /* Over the first line, so that it takes no place. */
-  [data-placeholder] > .ProseMirror > :first-child::before {
+  /* Over the first line, so that it takes no place. The break is there only in an empty line: tags may be the first one. */
+  [data-blank] > .ProseMirror > :first-child:has(> .ProseMirror-trailingBreak)::before {
     @apply pointer-events-none float-left h-0 text-faint;
-    content: attr(data-placeholder);
+    content: "Write here. The first line is the title.";
   }
 }

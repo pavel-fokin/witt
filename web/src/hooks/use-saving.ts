@@ -1,14 +1,14 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { createNote, getNote, HttpError, updateNote, type Note } from "../api";
-import { isChanged, readDraft, removeDraft, writeDraft, type Draft } from "../drafts";
+import { isChanged, readDraft, removeDraft, tagLine, writeDraft, type Draft } from "../drafts";
 import { keepLoaded } from "../loaders";
 import { markSeen } from "../seen";
 
 /** Why the last save failed. After a conflict the person has to choose. */
 export type Problem = { conflict: true } | { conflict: false; message: string };
 
-const draftOf = (note?: Note): Draft => readDraft(note) ?? { text: { content: note?.content ?? "" }, base: note };
+const draftOf = (note?: Note, tags?: string[]): Draft => readDraft(note) ?? { text: { content: note?.content ?? tagLine(tags) }, base: note, tags };
 
 /**
  * The text of an edit, and when it is kept. Every change goes to a draft in the browser. A revision is made only when
@@ -16,9 +16,11 @@ const draftOf = (note?: Note): Draft => readDraft(note) ?? { text: { content: no
  * about to read the note. So the history has one entry for an edit, not one for every pause in the typing.
  *
  * The to-dos ticked while the note is read are saved the same way, but make no draft: a draft opens the editor.
+ *
+ * A new note opens with `tags`, unless there is a draft of one.
  */
-export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
-  const [draft, setDraft] = useState(() => draftOf(note));
+export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: string[]) {
+  const [draft, setDraft] = useState(() => draftOf(note, tags));
   const [problem, setProblem] = useState<Problem | null>(null);
   const [saved, setSaved] = useState<Note>();
   // A save takes time, and the text can change meanwhile: what runs after it reads the latest from here.
@@ -32,13 +34,13 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
     setDraft(next);
     // A draft there is now is of an edit in another tab.
     if (ticking.current) return;
-    if (isChanged(next.text, next.base)) writeDraft(next);
+    if (isChanged(next)) writeDraft(next);
     else removeDraft(next.base);
   };
 
   /** Starts an edit from the note as it is now, or from the ticks that are not saved yet. Those are saved, and are part of the edit from here on. */
   const start = (now: Note) => {
-    const unsaved = isChanged(live.current.text, live.current.base);
+    const unsaved = isChanged(live.current);
     ticking.current = false;
     keep(unsaved ? live.current : draftOf(now));
     if (unsaved) save();
@@ -47,8 +49,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
   /** Changes the text of the note that is read, as it is now or with the ticks before this one. */
   const tick = (content: string, now: Note) => {
     ticking.current = true;
-    const { text, base } = live.current;
-    keep({ text: { content }, base: isChanged(text, base) ? base : now });
+    keep({ text: { content }, base: isChanged(live.current) ? live.current.base : now });
   };
 
   /** Forgets what could not be saved. */
@@ -66,7 +67,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
 
   const send = async (overwrite: boolean, number: number): Promise<{ ok: boolean; note?: Note }> => {
     const { text, base } = live.current;
-    if (!isChanged(text, base)) {
+    if (!isChanged(live.current)) {
       // The problem would outlive the edit, and be told of as one of the ticks.
       setProblem(null);
       return { ok: true };
@@ -113,7 +114,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
   };
 
   // A failed save holds the person once, to show why. They can still leave: the draft waits for them.
-  const blocker = useBlocker(() => isChanged(live.current.text, live.current.base) && !problem);
+  const blocker = useBlocker(() => isChanged(live.current) && !problem);
   const saveAndGo = useEffectEvent(async () => {
     const { ok } = await save();
     if (ok) blocker.proceed?.();
@@ -140,7 +141,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void) {
     };
   }, []);
 
-  return { text: draft.text, unsaved: isChanged(draft.text, draft.base), id: draft.base?.id, saved, problem, start, tick, drop, change, save };
+  return { text: draft.text, tags: draft.tags, unsaved: isChanged(draft), id: draft.base?.id, saved, problem, start, tick, drop, change, save };
 }
 
 export type Saving = ReturnType<typeof useSaving>;

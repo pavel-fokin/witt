@@ -6,16 +6,21 @@ export type Text = { content: string };
 /** The state of the note an edit started from or last saved. The server refuses a save if the note has moved on since. A draft from before the hash was kept has none. */
 export type Base = Pick<Note, "id" | "revision" | "content"> & { hash?: string };
 
-/** An edit that is not saved yet. A new note has no base. */
-export type Draft = { text: Text; base?: Base };
+/** An edit that is not saved yet. A new note has no base, and may have the tags that it was opened with. */
+export type Draft = { text: Text; base?: Base; tags?: string[] };
 
 // The server drops the blank lines around a note.
 const trimBlankLines = (text: string) => text.replace(/^\s*$|^\s*\n|\n\s*$/g, "");
 
-/** Whether saving would change the note. */
-export function isChanged(text: Text, base?: Base): boolean {
-  const content = trimBlankLines(text.content);
-  return content !== trimBlankLines(base?.content ?? "");
+/** The last line of a note with these tags. */
+export const tagLine = (tags: string[] = []) => tags.map((tag) => `#${tag}`).join(" ");
+
+/** Whether saving would change the note. A new one with nothing but the tags it was opened with is not written yet. */
+export function isChanged({ text: { content }, base, tags }: Draft): boolean {
+  if (base) return trimBlankLines(content) !== trimBlankLines(base.content);
+
+  const given = tagLine(tags).split(" ");
+  return content.split(/\s+/).some((word) => word && !given.includes(word));
 }
 
 const key = (base?: { id: string }) => `draft:${base?.id ?? "new"}`;
@@ -28,7 +33,7 @@ function withTags(draft: Draft | OldDraft): Draft {
   if (!("tags" in draft.text)) return draft;
 
   const { text, base } = draft as OldDraft;
-  const moved = (content: string, tags: string[]) => (content.trim() && tags.length > 0 ? `${trimBlankLines(content)}\n\n#${tags.join(" #")}` : content);
+  const moved = (content: string, tags: string[]) => (content.trim() && tags.length > 0 ? `${trimBlankLines(content)}\n\n${tagLine(tags)}` : content);
   const typed = text.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean);
   return { text: { content: moved(text.content, typed) }, base: base && { ...base, content: moved(base.content, base.tags) } };
 }
@@ -38,7 +43,7 @@ export function readDraft(note?: Note): Draft | null {
   try {
     const kept: Draft | OldDraft | null = JSON.parse(localStorage.getItem(key(note)) ?? "null");
     const draft = kept && withTags(kept);
-    if (draft && isChanged(draft.text, note)) return draft;
+    if (draft && isChanged({ ...draft, base: note })) return draft;
 
     removeDraft(note);
   } catch {

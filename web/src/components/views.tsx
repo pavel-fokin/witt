@@ -140,7 +140,7 @@ export function ViewActions() {
           Save view
         </Button>
       )}
-      <NewNoteLink />
+      <NewNoteLink tags={chosen} />
       {current && (
         <>
           <IconButton ref={menuButton} label="View actions" popoverTarget={menuId}>

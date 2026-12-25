@@ -24,6 +24,9 @@ export type LinkState = { from?: string };
 
 export const useCameFrom = () => (useLocation().state as LinkState | null)?.from;
 
+/** The choice in the list, whose tags a new note opens with. It stays with its entry in the history as well. */
+export type NewNoteState = { tags?: string[] };
+
 /** Goes to a page with the same text, which stays where the person saw it. */
 export function useHandOver() {
   const navigate = useNavigate();

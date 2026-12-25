@@ -9,6 +9,7 @@ import { ListHeading, TagRow, useFilter } from "../components/tag-filter";
 import { buttonClass } from "../components/ui/button";
 import { ViewActions, ViewRow } from "../components/views";
 import { useDesktop } from "../hooks/use-desktop";
+import type { NewNoteState } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
 
 /** The list of notes. With none, offers the first. */
@@ -40,7 +41,7 @@ export function Home() {
       ) : (
         <div className={`flex flex-1 flex-col items-start gap-4 ${desktop ? column : "px-4 pt-3"}`}>
           <PageTitle>No notes yet</PageTitle>
-          <Link to="/new" className={buttonClass("primary")}>
+          <Link to="/new" state={{ tags: chosen } satisfies NewNoteState} className={buttonClass("primary")}>
             <Icon d={compose} />
             New note
           </Link>
