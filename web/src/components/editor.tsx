@@ -1,15 +1,19 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Note } from "../api";
 import type { Caret } from "../caret";
 import { showMatch } from "../find";
 import type { Saving } from "../hooks/use-saving";
 import { useSeenTop } from "../hooks/use-seen-top";
 import { useShortcut } from "../hooks/use-shortcut";
-import { caretInText, lockText, openText, placeCaret, returnToText } from "../rich-text";
+import { useRoot } from "../loaders";
+import { canLink, caretInText, lockText, openText, placeCaret, returnToText } from "../rich-text";
 import { shownSource, spliceSource } from "../source";
 import { FindBar, useFind } from "./find-bar";
 import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
+import { LinkDialog } from "./link-dialog";
+import { LinkRow } from "./link-row";
 import { column, PageHeader, WayBack } from "./page-header";
 import { TypingMenu } from "./typing-menu";
 import { Button, buttonClass } from "./ui/button";
@@ -31,10 +35,12 @@ type EditorProps = {
 export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
   const { text, id, saved, problem, change, save } = saving;
   const [finishing, setFinishing] = useState(false);
+  const [linking, setLinking] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const source = useRef<HTMLTextAreaElement>(null);
   const find = useFind(!markdown);
+  const { notes } = useRoot();
 
   const closeFind = (match?: Range) => {
     // The person went on in the text: the bar only goes.
@@ -44,6 +50,11 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
 
     if (match) showMatch(match);
     returnToText(match);
+  };
+
+  const askLink = () => {
+    // At once, as iOS shows the keyboard only for a focus given while the press is handled.
+    if (canLink()) flushSync(() => setLinking(true));
   };
 
   const finish = async (overwrite = false) => {
@@ -59,6 +70,8 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
 
   const onFinish = useEffectEvent(() => finish());
 
+  const titleOf = useEffectEvent((id: string) => notes.find((note) => note.id === id)?.title);
+
   // Before the paint, so the text does not jump.
   const open = useEffectEvent(() => {
     if (markdown) {
@@ -68,7 +81,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
       return;
     }
 
-    const close = openText(area.current!, text.content, change);
+    const close = openText(area.current!, text.content, change, (id) => titleOf(id));
     placeCaret(caret);
     return close;
   });
@@ -145,7 +158,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
         find={find.finding && <FindBar text={area} input={find.input} onClose={closeFind} />}
         tools={
           <>
-            {!markdown && <FormatBar />}
+            {!markdown && <FormatBar onLink={askLink} />}
             <span className="ml-auto flex">
               <IconButton
                 label="Done"
@@ -206,7 +219,10 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
           )}
         </div>
         {!markdown && <TypingMenu noteId={id} />}
+        {!markdown && <LinkRow onChange={askLink} />}
       </div>
+      {/* Outside, as its Escape is not that of the text. */}
+      {linking && <LinkDialog noteId={id} onClose={() => setLinking(false)} />}
     </>
   );
 }

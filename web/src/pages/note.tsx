@@ -25,6 +25,7 @@ import { useSeenTop } from "../hooks/use-seen-top";
 import { isMac } from "../hooks/use-shortcut";
 import { useTicks } from "../hooks/use-ticks";
 import type { loadNote } from "../loaders";
+import { linkTo } from "../note-links";
 
 export function Note() {
   const note = useLoaderData<Awaited<ReturnType<typeof loadNote>>>();
@@ -110,7 +111,7 @@ function Reading({ note, saving, place, onEdit, actionsButton }: ReadingProps) {
 
   const notify = (message: string, failed: boolean) => setNotice({ attempt: ++notices.current, message, failed });
 
-  const copy = async (what: "Note" | "Note ID", text: string) => {
+  const copy = async (what: "Note" | "Note ID" | "Link", text: string) => {
     const attempt = ++copyAttempt.current;
     const copied = await copyText(text);
     if (attempt === copyAttempt.current) notify(copied ? `${what} copied` : "Copy failed", !copied);
@@ -324,6 +325,15 @@ function Reading({ note, saving, place, onEdit, actionsButton }: ReadingProps) {
                 onClick={() => copy("Note", content)}
               >
                 Copy text
+              </button>
+              <button
+                type="button"
+                popoverTarget={actionsId}
+                popoverTargetAction="hide"
+                className={`${buttonClass("ghost")} w-full justify-start`}
+                onClick={() => copy("Link", linkTo(note))}
+              >
+                Copy link
               </button>
               {/* People paste ids to agents. */}
               <button

@@ -26,16 +26,17 @@ import {
   syncHeadingIdPlugin,
 } from "@milkdown/kit/preset/commonmark";
 import { gfm, remarkGFMPlugin, strikethroughInputRule, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
+import { getMarkRange } from "@milkdown/kit/prose";
 import { setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
 import { closeHistory } from "@milkdown/kit/prose/history";
 import type { MarkType, Node } from "@milkdown/kit/prose/model";
 import { liftListItem, wrapInList } from "@milkdown/kit/prose/schema-list";
 import { EditorState, Selection, TextSelection, type Command, type Transaction } from "@milkdown/kit/prose/state";
 import { canJoin } from "@milkdown/kit/prose/transform";
-import type { EditorView } from "@milkdown/kit/prose/view";
+import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
-import { addressOf, linkText, pageOf, unfinishedLink } from "./note-links";
+import { addressIn, addressInLink, addressOf, idIn, nameOf, pageOf, saysAddress, unfinishedLink } from "./note-links";
 import { colorTags, unfinishedTag } from "./tags";
 
 /** A paragraph that wrote nothing gets an empty list of children, not none. Without one, an empty task cannot be saved. */
@@ -108,6 +109,12 @@ export type Typed = { from: number; text: string };
 let typed: { tag?: Typed; note?: Typed } | undefined;
 let onKey: ((event: KeyboardEvent) => boolean) | undefined;
 
+/** A link in the text: its place in the document, where it leads and its words. */
+export type TextLink = { from: number; to: number; href: string; words: string };
+/** The link that was pressed last, until something is typed or the caret leaves it. */
+let pressed: TextLink | undefined;
+let titleOf: ((id: string) => string | undefined) | undefined;
+
 /**
  * One editor for the whole page, made before the first render. Making one takes a moment, and iOS shows the keyboard
  * only if the text gets the focus at once, while the press is being handled.
@@ -142,6 +149,15 @@ const editor = await Editor.make()
         if (taken) event.stopPropagation();
         return taken;
       },
+      handleClick: (view, _, event) => {
+        const link = (event.target as Element).closest("a");
+        // Not by the place of the press: at the edge of two links that would be the other one.
+        press(link ? linkAt(view.posAtDOM(link, 0)) : undefined);
+        return false;
+      },
+      decorations: ({ doc }) => markPieces(doc),
+      // Before the editor reads the pasted text as markdown.
+      handlePaste: (_, event) => pasteLink(event.clipboardData?.getData("text/plain") ?? ""),
       dispatchTransaction(this: EditorView, tr) {
         // What is typed while the editor closes would be lost.
         if (locked && tr.docChanged) return;
@@ -150,8 +166,12 @@ const editor = await Editor.make()
         const moved = !tr.selection.eq(this.state.selection);
         this.updateState(this.state.apply(tr));
         // Moving the caret to a tag or a [[ is not typing it.
-        if (moved) typed = undefined;
+        if (moved) {
+          typed = undefined;
+          if (!tr.selection.empty || linkAt(tr.selection.head)?.from !== pressed?.from) pressed = undefined;
+        }
         if (tr.docChanged) {
+          pressed = undefined;
           typed = findTyped();
           colorTags(view.dom);
           onChange?.(readText());
@@ -451,18 +471,21 @@ function dropFromBlock(block: string): string {
   }, block);
 }
 
-/** Shows the markdown in `parent`, with a new undo history. Returns what takes it away. */
-export function openText(parent: HTMLElement, content: string, change: (content: string) => void) {
+/** Shows the markdown in `parent`, with a new undo history. `title` knows the notes that are linked. Returns what takes it away. */
+export function openText(parent: HTMLElement, content: string, change: (content: string) => void, title: (id: string) => string | undefined) {
   editor.action(replaceAll(content, true));
   opened = new Set(blocksOf(parse(content)).map(([start, end]) => content.slice(start, end)));
   parent.append(view.dom);
   const dropColor = colorTags(view.dom);
   typed = undefined;
+  pressed = undefined;
   locked = false;
   onChange = change;
+  titleOf = title;
 
   return () => {
     onChange = undefined;
+    titleOf = undefined;
     typed = undefined;
     dropColor();
     view.dom.remove();
@@ -566,15 +589,119 @@ export function completeTag(tag: string) {
 }
 
 /** Puts a link to the note in the place of the one being typed. */
-export function completeLink({ id, title }: { id: string; title: string }) {
+export function completeLink(note: { id: string; title: string }) {
   if (!typed?.note) return;
 
-  const { tr, schema, selection } = view.state;
-  const { pos } = selection.$from;
-  const link = schema.marks.link.create({ href: addressOf(id) });
-  const text = schema.text(linkText(title) || id, link.addToSet(selection.$from.marks()));
-  view.dispatch(tr.replaceWith(typed.note.from, pos, text).scrollIntoView());
+  view.dispatch(withLink(typed.note.from, view.state.selection.from, addressOf(note.id), nameOf(note)).scrollIntoView());
   view.focus();
+}
+
+/** Puts a link with these words in the place of a text, with the caret after it. It looks as the text there does. */
+function withLink(from: number, to: number, href: string, words: string): Transaction {
+  const { doc, schema, tr } = view.state;
+  const $from = doc.resolve(from);
+  const marks = to > from && $from.nodeAfter ? $from.nodeAfter.marks : $from.marks();
+  tr.replaceWith(from, to, schema.text(words, schema.marks.link.create({ href }).addToSet(marks)));
+  return tr.setSelection(TextSelection.create(tr.doc, from + words.length));
+}
+
+/** A link with bold words is several elements in the editor. Marks all but the last, as the link has one arrow, at its end. */
+function markPieces(doc: Node) {
+  const pieces: Decoration[] = [];
+  doc.descendants((node, place, parent, index) => {
+    const link = doc.type.schema.marks.link.isInSet(node.marks);
+    const next = parent?.maybeChild(index + 1);
+    if (link && next && link.isInSet(next.marks)) pieces.push(Decoration.inline(place, place + node.nodeSize, { class: "link-goes-on" }));
+  });
+  return DecorationSet.create(doc, pieces);
+}
+
+/** The link that a place is in, or at the edge of. */
+function linkAt(place: number): TextLink | undefined {
+  const { doc, schema } = view.state;
+  const range = getMarkRange(doc.resolve(place), schema.marks.link);
+  return range && { from: range.from, to: range.to, href: range.mark.attrs.href, words: doc.textBetween(range.from, range.to) };
+}
+
+export const pressedLink = () => pressed;
+
+function press(link?: TextLink) {
+  pressed = link;
+  watchers.forEach((watcher) => watcher());
+}
+
+export const leaveLink = () => press();
+
+/** The link that was pressed, or that the caret or the selection is inside. */
+export function linkHere(): TextLink | undefined {
+  if (pressed) return pressed;
+
+  const { empty, from, to } = view.state.selection;
+  const link = linkAt(from);
+  // What is typed at the edge of a link is not in it.
+  return link && (empty ? link.from < from && from < link.to : to <= link.to) ? link : undefined;
+}
+
+export const canLink = () => !view.state.selection.$from.parent.type.spec.code;
+
+/** Sends the link here to another address, or makes one of the selected words. Where there are none, or with `rename`, it gets `words`. */
+export function setLink(href: string, words: string, rename = false) {
+  const here = linkHere();
+  const { selection, schema } = view.state;
+  const link = schema.marks.link.create({ href });
+  let tr = view.state.tr;
+  if (here ? rename : selection.empty) {
+    const { from, to } = here ?? selection;
+    tr = withLink(from, to, href, words);
+  } else if (here) {
+    tr.addMark(here.from, here.to, link);
+  } else {
+    for (const { $from, $to } of selection.ranges) tr.addMark($from.pos, $to.pos, link);
+    tr.setSelection(Selection.near(tr.doc.resolve(selection.to), -1));
+  }
+  view.dispatch(closeHistory(tr).scrollIntoView());
+  view.focus();
+}
+
+/** Leaves only the words of the link here. */
+export function removeLink() {
+  const here = linkHere();
+  if (!here) return;
+
+  view.dispatch(closeHistory(view.state.tr.removeMark(here.from, here.to, view.state.schema.marks.link)));
+  view.focus();
+}
+
+/**
+ * An address pasted over words makes a link of them. That of a note, pasted between words, becomes a link with its title,
+ * and after [[ it takes the place of the brackets. Returns whether it did any of that.
+ */
+function pasteLink(text: string): boolean {
+  const bare = addressIn(text);
+  const href = bare ?? addressInLink(text);
+  const { doc, selection, schema } = view.state;
+  const { $from, $to, empty, from, to } = selection;
+  if (!href || !canLink()) return false;
+
+  const id = idIn(href);
+  const title = id && titleOf?.(id);
+  const name = id && title !== undefined ? nameOf({ id, title }) : undefined;
+  if (!empty) {
+    const words = doc.textBetween(from, to);
+    // An address pasted over another one takes its place.
+    if (!(selection instanceof TextSelection) || !$from.sameParent($to) || !words.trim() || addressIn(words)) return false;
+
+    const here = linkHere();
+    setLink(href, name ?? href, here && saysAddress(here.words, here.href));
+    return true;
+  }
+
+  // After [[ also a link in markdown is taken, which the editor would put behind the brackets.
+  const at = typed?.note?.text === "" ? typed.note.from : bare ? from : undefined;
+  if (name === undefined || at === undefined || schema.marks.inlineCode.isInSet($from.marks())) return false;
+
+  view.dispatch(closeHistory(withLink(at, from, href, name)).scrollIntoView());
+  return true;
 }
 
 /** Where a place in the document is in the window. */
@@ -588,6 +715,15 @@ export function takeKeys(handler: (event: KeyboardEvent) => boolean) {
   };
 }
 
+/** Takes only Escape, for what it closes over the text. The other keys are typed. */
+export const takeEscape = (close: () => void) =>
+  takeKeys((event) => {
+    if (event.key !== "Escape") return false;
+
+    close();
+    return true;
+  });
+
 /** The formats of the text at the caret, or of the selected text, in one line. */
 export function formatsHere(): string {
   const { doc, schema, selection, storedMarks } = view.state;
@@ -600,6 +736,7 @@ export function formatsHere(): string {
   return [
     $from.parent.type.name === "heading" && `heading${$from.parent.attrs.level}`,
     $from.node(-1)?.type.name === "list_item" && "list",
+    linkHere() && "link",
     has(strong) && "bold",
     has(inlineCode) && "code",
     has(emphasis) && "italic",

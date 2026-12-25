@@ -114,6 +114,22 @@ export const done = async () => {
 
 export const text = () => page.locator("[contenteditable=true]");
 
+/** Selects from the start of the first text to the end of the last one. */
+export const select = (first: string, last = first) =>
+  text().evaluate(
+    (box, [from, to]) => {
+      const find = (words: string) => {
+        const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) if (walker.currentNode.textContent!.includes(words)) return walker.currentNode as Text;
+        throw new Error(words);
+      };
+      const start = find(from);
+      const end = find(to);
+      getSelection()!.setBaseAndExtent(start, start.data.indexOf(from), end, end.data.indexOf(to) + to.length);
+    },
+    [first, last],
+  );
+
 /** A point on the first line of the current text that has the word, before its third letter or the one at `offset`. */
 export const onWord = (word: string, old = false, offset = 2) =>
   page.evaluate(

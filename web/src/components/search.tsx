@@ -6,6 +6,7 @@ import { useRoot } from "../loaders";
 import { formatDay } from "../time";
 import { cross, Icon, search } from "./icon";
 import { Button } from "./ui/button";
+import { searchPanelClass } from "./ui/dialog";
 
 export const OpenSearch = createContext(() => {});
 
@@ -33,7 +34,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         onClose={() => setOpen(false)}
         // A click on the backdrop lands on the dialog itself.
         onClick={(event) => event.target === event.currentTarget && event.currentTarget.close()}
-        className="search-panel mx-0 mt-auto mb-0 h-[calc(100dvh-3.5rem)] max-h-none w-full max-w-none flex-col overflow-hidden rounded-t-2xl bg-panel text-text open:flex md:mx-auto md:mt-30 md:h-fit md:max-h-[calc(100dvh-10rem)] md:w-150 md:rounded-xl md:border md:border-border"
+        className={searchPanelClass}
       >
         <Panel open={open} input={input} close={() => dialog.current?.close()} />
       </dialog>

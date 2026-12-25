@@ -1,10 +1,13 @@
-import { useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { NoteSummary } from "../api";
 import { useRoot } from "../loaders";
-import { completeLink, completeTag, takeKeys, textBox, typedHere, watchText, whereIs, type Typed } from "../rich-text";
+import { findNotes } from "../note-links";
+import { completeLink, completeTag, takeEscape, takeKeys, textBox, typedHere, watchText, type Typed } from "../rich-text";
+import { BesideText } from "./beside-text";
 
 type Option = { id: string; label: string; choose: () => void };
-type Offer = { label: string; at: Typed; options: Option[] };
+/** `none` is said when there are no options. Without it nothing is. */
+type Offer = { label: string; at: Typed; options: Option[]; none?: string; width: string };
 
 /**
  * What can finish the tag or the link being typed: the tags of the other notes, or the notes themselves after [[. This
@@ -23,19 +26,20 @@ export function TypingMenu({ noteId }: { noteId?: string }) {
   const others = notes.filter((note) => note.id !== noteId);
   const offers: Offer[] = [];
   if (typed.note) {
-    const options = notesFor(typed.note.text, others).map((note) => ({ id: note.id, label: note.title, choose: () => completeLink(note) }));
-    offers.push({ label: "Notes", at: typed.note, options });
+    const options = findNotes(typed.note.text, others).map((note) => ({ id: note.id, label: note.title, choose: () => completeLink(note) }));
+    offers.push({ label: "Notes", at: typed.note, options, none: "No notes found", width: "w-96 max-w-[calc(100%-3rem)]" });
   }
   if (typed.tag) {
     const options = tagsFor(typed.tag.text, others).map((tag) => ({ id: tag, label: `#${tag}`, choose: () => completeTag(tag) }));
-    offers.push({ label: "Tags", at: typed.tag, options });
+    offers.push({ label: "Tags", at: typed.tag, options, width: "max-w-64 min-w-40" });
   }
 
-  const offer = offers.find(({ options }) => options.length > 0);
+  const offer = offers.find(({ options }) => options.length > 0) ?? offers.find(({ none }) => none);
   if (!offer || offer.at.from === closed) return null;
 
   // The key starts again from the first option after every letter.
-  return <Menu key={`${offer.label} ${offer.at.text}`} {...offer} onClose={() => setClosed(offer.at.from)} />;
+  const Found = offer.options.length > 0 ? Menu : NoneFound;
+  return <Found key={`${offer.label} ${offer.at.text}`} {...offer} onClose={() => setClosed(offer.at.from)} />;
 }
 
 /** The most used first. A whole tag gets none, so that Enter after it is a new line and not a longer tag. */
@@ -51,16 +55,20 @@ function tagsFor(text: string, notes: NoteSummary[]): string[] {
     .slice(0, 5);
 }
 
-/** Those with all the words in the title, the last changed first. */
-function notesFor(text: string, notes: NoteSummary[]): NoteSummary[] {
-  const words = text.toLowerCase().split(/\s+/);
+/** Takes no Enter: what is typed may be no link at all. */
+function NoneFound({ at, none, onClose }: Offer & { onClose: () => void }) {
+  const close = useEffectEvent(onClose);
+  useLayoutEffect(() => takeEscape(() => close()), []);
 
-  return notes.filter(({ title }) => words.every((word) => title.toLowerCase().includes(word))).slice(0, 5);
+  return (
+    <BesideText from={at.from} role="status" className="px-4 py-2 text-sm text-faint">
+      {none}
+    </BesideText>
+  );
 }
 
-function Menu({ label, at, options, onClose }: Offer & { onClose: () => void }) {
+function Menu({ label, at, options, width, onClose }: Offer & { onClose: () => void }) {
   const id = useId();
-  const menu = useRef<HTMLDivElement>(null);
   // By its id: the notes change places when one of them is saved.
   const [chosen, setChosen] = useState<string>();
   const active = Math.max(0, options.findIndex((option) => option.id === chosen));
@@ -79,21 +87,10 @@ function Menu({ label, at, options, onClose }: Offer & { onClose: () => void }) 
   });
   useLayoutEffect(() => takeKeys((event) => onKey(event)), []);
 
-  // Under the # or the [[, or over it when the window, or the keyboard of a phone, leaves no room below.
-  const place = useEffectEvent(() => {
-    const { style, offsetParent, offsetWidth, offsetHeight } = menu.current!;
-    const box = offsetParent!.getBoundingClientRect();
-    const start = whereIs(at.from);
-    const seen = window.visualViewport!;
-    const under = start.bottom + 4;
-    const over = start.top - 4 - offsetHeight;
-    const header = seen.offsetTop + 60;
-    const fits = under + offsetHeight <= seen.offsetTop + seen.height || over < header;
-
-    style.top = `${(fits ? under : over) - box.top}px`;
-    style.left = `${Math.max(0, Math.min(start.left - box.left, box.width - offsetWidth - 16))}px`;
-  });
-  useLayoutEffect(() => place(), []);
+  // Not at first: only the choice of the person moves the list.
+  useEffect(() => {
+    if (chosen) document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: "nearest" });
+  }, [id, chosen, active]);
 
   // The focus stays in the text, so the text tells a screen reader which option is chosen.
   useLayoutEffect(() => {
@@ -104,14 +101,12 @@ function Menu({ label, at, options, onClose }: Offer & { onClose: () => void }) 
   }, [id, active]);
 
   return (
-    <div
-      ref={menu}
+    <BesideText
+      from={at.from}
       id={id}
       role="listbox"
       aria-label={label}
-      // The text keeps the focus, and a phone its keyboard.
-      onMouseDown={(event) => event.preventDefault()}
-      className="absolute z-10 max-w-64 min-w-40 rounded-md border border-border bg-surface p-1"
+      className={`scroll-list max-h-60 overflow-y-auto overscroll-contain ${width}`}
     >
       {options.map((option, index) => (
         <button
@@ -123,11 +118,11 @@ function Menu({ label, at, options, onClose }: Offer & { onClose: () => void }) 
           tabIndex={-1}
           onClick={option.choose}
           onPointerMove={() => setActive(index)}
-          className="block h-11 w-full cursor-pointer truncate rounded-md px-3 text-left text-sm aria-selected:bg-border/50 pointer-fine:h-8"
+          className="flex min-h-11 w-full cursor-pointer items-center rounded-md px-3 py-1.5 text-left text-sm aria-selected:bg-border/50 pointer-fine:min-h-8"
         >
-          {option.label}
+          <span className="line-clamp-2 min-w-0 wrap-anywhere">{option.label}</span>
         </button>
       ))}
-    </div>
+    </BesideText>
   );
 }

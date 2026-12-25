@@ -1,7 +1,7 @@
 /** Checks the formatting and the editing of the markdown in Chrome, as a person would. The notes are in a folder that is thrown away. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cli, contentOf, create, done, edit, openPage, page, press, read, text, toEnd, type } from "./helpers.ts";
+import { cli, contentOf, create, done, edit, openPage, page, press, read, select, text, toEnd, type } from "./helpers.ts";
 
 const menu = () => page.getByRole("group", { name: "Formatting" });
 const more = () => page.getByRole("button", { name: "More formatting" }).click();
@@ -12,22 +12,6 @@ const pick = async (name: string) => {
 };
 const focused = () => text().evaluate((element) => element === document.activeElement);
 const revision = (id: string) => cli(["history", id]);
-
-/** Selects from the start of the first text to the end of the last one. */
-const select = (first: string, last = first) =>
-  text().evaluate(
-    (box, [from, to]) => {
-      const find = (words: string) => {
-        const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) if (walker.currentNode.textContent!.includes(words)) return walker.currentNode as Text;
-        throw new Error(words);
-      };
-      const start = find(from);
-      const end = find(to);
-      getSelection()!.setBaseAndExtent(start, start.data.indexOf(from), end, end.data.indexOf(to) + to.length);
-    },
-    [first, last],
-  );
 
 /** Puts the caret at the end of the words. */
 const after = async (words: string) => {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { format, formatsHere, watchText } from "../rich-text";
-import { clearFormatting, code, codeBlock, ellipsis, Icon, italic, list, strikethrough, todoList } from "./icon";
+import { clearFormatting, code, codeBlock, ellipsis, Icon, italic, link, list, strikethrough, todoList } from "./icon";
 import { buttonClass } from "./ui/button";
 import { IconButton } from "./ui/icon-button";
 import { menuClass } from "./ui/menu";
@@ -13,7 +13,7 @@ const buttons = [
   { name: "code", label: "Code", face: <Icon d={code} />, press: format.code },
 ];
 
-// What there is no room for in the bar. Those with a name show whether they are on.
+// What there is no room for in the bar, after the link. Those with a name show whether they are on.
 const more = [
   { name: "todo", label: "To-do list", icon: todoList, press: format.todo },
   { name: "codeblock", label: "Code block", icon: codeBlock, press: format.codeBlock },
@@ -26,7 +26,7 @@ const more = [
 const keepFocus = (event: React.MouseEvent) => event.preventDefault();
 
 /** What can be done to the text at the caret. */
-export function FormatBar() {
+export function FormatBar({ onLink }: { onLink: () => void }) {
   const here = useSyncExternalStore(watchText, formatsHere).split(" ");
 
   const menuId = useId();
@@ -68,7 +68,7 @@ export function FormatBar() {
         onMouseDown={keepFocus}
         className={menuClass}
       >
-        {more.map(({ name, label, icon, press }) => (
+        {[{ name: "link", label: "Link", icon: link, press: onLink }, ...more].map(({ name, label, icon, press }) => (
           <button
             key={label}
             type="button"
