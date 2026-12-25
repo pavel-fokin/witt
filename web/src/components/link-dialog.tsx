@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useSheetRoom } from "../hooks/use-seen-top";
 import { useRoot } from "../loaders";
 import { addressIn, addressInLink, addressOf, findNotes, fullAddress, idIn, nameOf, saysAddress, shortAddress } from "../note-links";
 import { linkHere, setLink } from "../rich-text";
 import { Icon, link as linkIcon } from "./icon";
 import { Button } from "./ui/button";
-import { searchPanelClass } from "./ui/dialog";
+import { searchListClass, searchPanelClass, showSearchPanel } from "./ui/dialog";
 
 type Option = { href: string; label: string; words: string };
 
@@ -18,10 +19,14 @@ export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () =
   const target = here && notes.find((note) => note.id === idIn(here.href));
   const [text, setText] = useState(target?.title ?? here?.href ?? "");
   const [active, setActive] = useState(0);
+  // Then the row chosen is scrolled to.
+  const byArrows = useRef(false);
+  useSheetRoom();
 
   useLayoutEffect(() => {
-    dialog.current!.showModal();
-    dialog.current!.querySelector("input")!.select();
+    const field = dialog.current!.querySelector("input")!;
+    showSearchPanel(dialog.current!, list.current!, field);
+    field.select();
   }, []);
 
   const options = optionsFor(text);
@@ -41,7 +46,7 @@ export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () =
   }
 
   useEffect(() => {
-    list.current!.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    if (byArrows.current) list.current!.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
   const choose = ({ href, words }: Option) => {
@@ -56,6 +61,7 @@ export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () =
 
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
+      byArrows.current = true;
       setActive(Math.max(0, Math.min(options.length - 1, active + (event.key === "ArrowDown" ? 1 : -1))));
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -92,6 +98,8 @@ export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () =
           onChange={(event) => {
             setText(event.target.value);
             setActive(0);
+            byArrows.current = false;
+            list.current!.scrollTop = 0;
           }}
           onKeyDown={onKeyDown}
           className="h-11 min-w-32 flex-1 text-base outline-none placeholder:text-faint pointer-fine:h-8 pointer-fine:text-sm"
@@ -102,7 +110,7 @@ export function LinkDialog({ noteId, onClose }: { noteId?: string; onClose: () =
           </Button>
         </span>
       </div>
-      <div ref={list} className="scroll-list min-h-0 overflow-y-auto p-2">
+      <div ref={list} tabIndex={-1} className={searchListClass}>
         <p role="status" className="px-3 text-sm text-faint">
           {options.length === 0 && "No notes found"}
         </p>

@@ -5,14 +5,14 @@ import { getNotes, HttpError, type FoundNote } from "../api";
 import { wordsPattern, type Passage } from "../find";
 import { isTouch } from "../hooks/use-desktop";
 import type { Handover, LinkState } from "../hooks/use-handover";
-import { useCovered } from "../hooks/use-seen-top";
+import { useSheetRoom } from "../hooks/use-seen-top";
 import { useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { formatDay } from "../time";
 import { cross, Icon, search } from "./icon";
 import { countNotes, countTags, untagged } from "./tag-filter";
 import { Button } from "./ui/button";
-import { searchPanelClass } from "./ui/dialog";
+import { searchListClass, searchPanelClass, showSearchPanel } from "./ui/dialog";
 
 export const OpenSearch = createContext(() => {});
 
@@ -83,9 +83,9 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
   const [active, setActive] = useState(session?.active ?? 0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  // A tablet can have keys, and then Enter opens what the arrows chose.
+  // Then the row chosen is scrolled to and, on a tablet with keys, opened by Enter.
   const byArrows = useRef(false);
-  useCovered(open);
+  useSheetRoom();
 
   const q = text.trim();
   const asked = q !== "" || chosen.length > 0;
@@ -95,17 +95,18 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
   const waiting = asked && answer?.to !== question;
 
   const show = useEffectEvent(() => {
-    // `showModal()` focuses the element with the attribute. React's `autoFocus` sets none. Who comes back reads on, without the keyboard.
+    // Who comes back reads on, without the keyboard.
     const reading = !!session && isTouch();
-    input.current!.toggleAttribute("autofocus", !reading);
-    list.current!.toggleAttribute("autofocus", reading);
-    dialog.current!.showModal();
+    showSearchPanel(dialog.current!, list.current!, reading ? null : input.current);
     list.current!.scrollTop = session?.scroll ?? 0;
   });
   useLayoutEffect(() => show(), []);
 
   const take = useEffectEvent((next: Answer) => {
-    if (answer?.to !== next.to) setActive(0);
+    if (answer?.to !== next.to) {
+      setActive(0);
+      list.current!.scrollTop = 0;
+    }
     setAnswer(next);
   });
 
@@ -131,7 +132,7 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
   }, [open, asked, q, tags, question]);
 
   useEffect(() => {
-    list.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    if (byArrows.current) list.current!.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
   const found = asked ? (answer?.notes ?? []) : notes;
@@ -251,7 +252,7 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
         </div>
       )}
 
-      <div ref={list} tabIndex={-1} className="scroll-list min-h-0 overflow-y-auto p-2 pb-[calc(var(--covered,0px)+0.5rem)] outline-none">
+      <div ref={list} tabIndex={-1} className={searchListClass}>
         <p role="status" className="px-3 pt-1 pb-1 text-xs font-medium text-faint">
           {asked ? answer && (answer.error ?? (found.length === 0 ? "Nothing found" : countNotes(found.length))) : notes.length > 0 ? "Recent" : "No notes yet"}
         </p>

@@ -286,21 +286,63 @@ test("a short passage is found as whole words under the title", async () => {
   assert.ok(await isSeen());
 });
 
-test("the end of the results can be scrolled over the keyboard of a phone", async () => {
+/** A keyboard as that of iOS: it covers the page, which keeps its height, and can move it up by `moved`. */
+const keyboard = (moved: number) =>
+  page.evaluate((moved) => {
+    const seen = window.visualViewport!;
+    Object.defineProperties(seen, { height: { configurable: true, get: () => 500 }, offsetTop: { configurable: true, get: () => moved } });
+    seen.dispatchEvent(new Event("resize"));
+  }, moved);
+
+test("with the keyboard of a phone the field and the end of the results stay in sight, in the search and for a link", async () => {
   for (let i = 0; i < 20; i++) create(`Ibex ${i}\n\nhorns`);
+  const id = create("Goat\n\nword");
   await phone();
-  // A keyboard as that of iOS, which covers the page and leaves its height.
-  await page.addInitScript(() => Object.defineProperty(window.visualViewport!, "height", { get: () => 500 }));
+
+  const fits = async (dialog: ReturnType<typeof search>) => {
+    // The sheet has slid in.
+    await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    await dialog.getByRole("option").nth(19).waitFor();
+    for (const moved of [0, 340]) {
+      await keyboard(moved);
+      await dialog.locator(".scroll-list").evaluate((element) => (element.scrollTop = element.scrollHeight));
+      const top = (await dialog.getByRole("combobox").boundingBox())!.y - moved;
+      const last = (await dialog.getByRole("option").last().boundingBox())!;
+      const end = last.y + last.height - moved;
+      assert.ok(top >= 0 && top < 100, `moved by ${moved}, the field is at ${top}`);
+      assert.ok(end <= 500, `moved by ${moved}, the results end at ${end}`);
+    }
+  };
+
+  // A scroll to a row, or to the field, while the sheet is below the screen moves the page of iOS up.
+  const watchMoves = () =>
+    page.evaluate(() => {
+      Element.prototype.scrollIntoView = () => document.body.setAttribute("data-moved", "");
+      const focus = HTMLInputElement.prototype.focus;
+      HTMLInputElement.prototype.focus = function (options) {
+        if (!options?.preventScroll) document.body.setAttribute("data-moved", "");
+        focus.call(this, options);
+      };
+    });
+  const stayed = async () => assert.equal(await page.locator("body[data-moved]").count(), 0);
+
   await page.goto(site);
+  await watchMoves();
   await openOnPhone();
+  await focusIs("Search notes");
+  await stayed();
   await type("ibex");
   await status("20 notes");
-  // The sheet has slid in.
-  await search().evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
-  const list = search().locator(".scroll-list");
-  await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
-  const { y, height } = (await search().getByRole("option").last().boundingBox())!;
-  assert.ok(y + height <= 500, `ends at ${y + height}`);
+  await fits(search());
+
+  await edit(id);
+  await watchMoves();
+  await page.getByRole("button", { name: "More formatting" }).click();
+  await page.getByRole("button", { name: "Link", exact: true }).click();
+  await focusIs("Address or note");
+  await stayed();
+  await type("ibex");
+  await fits(page.getByRole("dialog", { name: "Link" }));
 });
 
 test("the link dialog takes a link to a note as Copy link gives it", async () => {

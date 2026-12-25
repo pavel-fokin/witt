@@ -27,6 +27,11 @@ function useSeen(property: string, measure: (seen: VisualViewport) => number, ac
  */
 export const useSeenTop = (active = true) => useSeen("--seen-top", (seen) => seen.offsetTop, active);
 
-/** The keyboard of iOS also lies over the bottom of the page, which keeps its height. While `active`, --covered says how much of it is under the keyboard. */
-export const useCovered = (active: boolean) =>
-  useSeen("--covered", (seen) => document.documentElement.clientHeight - seen.offsetTop - seen.height, active);
+/**
+ * The same for a sheet at the bottom of a phone: --sheet-top says how far iOS has moved the page up, and --covered how much of the
+ * bottom is under the keyboard. The sheet has its own, as an edit under it can use --seen-top. It needs them also while it slides out.
+ */
+export function useSheetRoom() {
+  useSeen("--sheet-top", (seen) => seen.offsetTop, true);
+  useSeen("--covered", (seen) => document.documentElement.clientHeight - seen.offsetTop - seen.height, true);
+}
