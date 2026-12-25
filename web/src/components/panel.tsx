@@ -93,9 +93,8 @@ export const PanelContext = createContext<ReturnType<typeof usePanelState>>(null
 /** The user menu would stay open unseen, and take the next Escape. */
 const hideMenu = (within: HTMLElement) => within.querySelector<HTMLElement>(":popover-open")?.hidePopover();
 
-/** The button for the panel or, in a header without one, what it starts with: the way back of an edit, or the field of the find bar. */
-const focusButton = () =>
-  moveFocus(document.getElementById(buttonId) ?? document.querySelector<HTMLElement>("main header :is(a, input)"));
+/** The button for the panel or, in a header without one, the field of the find bar. An edit below md has neither. */
+const focusButton = () => moveFocus(document.getElementById(buttonId) ?? document.querySelector<HTMLElement>("main header input"));
 
 /** At the right of the docked panel's header, or without the dock at the left of the page's. */
 export function PanelButton() {

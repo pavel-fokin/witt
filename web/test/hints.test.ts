@@ -13,7 +13,7 @@ const away = async () => {
   await page.mouse.move(0, page.viewportSize()!.height - 1);
 };
 
-const formatting = ["Heading", "Subheading", "List", "Bold", "Code", "More formatting"];
+const formatting = ["To-do list", "List", "Heading", "Subheading", "Bold", "Italic", "Strikethrough", "Code", "Clear formatting", "Link", "Code block"];
 
 /** Every one of these has one hint, and no `title` says it a second time. */
 async function hasHints(controls: Locator[]) {
@@ -140,7 +140,7 @@ for (const width of [800, 1280]) {
         assert.equal(await panelButton().getAttribute("aria-expanded"), expanded);
         await liesInside(panelButton());
         assert.equal(await hint(panelButton()).textContent(), `Panel${mac ? "⌘" : "Ctrl+"}\\`);
-        await liesInside(button("Heading"));
+        await liesInside(button("To-do list"));
         await liesInside(button("Done"));
         await panelButton().click();
       }
@@ -186,7 +186,7 @@ test("a touch shows no hint", async () => {
   await page.getByRole("group", { name: "Note actions" }).waitFor();
   await page.getByRole("button", { name: "Edit", exact: false }).first().tap();
   await page.locator("[contenteditable=true]").waitFor();
-  await button("Bold").tap();
+  await button("List").tap();
   // Longer than a hint takes to come.
   await page.waitForTimeout(400);
   assert.equal(await page.getByRole("tooltip").count(), 0);

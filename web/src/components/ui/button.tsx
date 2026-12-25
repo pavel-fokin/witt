@@ -2,7 +2,7 @@ type Variant = "primary" | "accent" | "secondary" | "ghost";
 type Size = "default" | "icon";
 
 const base =
-  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-sm whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex cursor-pointer items-center justify-center gap-2 rounded-md text-sm whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 // primary: the one main action of a screen; accent: the same where attention must stay, as while editing; secondary: an ordinary action; ghost: a quiet action in a toolbar or panel.
 const variants: Record<Variant, string> = {

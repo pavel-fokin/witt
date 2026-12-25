@@ -15,7 +15,7 @@ window.addEventListener("pointerdown", () => (tabbed = false), true);
 
 type Props = Pick<
   React.ComponentProps<"button">,
-  "children" | "id" | "ref" | "disabled" | "popoverTarget" | "onClick" | "onMouseDown" | "aria-expanded" | "aria-keyshortcuts" | "aria-pressed"
+  "children" | "id" | "ref" | "disabled" | "popoverTarget" | "onClick" | "onMouseDown" | "aria-disabled" | "aria-expanded" | "aria-keyshortcuts" | "aria-pressed"
 > & {
   /** The name of the button, and what its hint says. */
   label: string;

@@ -94,15 +94,16 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
   useEffect(() => {
     let pressed = false;
     let closesMenu = false;
-    const isOutside = (event: Event) => !root.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover], [role=toolbar], [role=search]");
+    const isOutside = (event: Event) => !root.current?.contains(event.target as Node) && !(event.target as Element).closest?.("a, button, dialog, [popover], header");
     // A press with a menu open only closes it. Looked at before the press does that.
     const onDown = (event: Event) => {
       closesMenu = document.querySelector("[popover=auto]:popover-open") !== null;
       pressed = !closesMenu && isOutside(event);
     };
-    // And the text keeps the focus, or a phone would finish for that.
+    // And the text keeps the focus, or a phone would finish for that. So it does for a press in the header, on a button or beside it.
     const onMouseDown = (event: Event) => {
-      if (closesMenu && !area.current!.contains(event.target as globalThis.Node)) event.preventDefault();
+      const target = event.target as Element;
+      if ((closesMenu && !area.current!.contains(target)) || (target.closest("header") && !target.closest("input"))) event.preventDefault();
     };
     const onClick = (event: Event) => {
       if (pressed && isOutside(event)) onFinish();
@@ -202,6 +203,10 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
             ) : (
               <p className="font-medium text-accent">{problem.message}</p>
             )}
+            {/* Done leads nowhere now, and the header of a phone has no way back. The text waits in the draft. */}
+            <div className="-ml-3 flex basis-full md:hidden">
+              <WayBack />
+            </div>
           </div>
         )}
         <div ref={area} className="flex flex-1 flex-col" data-blank={blank || undefined}>

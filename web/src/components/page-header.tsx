@@ -13,7 +13,7 @@ import { IconButton, wideIconClass } from "./ui/icon-button";
 type Props = {
   /** Only names the tab. */
   title: string;
-  /** On the left, after the button for the panel: the way back, or what the home page shows in its place. */
+  /** On the left, after the button for the panel: the way back, or what the home page shows in its place. Below md there is none beside the tools. */
   back?: React.ReactNode;
   actions?: React.ReactNode;
   /** What can be done to the text. Over the text from md up, and as wide as the header lets it below. */
@@ -24,12 +24,8 @@ type Props = {
 
 /** The bar at the top of every page, with what can be done to the page. */
 export function PageHeader({ title, back = <WayBack />, actions, tools, find }: Props) {
-  // With tools there are eight controls, too many for 44px each on a phone: the format buttons give way (see FormatBar),
-  // and back and Done keep their size. At 320px the padding and the gaps do too.
   // From md up as much room is left of the tools as right of them, so that they lie over the text.
-  const toolsLook = tools
-    ? "max-[21rem]:pointer-coarse:gap-0.5 max-[21rem]:pointer-coarse:px-1 md:grid md:grid-cols-[minmax(max-content,1fr)_minmax(0,40rem)_minmax(max-content,1fr)]"
-    : "";
+  const toolsLook = tools ? "md:grid md:gap-3 md:grid-cols-[minmax(max-content,1fr)_minmax(0,40rem)_minmax(max-content,1fr)]" : "";
   const desktop = useDesktop();
   const { docked } = useContext(PanelContext);
 
@@ -39,13 +35,14 @@ export function PageHeader({ title, back = <WayBack />, actions, tools, find }: 
       <title>{`${title} · witt`}</title>
       {find || (
         <>
-          {/* The back link keeps its size beside the tools. Without them it has what the actions leave, and a long name or heading gives way. */}
-          <div className={`flex items-center gap-1 ${tools ? "" : "min-w-0 flex-1"}`}>
-            {/* Below md an edit has no room for the button. */}
-            {!docked && (desktop || !tools) && <PanelButton />}
-            {back}
-          </div>
-          {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1 max-[21rem]:pointer-coarse:gap-0.5">{tools}</div>}
+          {/* Below md the tools of an edit take the whole header. From md up the back link keeps its size beside them. Without tools it has what the actions leave, and a long name or heading gives way. */}
+          {(desktop || !tools) && (
+            <div className={`flex items-center gap-1 ${tools ? "" : "min-w-0 flex-1"}`}>
+              {!docked && <PanelButton />}
+              {back}
+            </div>
+          )}
+          {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1">{tools}</div>}
           {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
         </>
       )}

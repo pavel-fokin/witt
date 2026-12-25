@@ -28,7 +28,7 @@ import {
 import { gfm, remarkGFMPlugin, strikethroughInputRule, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
 import { getMarkRange } from "@milkdown/kit/prose";
 import { setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
-import { closeHistory } from "@milkdown/kit/prose/history";
+import { closeHistory, undo, undoDepth } from "@milkdown/kit/prose/history";
 import type { MarkType, Node } from "@milkdown/kit/prose/model";
 import { liftListItem, wrapInList } from "@milkdown/kit/prose/schema-list";
 import { EditorState, Selection, TextSelection, type Command, type Transaction } from "@milkdown/kit/prose/state";
@@ -287,17 +287,19 @@ function wrapInTask(tr: Transaction, place: number) {
   joinLists(tr, range.start);
 }
 
-/**
- * An item that starts with a heading has an empty paragraph before it, and a task of that is saved as no task. So the
- * heading takes the place of the paragraph.
- */
-function startWithText(tr: Transaction, item: number) {
-  const { heading, paragraph } = view.state.schema.nodes;
-  const [first, second] = tr.doc.nodeAt(item)!.children;
-  if (first.content.size > 0 || second?.type !== heading) return;
+/** Makes a paragraph of the heading. One that an item starts with has an empty paragraph before it, which goes. */
+function dropHeading(tr: Transaction, start: number) {
+  const $start = tr.doc.resolve(start);
+  const [at, around] = [$start.before(), $start.node(-1)];
+  tr.setNodeMarkup(at, view.state.schema.nodes.paragraph);
+  if (around.type.name === "list_item" && $start.index(-1) === 1 && around.firstChild!.content.size === 0) tr.delete($start.start(-1), at);
+}
 
-  const after = item + 1 + first.nodeSize;
-  tr.setNodeMarkup(after, paragraph).delete(item + 1, after);
+/** An item that starts with a heading starts with an empty paragraph, and a task of that is saved as no task. So it gets the text of the heading. */
+function startWithText(tr: Transaction, item: number) {
+  const [first, second] = tr.doc.nodeAt(item)!.children;
+  // Inside the heading, after the empty paragraph.
+  if (first.content.size === 0 && second?.type === view.state.schema.nodes.heading) dropHeading(tr, item + 1 + first.nodeSize + 1);
 }
 
 /**
@@ -406,8 +408,8 @@ function fromCode(blocks: Block[]): Transaction {
   return tr.setSelection(TextSelection.near(tr.doc.resolve(caret)));
 }
 
-/** Takes the marks off the selection, or off the whole block at the caret. Links stay. What is typed next is plain. */
-function clearMarks() {
+/** Makes plain text of the selection, or of the whole block at the caret: no marks and no headings. Links and lists stay. What is typed next is plain. */
+function clearFormats() {
   view.focus();
   const { schema, selection } = view.state;
   const { $from, empty, ranges } = selection;
@@ -418,6 +420,8 @@ function clearMarks() {
     const [from, to] = empty ? [$from.start(), $from.end()] : [range.$from.pos, range.$to.pos];
     for (const mark of cleared) tr.removeMark(from, to, mark);
   }
+  // From the end, so that the headings before stay at their places.
+  for (const { start, node } of textBlocks().reverse()) if (node.type === schema.nodes.heading) dropHeading(tr, start);
   tr.setStoredMarks(tr.selection.$from.marks().filter((mark) => !cleared.includes(mark.type)));
   view.dispatch(closeHistory(tr));
 }
@@ -536,7 +540,11 @@ export const format = {
   strike: () => run(toggleMark(view.state.schema.marks.strike_through)),
   todo: toggleTasks,
   codeBlock: toggleCodeBlock,
-  clear: clearMarks,
+  clear: clearFormats,
+  undo: () => {
+    view.focus();
+    undo(view.state, view.dispatch);
+  },
   heading: (level: number) => {
     const { heading, list_item, paragraph } = view.state.schema.nodes;
     const { parent } = view.state.selection.$from;
@@ -555,6 +563,9 @@ export function watchText(watcher: () => void) {
   watchers.add(watcher);
   return () => void watchers.delete(watcher);
 }
+
+/** Whether there is a change to take back. */
+export const canUndo = () => undoDepth(view.state) > 0;
 
 /** The element that has the focus while the text is edited. */
 export const textBox: HTMLElement = view.dom;

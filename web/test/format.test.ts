@@ -1,15 +1,17 @@
 /** Checks the formatting and the editing of the markdown in Chrome, as a person would. The notes are in a folder that is thrown away. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cli, contentOf, create, done, edit, openPage, page, press, read, select, text, toEnd, type } from "./helpers.ts";
+import { cli, contentOf, create, done, edit, openPage, page, press, read, select, site, text, toEnd, type } from "./helpers.ts";
+import { back, settled, shortcut } from "./list-helpers.ts";
 
+const phone = { viewport: { width: 375, height: 640 }, hasTouch: true, isMobile: true };
+/** On a phone the menu has what the bar has no room for. */
 const menu = () => page.getByRole("group", { name: "Formatting" });
 const more = () => page.getByRole("button", { name: "More formatting" }).click();
-const item = (name: string) => menu().getByRole("button", { name, exact: true });
-const pick = async (name: string) => {
-  await more();
-  await item(name).click();
-};
+const item = (name: string) => page.getByRole("toolbar").getByRole("button", { name, exact: true });
+const pick = (name: string) => item(name).click();
+/** Waits until the button shows that the format is on, or off. The page learns of a new selection a moment after it. */
+const shows = (name: string, on: boolean) => item(name).and(page.locator(`[aria-pressed=${on}]`)).waitFor();
 const focused = () => text().evaluate((element) => element === document.activeElement);
 const revision = (id: string) => cli(["history", id]);
 
@@ -24,15 +26,14 @@ test("italic is taken off a pasted heading", async () => {
   await edit(id);
   await select("Pasted heading");
 
-  await more();
-  assert.equal(await item("Italic").getAttribute("aria-pressed"), "true");
-  await item("Italic").click();
-  assert.equal(await menu().isVisible(), false);
+  await shows("Italic", true);
+  await pick("Italic");
   await done();
   assert.equal(contentOf(id), "Italic\n\n## Pasted heading");
 });
 
-test("the menu keeps the text focused, and Escape closes only the menu", async () => {
+test("the menu of a phone keeps the text focused, and Escape closes only the menu", async () => {
+  await openPage(phone);
   const id = create("Focus\n\nword");
   await edit(id);
   await select("word");
@@ -45,8 +46,13 @@ test("the menu keeps the text focused, and Escape closes only the menu", async (
   assert.ok(await text().isVisible());
   assert.ok(await focused());
 
+  await more();
   await pick("Strikethrough");
+  assert.equal(await menu().isVisible(), false);
   assert.ok(await focused());
+  await more();
+  await shows("Strikethrough", true);
+  await press("Escape");
   await done();
   assert.equal(contentOf(id), "Focus\n\n~~word~~");
 });
@@ -57,9 +63,8 @@ test("strikethrough goes on and off", async () => {
 
   await pick("Strikethrough");
   await type(" gone");
-  await more();
-  assert.equal(await item("Strikethrough").getAttribute("aria-pressed"), "true");
-  await item("Strikethrough").click();
+  await shows("Strikethrough", true);
+  await pick("Strikethrough");
   await type(" kept");
   await done();
   assert.equal(contentOf(id), "Strike\n\nold ~~gone~~ kept");
@@ -86,7 +91,24 @@ test("formatting is cleared from the selection, or from the block at the caret",
     await pick("Clear formatting");
   }
   await done();
-  assert.equal(contentOf(id), "Clear\n\n## Big [link](https://example.com)\n\none two three four\n\n- [ ] task");
+  assert.equal(contentOf(id), "Clear\n\nBig [link](https://example.com)\n\none two three four\n\n- [ ] task");
+});
+
+test("clearing makes plain text of the selected headings, also in a list, in one undo step", async () => {
+  const id = create("Plain\n\n# one\n\n- ## **two**\n- [ ] three\n- four\n\n  ### five\n\n## six");
+  const before = revision(id);
+  await edit(id);
+  await select("one", "five");
+  await pick("Clear formatting");
+  await press("ControlOrMeta+z");
+  await done();
+  assert.equal(revision(id), before);
+
+  await edit(id);
+  await select("one", "five");
+  await pick("Clear formatting");
+  await done();
+  assert.equal(contentOf(id), "Plain\n\none\n\n- two\n- [ ] three\n- four\n\n  five\n\n## six");
 });
 
 test("what is typed after clearing is plain", async () => {
@@ -103,9 +125,7 @@ test("a paragraph becomes a to-do and plain text again, each in one undo step", 
   await edit(id);
 
   await pick("To-do list");
-  await more();
-  assert.equal(await item("To-do list").getAttribute("aria-pressed"), "true");
-  await press("Escape");
+  await shows("To-do list", true);
   await done();
   assert.equal(contentOf(id), "Todo\n\n- [ ] buy milk");
 
@@ -237,41 +257,93 @@ test("a selection from the end of a block has nothing of it", async () => {
   assert.equal(contentOf(id), "End\n\nfirst\n\n- [ ] second");
 });
 
+// Too narrow for the wide bar, with a margin beside the column of the text.
+const narrow = { viewport: { width: 760, height: 640 } };
 for (const [kind, options] of [
-  ["a mouse", {}],
-  ["a finger", { viewport: { width: 375, height: 640 }, hasTouch: true, isMobile: true }],
+  ["a mouse", narrow],
+  ["a finger", phone],
 ] as const) {
-  test(`a press with ${kind} beside the text only closes the menu`, async () => {
+  test(`a press with ${kind} beside the text only closes the menu, and the next one finishes`, async () => {
     await openPage(options);
     await edit(create(`Margin with ${kind}\n\ntext`));
+    const pressMargin = () => ("hasTouch" in options ? page.touchscreen.tap(8, 500) : page.mouse.click(8, 500));
     await more();
-    if ("hasTouch" in options) await page.touchscreen.tap(8, 500);
-    else await page.mouse.click(8, 500);
+    await pressMargin();
     // A phone finishes a moment after the text loses the focus.
     await page.waitForTimeout(300);
     assert.equal(await menu().isVisible(), false);
     assert.ok(await focused());
 
-    if ("hasTouch" in options) await page.touchscreen.tap(8, 500);
-    else await page.mouse.click(8, 500);
+    await pressMargin();
     await page.locator("article .note-text").waitFor();
   });
 }
 
-const pressed = async (name: string) => {
-  await more();
-  const state = await item(name).getAttribute("aria-pressed");
-  await press("Escape");
-  return state;
-};
+for (const [kind, options] of [
+  ["a mouse", {}],
+  ["a finger", phone],
+] as const) {
+  test(`a press with ${kind} beside the buttons of the header does not finish the edit`, async () => {
+    await openPage(options);
+    await edit(create(`Header with ${kind}\n\ntext`));
+    const header = (await page.locator("main header").boundingBox())!;
+    const [x, y] = [header.x + 3, header.y + 4];
+    assert.ok(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)!.matches("header"), [x, y]));
+    if ("hasTouch" in options) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await page.waitForTimeout(300);
+    assert.ok(await focused());
+  });
+}
+
+test("a phone takes changes back one by one, and a press with nothing to take back does nothing", async () => {
+  const id = create("Undo\n\ntext");
+  const before = revision(id);
+  await openPage(phone);
+  await edit(id);
+  const undo = item("Undo");
+  assert.equal(await undo.getAttribute("aria-disabled"), "true");
+  await undo.tap({ force: true });
+  await page.waitForTimeout(300);
+  assert.ok(await focused());
+
+  await item("To-do list").tap();
+  await item("Clear formatting").tap();
+  assert.equal(await undo.getAttribute("aria-disabled"), "false");
+  while ((await undo.getAttribute("aria-disabled")) === "false") await undo.tap();
+  assert.ok(await focused());
+  await done();
+  assert.equal(revision(id), before);
+});
+
+test("an edit on a phone has a way back only when it cannot be saved", async () => {
+  const id = create("Way back\n\ntext");
+  await openPage(phone);
+  await edit(id);
+  assert.equal(await back().count(), 0);
+
+  await type(" mine");
+  await page.context().setOffline(true);
+  await page.getByRole("button", { name: "Done" }).tap();
+  await page.getByRole("alert").filter({ hasText: "Your text is kept in this browser." }).waitFor();
+  await back().tap();
+  await page.waitForURL(`${site}/`);
+
+  // The text waits there.
+  await page.context().setOffline(false);
+  await page.goto(`${site}/notes/${id}`);
+  await text().waitFor();
+  await done();
+  assert.equal(contentOf(id), "Way back\n\ntext mine");
+});
 
 test("a paragraph becomes a code block without its marks, in one undo step", async () => {
   const id = create("Block\n\n**see** [this](https://example.com)");
   await edit(id);
   await pick("Code block");
-  assert.equal(await pressed("Code block"), "true");
+  await shows("Code block", true);
   await press("ControlOrMeta+z");
-  assert.equal(await pressed("Code block"), "false");
+  await shows("Code block", false);
   await pick("Code block");
   await type("!");
   await done();
@@ -383,24 +455,45 @@ test("several code blocks become plain text, with the caret in the last", async 
   assert.equal(contentOf(id), "Two\n\na\n\nbc!\n\nend");
 });
 
-for (const width of [320, 360, 375]) {
-  test(`the controls fit a phone ${width}px wide`, async () => {
-    await openPage({ viewport: { width, height: 640 }, hasTouch: true, isMobile: true });
-    await edit(create(`Narrow ${width}\n\ntext`));
+/** Checks that the controls of the header do not lie over each other or past its edge. Returns their boxes. */
+const controlsFit = async () => {
+  const controls = page.locator("main header").locator("a, button:not([popover] *)");
+  const boxes = await controls.evaluateAll((all) => all.map((control) => control.getBoundingClientRect().toJSON() as DOMRect));
+  const { width } = page.viewportSize()!;
+  boxes.forEach((box, i) => assert.ok(box.left >= (i === 0 ? 0 : boxes[i - 1].right) && box.right <= width, JSON.stringify(boxes)));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  return boxes;
+};
 
-    const controls = page.locator("header a, header [role=toolbar] button, header button[aria-label=Done]");
-    const boxes = await controls.evaluateAll((all) => all.map((control) => control.getBoundingClientRect().toJSON() as DOMRect));
-    assert.equal(boxes.length, 8);
-    boxes.forEach((box, i) => {
-      const end = i === 0 ? 0 : boxes[i - 1].right;
-      assert.ok(box.left >= end && box.right <= width && box.height >= 44, JSON.stringify(boxes));
-    });
-    assert.ok(boxes[0].width >= 44 && boxes[7].width >= 44, JSON.stringify(boxes));
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+// The last is on its side.
+for (const width of [320, 390, 844]) {
+  test(`the controls fit a phone ${width}px wide`, async () => {
+    await openPage({ ...phone, viewport: { width, height: 390 } });
+    await edit(create(`Narrow ${width}\n\ntext`));
+    const boxes = await controlsFit();
+    // From md up there is a way back too.
+    assert.equal(boxes.length, width < 768 ? 6 : 7);
+    for (const box of boxes.slice(-6)) assert.ok(box.width >= 44 && box.height >= 44, JSON.stringify(boxes));
 
     await more();
     const box = (await menu().boundingBox())!;
     assert.ok(box.x >= 0 && box.x + box.width <= width, JSON.stringify(box));
+    assert.ok(await menu().evaluate((menu) => [...menu.querySelectorAll("button")].every((button) => button.scrollWidth <= button.clientWidth)));
+  });
+}
+
+for (const width of [768, 1024, 1280]) {
+  test(`all the controls fit a window ${width}px wide, also in the Mac app`, async () => {
+    await openPage({ viewport: { width, height: 640 } });
+    await edit(create(`Wide ${width}\n\ntext`));
+    for (const app of [false, true]) {
+      await page.evaluate((app) => document.documentElement.toggleAttribute("data-app", app), app);
+      for (let i = 0; i < 2; i++) {
+        await settled();
+        assert.ok((await controlsFit()).length >= 13);
+        await shortcut();
+      }
+    }
   });
 }
 

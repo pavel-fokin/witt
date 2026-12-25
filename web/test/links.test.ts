@@ -15,8 +15,10 @@ const paste = async (copied: string) => {
 };
 
 const openDialog = async () => {
-  await page.getByRole("button", { name: "More formatting" }).click();
-  await page.getByRole("group", { name: "Formatting" }).getByRole("button", { name: "Link" }).click();
+  // Only a phone has it in a menu.
+  const more = page.getByRole("button", { name: "More formatting" });
+  if (await more.isVisible()) await more.click();
+  await page.getByRole("toolbar").getByRole("button", { name: "Link" }).click();
   await field().waitFor();
 };
 

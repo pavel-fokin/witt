@@ -26,4 +26,5 @@ export const todoList = "M7 3.75a3.1 3.1 0 1 1-6.2 0 3.1 3.1 0 0 1 6.2 0ZM2.5 3.
 export const codeBlock = "M3.5 2h9A1.5 1.5 0 0 1 14 3.5v9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.5v-9A1.5 1.5 0 0 1 3.5 2ZM6.5 6l-2 2 2 2M9.5 6l2 2-2 2";
 export const italic = "M6.5 3h6M3.5 13h6M9.5 3l-3 10";
 export const strikethrough = "M11.5 4.5C11 3.3 9.7 2.5 8 2.5c-2 0-3.5 1-3.5 2.6 0 1.4 1.2 2.2 3.5 2.9s3.5 1.5 3.5 2.9c0 1.6-1.5 2.6-3.5 2.6-1.7 0-3-.8-3.5-2M2.5 8h11";
+export const undo = "M5.5 3l-3 3 3 3M2.5 6h7a3.75 3.75 0 0 1 0 7.5H7";
 export const clearFormatting = "M2 4V2.5h9V4M6.5 2.5v11M5 13.5h3M10.5 10.5l4 4M14.5 10.5l-4 4";

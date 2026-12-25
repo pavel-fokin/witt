@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 
-/** A hook that tells whether the window is at least this wide. */
-function atLeast(width: string) {
-  const query = window.matchMedia(`(min-width: ${width})`);
+/** A hook that tells whether the media query matches. */
+function matching(media: string) {
+  const query = window.matchMedia(media);
   const matches = () => query.matches;
   const subscribe = (notify: () => void) => {
     query.addEventListener("change", notify);
@@ -13,7 +13,10 @@ function atLeast(width: string) {
 }
 
 /** Tailwind's md breakpoint: room for the panel beside the text. */
-export const useDesktop = atLeast("48rem");
+export const useDesktop = matching("(min-width: 48rem)");
 
 /** Tailwind's lg breakpoint: room for the history beside the text too. */
-export const useWide = atLeast("64rem");
+export const useWide = matching("(min-width: 64rem)");
+
+/** From md up and with a mouse: room for many small buttons in a row. A phone on its side is as wide, but not for a finger. */
+export const useWideTools = matching("(min-width: 48rem) and (pointer: fine)");
