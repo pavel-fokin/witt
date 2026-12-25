@@ -6,12 +6,27 @@ import { moveFocus } from "../focus";
 import { useRoot } from "../loaders";
 import { ellipsis, Icon } from "./icon";
 import { listColumn, NewNoteLink } from "./page-header";
-import { countNotes, focusHeading, NoteCount, untagged, useFilter, useKeptFocus, useViews, withTags } from "./tag-filter";
+import { countNotes, focusHeading, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
 import { Toast, type Notice } from "./toast";
 import { Button, buttonClass } from "./ui/button";
 import { dialogClass } from "./ui/dialog";
 import { IconButton } from "./ui/icon-button";
 import { menuClass } from "./ui/menu";
+
+/** For a row of buttons of which a poll can take away the one that has the focus: the heading then gets it. */
+function useKeptFocus() {
+  const focused = useRef(false);
+
+  // React says nothing of a blur that it causes itself.
+  useLayoutEffect(() => {
+    if (!focused.current || document.activeElement !== document.body) return;
+
+    focused.current = false;
+    focusHeading();
+  });
+
+  return { onFocus: () => void (focused.current = true), onBlur: () => void (focused.current = false) };
+}
 
 /** The views inside the one that the person is in. It scrolls away with the list, and stays while they go from one to another. */
 export function ViewRow() {

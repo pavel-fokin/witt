@@ -159,21 +159,6 @@ export function ListHeading() {
   );
 }
 
-/** For a row of buttons of which a poll can take away the one that has the focus: the heading then gets it. */
-export function useKeptFocus() {
-  const focused = useRef(false);
-
-  // React says nothing of a blur that it causes itself.
-  useLayoutEffect(() => {
-    if (!focused.current || document.activeElement !== document.body) return;
-
-    focused.current = false;
-    focusHeading();
-  });
-
-  return { onFocus: () => void (focused.current = true), onBlur: () => void (focused.current = false) };
-}
-
 /** While something is chosen: the chosen tags, and those that narrow the list further. */
 export function TagRow() {
   const { chosen, order, made, toggle } = useFilter();
@@ -183,7 +168,6 @@ export function TagRow() {
   const [more, setMore] = useState(false);
 
   const seen = useRef<HTMLDivElement>(null);
-  const keepsFocus = useKeptFocus();
 
   const measure = () => {
     const { scrollLeft, clientWidth, scrollWidth } = row.current!;
@@ -208,8 +192,6 @@ export function TagRow() {
 
   if (chosen.length === 0) return null;
 
-  // With one note or none under one tag there is nothing to narrow.
-  const shown = chosen.length === 1 && found.length <= 1 ? chosen : order;
   const uses = countTags(found);
   // No count of a chip is more than this one, so its digits, or two, give the room for a number that does not change with the choice.
   const most = countTags(withTags(notes, chosen.slice(0, 1)));
@@ -228,12 +210,11 @@ export function TagRow() {
       role="group"
       aria-label="Narrow by tag"
       onScroll={measure}
-      {...keepsFocus}
       // The fade says that there is more to the side.
       data-more={more || undefined}
       className="flex scroll-px-10 gap-1.5 overflow-x-auto px-3 py-1 [scrollbar-width:none] data-more:[mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)]"
     >
-      {shown.map((tag) => {
+      {order.map((tag) => {
         const on = chosen.includes(tag);
         const count = uses.get(tag) ?? 0;
         const all = [...chosen, tag].map(nameOf).join(" and ");

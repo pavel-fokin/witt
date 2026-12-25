@@ -37,16 +37,19 @@ test("the row narrows the list and keeps its order until the first tag goes", as
   assert.equal(await focused(), "All notes");
 });
 
-test("a tag of one note is shown alone, and one that lost its notes can still be removed", async () => {
+test("a tag of one note offers its other tags, and one that lost its notes can still be removed", async () => {
   const [id] = fill([[1, "single side"]]);
   await desktop();
   await page.goto(site);
   await tag("single").click();
-  assert.deepEqual(await offered(), ["single"]);
+  assert.deepEqual(await offered(), ["single", "side"]);
+  await chip("Narrow to single and side, 1 note").click();
+  await chip("Remove side").click();
 
   cli(["write", id], "No tag now");
   await heading("0 notes").waitFor();
   await page.getByText("No notes match").waitFor();
+  assert.deepEqual(await offered(), ["single", "side"]);
   await chips().getByRole("button", { name: "Remove single" }).click();
   await heading("All notes").waitFor();
 });

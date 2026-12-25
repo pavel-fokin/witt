@@ -49,19 +49,6 @@ test("a chip that fades under the poll keeps the focus, and a press on it does n
   assert.equal(await chip(/^Remove/).count(), 1);
 });
 
-test("a chip that a poll takes away gives the focus to the heading", async () => {
-  const [both] = fill([[2, "limit beyond"]]);
-  await desktop();
-  await page.goto(site);
-  await tag("limit").click();
-  await chip("Narrow to limit and beyond, 2 notes").focus();
-
-  cli(["write", both], "Now without tags");
-  await heading("1 note").waitFor();
-  assert.deepEqual(await offered(), ["limit"]);
-  assert.equal(await focused(), "1 note");
-});
-
 test("no chip moves when a poll takes a number to two digits", async () => {
   fill([[9, "digits nine last"], [3, "digits"]]);
   await desktop();
