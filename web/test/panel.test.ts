@@ -57,7 +57,7 @@ const longRead = () => {
 
 const resize = (width: number) => page.setViewportSize({ width, height: 760 });
 
-test("on a phone the panel is a dialog that a choice, Escape and a press outside close", async () => {
+test("on a phone the panel is a dialog that a choice, Escape, its button and a press outside close", async () => {
   fill([[2, "phone"]]);
   await phone();
   await page.goto(site);
@@ -68,6 +68,11 @@ test("on a phone the panel is a dialog that a choice, Escape and a press outside
   await dialog().waitFor();
 
   await press("Escape");
+  await dialog().waitFor({ state: "hidden" });
+  assert.equal(await focused(), "Panel");
+
+  await button().click();
+  await dialog().getByRole("button", { name: "Close" }).click();
   await dialog().waitFor({ state: "hidden" });
   assert.equal(await focused(), "Panel");
 
@@ -454,6 +459,23 @@ test("in the Mac app the page header leaves room for the buttons of the window, 
   await shortcut();
   await places().waitFor();
   assert.equal(await dockHeader(), 60);
+});
+
+test("in the Mac app the button that closes the dialog lies over the rows, with the buttons of the window and without", async () => {
+  create("Narrow app\n\ntext");
+  await phone();
+  await page.goto(site);
+  await page.evaluate(() => (document.documentElement.dataset.app = ""));
+  await button().click();
+  const close = dialog().getByRole("button", { name: "Close" });
+
+  for (const fullscreen of [false, true]) {
+    await page.evaluate((on) => document.documentElement.toggleAttribute("data-fullscreen", on), fullscreen);
+    const { y, height } = await boxOf(close);
+    assert.ok(y >= 0 && y + height <= (await boxOf(dialog().getByRole("button", { name: "Search" }))).y, `fullscreen ${fullscreen}: ${y}`);
+  }
+  await close.click();
+  await dialog().waitFor({ state: "hidden" });
 });
 
 test("in the Mac app the tools of an edit and the find bar lie over the text without the panel too", async () => {

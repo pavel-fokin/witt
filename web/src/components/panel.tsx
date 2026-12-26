@@ -6,7 +6,7 @@ import { moveFocus } from "../focus";
 import { useDesktop } from "../hooks/use-desktop";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
-import { Icon, panel, search } from "./icon";
+import { cross, Icon, panel, search } from "./icon";
 import { PlaceLinks } from "./place-links";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
@@ -163,7 +163,7 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   const { notes, username, signOut } = useRoot();
   const { chosen, choose } = useFilter();
   const { top, parent, current } = useViews();
-  const { dialog, docked } = useContext(PanelContext);
+  const { dialog, docked, close } = useContext(PanelContext);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const openSearch = useContext(OpenSearch);
@@ -228,16 +228,19 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* In the Mac app the buttons of the window lie here, and the room by them moves the window. The dock keeps its height for its button. */}
-      <div className={`flex h-15 flex-none items-center pl-5 ${dock ? "pr-2" : "pr-5 app:h-3 window-buttons:h-13"}`}>
+      {/* In the Mac app the buttons of the window lie here, and the room by them moves the window. In the dialog its button is in line with them. */}
+      <div className={`flex h-15 flex-none items-center pr-2 pl-5 ${dock ? "" : "window-buttons:h-13"}`}>
         <Link to="/" className="text-2xl font-semibold tracking-tight whitespace-nowrap app:hidden">
           witt
         </Link>
-        {docked && (
-          <span className="ml-auto flex">
-            <PanelButton />
-          </span>
-        )}
+        <span className="ml-auto flex">
+          {docked && <PanelButton />}
+          {!dock && (
+            <IconButton label="Close" shortcut="Esc" onClick={close} className={headerIconClass}>
+              <Icon d={cross} />
+            </IconButton>
+          )}
+        </span>
       </div>
 
       {/* Outside what scrolls, so that it stays in place. */}
