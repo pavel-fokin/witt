@@ -10,17 +10,17 @@ description: >-
 # witt
 
 witt is a space of notes that the person and agents share over months,
-across projects. Its purpose is to keep understanding from one
-conversation, session and agent to the next. Each note is markdown with
-a short id, and witt keeps every revision of it.
+across projects. What is saved in one conversation can be found and used
+in the next, by any agent. Each note is markdown with a short id, and
+witt keeps every revision of it.
 
 ## When
 
 Write only when the person asks, and in the form they ask for. They may
 ask to keep one thought close to their words, the main thoughts of a
-discussion, facts without guesses, arguments for and against, where
-their understanding of a question stands, a map of a domain, or a source
-to think over later. Never save on your own initiative.
+discussion, facts without guesses, arguments for and against, where a
+question stands, an overview of a topic, or a source to come back to
+later. Never save on your own initiative.
 
 Read only when the person asks, or refers to something in witt.
 
@@ -37,9 +37,9 @@ Read only when the person asks, or refers to something in witt.
   replace with exact old_text and new_text (empty to delete), append or
   prepend with text on a separate line. A replacement must match once.
   If an edit fails, nothing is saved. Read again and adjust the edits.
-- When the understanding changes, not only the wording, give the reason
-  with the write or patch. History shows why the thought moved.
-- To see how a thought moved, read old revisions from history. To bring
+- When the meaning changes, not only the wording, give the reason with
+  the write or patch. History shows why the note changed.
+- To see how a note changed, read old revisions from history. To bring
   an old revision back, when the person asks, write its full text.
 
 ## Tags

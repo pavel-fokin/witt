@@ -2,11 +2,10 @@
 
 Shared notes for a person and their AI agents.
 
-The aim is a thinking environment: a place where a person and AI form
-and revise understanding over months, across projects. witt starts
-from the smallest thing that might get there: markdown notes, their
-history, and skills an agent can follow. It grows only where use
-shows a need.
+Keep your personal and work notes in one place, read and edit them
+yourself, and let your agents find, read and change them too. Notes are
+markdown, with a history of every change, and some are skills an agent
+can follow. witt grows only where use shows a need.
 
 ## Install
 
@@ -43,7 +42,7 @@ Antigravity:
 agy plugin install https://github.com/pavel-fokin/witt/tree/main/plugins/witt
 ```
 
-Then ask your agent to save a thought to witt.
+Then ask your agent to save a note to witt.
 
 ## Update
 
@@ -60,10 +59,10 @@ Restart the agent to load the new version.
 ## Use
 
 ```sh
-echo "a thought #idea" | witt create                   # prints the id
+echo "a note #idea" | witt create                      # prints the id
 witt read <id>                                         # --rev 1 for an old revision
 witt history <id>                                      # revisions, when and why
-echo "a revised thought #idea #witt" | witt write <id> -m "why it changed"
+echo "a revised note #idea #witt" | witt write <id> -m "why it changed"
 echo '[{"op":"replace","old_text":"revised","new_text":"clarified"}]' | witt patch <id>
 witt search [--tags idea,witt] [--archived] [query]
 witt export notes.zip                                  # all notes and their history, to one file
