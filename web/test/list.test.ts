@@ -275,3 +275,46 @@ test("from md up the text of the list starts where the text of a note does", asy
     }
   }
 });
+
+test("the list is cut by day for a week, then into 30 days and months", async () => {
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 12));
+  const days: [title: string, date: Date][] = [
+    ["today", new Date(2026, 11, 26, 0, 1)],
+    ["yesterday", new Date(2026, 11, 25, 23, 59)],
+    ["two days ago", new Date(2026, 11, 24)],
+    ["six days ago", new Date(2026, 11, 20)],
+    ["a week ago", new Date(2026, 11, 19, 23)],
+    ["30 days ago", new Date(2026, 10, 26)],
+    ["31 days ago", new Date(2026, 10, 25, 23)],
+    ["last year", new Date(2025, 10, 30)],
+  ];
+  const notes = days.map(([title, date], i) => ({ id: `aaaaa${i}`, title, tags: [], revision: 1, hash: "", updatedAt: date.toISOString(), archived: false }));
+  await page.route("**/api/notes?*", (route) => route.fulfill({ json: route.request().url().includes("archived") ? [] : notes }));
+  await page.goto(site);
+  await heading("Today").waitFor();
+
+  const groups = await page.locator("nav[aria-label=Notes] section").evaluateAll((sections) =>
+    sections.map((section) => [section.querySelector("h2")!.textContent, ...[...section.querySelectorAll("a")].map((a) => a.textContent)]),
+  );
+  assert.deepEqual(groups, [
+    ["Today", "today"],
+    ["Yesterday", "yesterday"],
+    ["Thursday", "two days ago"],
+    ["Sunday", "six days ago"],
+    ["Previous 30 days", "a week ago", "30 days ago"],
+    ["November", "31 days ago"],
+    ["November 2025", "last year"],
+  ]);
+});
+
+test("on touch the titles of the list are equally far from each other, on one line or two", async () => {
+  const long = "a title that is long enough for two lines of a phone and more";
+  for (const title of ["Even one", `Even ${long}`, `Even too ${long}`, "Even two", "Even three"]) create(`${title}\n\n#even`);
+  await phone();
+  await page.goto(site);
+  const titles = page.locator('nav[aria-label=Notes] a[title^="Even"] > span:first-child');
+  await titles.first().waitFor();
+  const boxes = await titles.evaluateAll((spans) => spans.map((span) => span.getBoundingClientRect()).map(({ top, bottom }) => [top, bottom]));
+  assert.deepEqual(boxes.map(([top, bottom]) => bottom - top), [24, 24, 48, 48, 24]);
+  assert.deepEqual(boxes.slice(1).map(([top], i) => top - boxes[i][1]), [20, 20, 20, 20]);
+});

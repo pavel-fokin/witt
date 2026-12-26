@@ -2,7 +2,9 @@ package server
 
 import (
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -157,4 +159,63 @@ func TestReadsAreCountedByAuthor(t *testing.T) {
 	record(core.Actor{Type: core.ActorUser, ID: userOf(t, c.app).ID.String()}, 1)
 	record(core.Actor{Type: core.ActorUser, ID: uuid.NewString()}, 1)
 	sameReads(t, "counts", c.counts(id), "user  2", "agent claude-code 4", "agent  3", "agent codex 2", "unknown  1")
+}
+
+func TestUnreadNotes(t *testing.T) {
+	c := accountsClient(t, Local)
+	session := c.signUp("alice", "RemoteAddr", "127.0.0.1:1000")
+	token := c.token()
+	create := func(content string, headers []string) string {
+		t.Helper()
+		return c.is(c.send("POST", "/api/notes", `{"content":"`+content+`"}`, headers...), 201)["id"].(string)
+	}
+	change := func(id string, revision int, headers []string) {
+		t.Helper()
+		c.is(c.send("PUT", "/api/notes/"+id, fmt.Sprintf(`{"content":"changed %d","revision":%d}`, revision, revision), headers...), 200)
+	}
+	read := func(id string, revision int) {
+		t.Helper()
+		equal(t, "status", c.send("POST", "/api/notes/"+id+"/reads", fmt.Sprintf(`{"revision":%d}`, revision), session...).status, 204)
+	}
+	unread := func(what string, want ...string) {
+		t.Helper()
+		got := []string{}
+		for _, note := range c.list(c.send("GET", "/api/notes", "", session...), 200) {
+			if note["unread"] == true {
+				got = append(got, note["id"].(string))
+			}
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		sameReads(t, what, got, want...)
+	}
+
+	before := create("before", token)
+	own := create("own", session)
+	unread("before the first read")
+	read(own, 1)
+	unread("a text from before the first read")
+
+	time.Sleep(2 * time.Millisecond) // the times have milliseconds
+	made := create("made", token)
+	change(own, 1, token)
+	unread("made and changed by a program", made, own)
+	for _, note := range c.list(c.send("GET", "/api/notes", "", token...), 200) {
+		if _, told := note["unread"]; told {
+			t.Error("the token is told what is unread")
+		}
+	}
+
+	// What a program reads, and an older text, do not count.
+	c.is(c.send("GET", "/api/notes/"+made, "", token...), 200)
+	read(own, 1)
+	unread("still not read", made, own)
+	read(made, 1)
+	read(own, 2)
+	unread("read")
+
+	change(before, 1, token)
+	unread("changed since", before)
+	change(before, 2, session)
+	unread("changed by the person")
 }

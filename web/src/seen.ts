@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { NoteSummary } from "./api";
 
-/** The revision of each note that the person read last in this browser, or of one not opened yet, that it had when it was first in the list. */
+/** The revision of each note that the person opened last in this browser. */
 type Seen = Record<string, number>;
 
 const key = "seen";
@@ -20,7 +20,7 @@ function read(): Seen {
       seen = value && typeof value === "object" ? (value as Seen) : {};
     }
   } catch {
-    // Blocked or broken: no note counts as seen, so none is marked as changed.
+    // Blocked or broken: only the server tells what was read.
   }
 
   return seen;
@@ -36,19 +36,6 @@ export function markSeen({ id, revision }: Pick<NoteSummary, "id" | "revision">)
   }
 
   changed.dispatchEvent(new Event("change"));
-}
-
-/** A note new to this browser counts as seen as it is now. So a new browser marks none, and what changes later is marked also in a note never opened. */
-export function startSeeing(notes: NoteSummary[]) {
-  const known = read();
-  const added = notes.filter(({ id }) => !(id in known));
-  if (!added.length) return;
-
-  try {
-    localStorage.setItem(key, JSON.stringify({ ...Object.fromEntries(added.map(({ id, revision }) => [id, revision])), ...known }));
-  } catch {
-    // Blocked or full: they are not marked when they change.
-  }
 }
 
 const reviewKey = "reviewed";
@@ -85,6 +72,20 @@ export function keepReading(id: string, next: Reading) {
   }
 }
 
+/** The count of a note new to this browser starts at what it is now, so that what changes before it is first opened is counted. */
+export function startCounting(notes: NoteSummary[]) {
+  const known = readings();
+  const added = notes.filter(({ id }) => !(id in known));
+  if (!added.length) return;
+
+  const last = read();
+  try {
+    localStorage.setItem(reviewKey, JSON.stringify({ ...Object.fromEntries(added.map(({ id, revision }) => [id, { base: last[id] ?? revision }])), ...known }));
+  } catch {
+    // Blocked or full: the count starts when the note is opened.
+  }
+}
+
 /**
  * The person opens the note, so it is seen. The first time, the count of changes starts at what they saw last, or at
  * what is there. A sync conflict can make the revision lower, and then the count starts no later than it.
@@ -109,9 +110,9 @@ function subscribe(update: () => void) {
   };
 }
 
-/** Tells whether a note has changed since the person read it, or since it was first in the list. */
+/** Tells whether an agent has made or changed a note since the person read it. The server learns of a read some seconds after the note is opened, and this browser at once. */
 export function useChangedSinceRead() {
   const last = useSyncExternalStore(subscribe, read);
 
-  return ({ id, revision }: NoteSummary) => id in last && last[id] < revision;
+  return ({ id, revision, unread }: NoteSummary) => !!unread && (last[id] ?? 0) < revision;
 }

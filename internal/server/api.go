@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
@@ -122,7 +124,16 @@ func (n notes) search(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, each(found, toFound), nil
+	// What the person has read is not for a program.
+	var unread []uuid.UUID
+	if n.person {
+		if unread, err = appOf(r).Unread(r.Context()); err != nil {
+			return 0, nil, err
+		}
+	}
+	return http.StatusOK, each(found, func(f core.Found) foundJSON {
+		return toFound(f, slices.Contains(unread, f.ID))
+	}), nil
 }
 
 func (n notes) create(r *http.Request) (int, any, error) {

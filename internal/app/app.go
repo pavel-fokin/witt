@@ -307,6 +307,16 @@ func (a *App) Reads(ctx context.Context, id string) (reads []core.ReadCount, err
 	return reads, err
 }
 
+// Unread returns the ids of the notes that an agent has made or changed and the
+// person has not read since, see core.Store.
+func (a *App) Unread(ctx context.Context) (ids []uuid.UUID, err error) {
+	err = a.view(ctx, func(s core.Store, user core.User) error {
+		ids, err = s.UnreadNotes(ctx, user.ID)
+		return err
+	})
+	return ids, err
+}
+
 // Base is the state of a note that an edit started from. A zero field is not
 // checked.
 type Base struct {

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, create, done, edit, page, press, read, site, text, type } from "./helpers.ts";
-import { back, button, desktop, focusIs, heading, phone, scrolled } from "./list-helpers.ts";
+import { back, button, desktop, dialog, focusIs, heading, phone, scrolled } from "./list-helpers.ts";
 import { paragraphs } from "./review-helpers.ts";
 
 const search = () => page.getByRole("dialog", { name: "Search" });
@@ -20,7 +20,7 @@ const open = async () => {
 };
 const openOnPhone = async () => {
   await button().click();
-  await page.getByRole("button", { name: "Search", exact: true }).tap();
+  await dialog().getByRole("button", { name: "Search" }).tap();
   await search().waitFor();
 };
 const isClosed = () => search().waitFor({ state: "hidden" });

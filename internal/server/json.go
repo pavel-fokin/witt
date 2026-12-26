@@ -34,9 +34,11 @@ type noteSummaryJSON struct {
 	Archived  bool     `json:"archived"`
 }
 
-// foundJSON is a summary that tells what a query has found in the note.
+// foundJSON is a summary that tells what a query has found in the note, and the
+// person whether an agent has changed it since they read it.
 type foundJSON struct {
 	noteSummaryJSON
+	Unread  bool     `json:"unread,omitempty"`
 	Excerpt string   `json:"excerpt,omitempty"`
 	Matched []string `json:"matched,omitempty"` // the words found, as the note has them
 }
@@ -97,8 +99,8 @@ func toNoteSummary(n core.Note) noteSummaryJSON {
 	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, core.ContentHash(n.Content), timestamp(n.UpdatedAt), n.Archived()}
 }
 
-func toFound(f core.Found) foundJSON {
-	return foundJSON{toNoteSummary(f.Note), f.Excerpt, f.Matched}
+func toFound(f core.Found, unread bool) foundJSON {
+	return foundJSON{toNoteSummary(f.Note), unread, f.Excerpt, f.Matched}
 }
 
 func toDeletedSummary(n core.Note) deletedSummaryJSON {

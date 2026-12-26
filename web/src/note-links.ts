@@ -64,7 +64,7 @@ export function findNotes(text: string, notes: NoteSummary[]): NoteSummary[] {
     if (id === asked) return 0;
     if (lower === asked) return 1;
     if (!words.every((word) => lower.includes(word))) return 4;
-    // A title can start with a mark, as ** does.
+    // A title can start with a mark, as a quote does.
     return lower.replace(/^[^\p{L}\p{N}]+/u, "").startsWith(asked) ? 2 : 3;
   };
   const ranks = new Map(notes.map((note) => [note, rank(note)]));

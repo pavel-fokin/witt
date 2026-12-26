@@ -59,7 +59,7 @@ function groupBy<T>(items: T[], labelOf: (item: T) => string): Group<T>[] {
   return groups;
 }
 
-/** Cuts a list, newest first, into "Today", "Previous 7 days" and then months. */
+/** Cuts a list, newest first, into "Today", "Yesterday", the other days of the week by name, "Previous 30 days" and then months. */
 export function groupByTime<T extends { updatedAt: string }>(items: T[]): Group<T>[] {
   const now = new Date();
 
@@ -67,7 +67,9 @@ export function groupByTime<T extends { updatedAt: string }>(items: T[]): Group<
     const date = new Date(item.updatedAt);
     const days = daysSince(date, now);
     if (days <= 0) return "Today";
-    if (days <= 7) return "Previous 7 days";
+    if (days === 1) return "Yesterday";
+    if (days < 7) return weekday.format(date);
+    if (days <= 30) return "Previous 30 days";
 
     return (date.getFullYear() === now.getFullYear() ? month : monthYear).format(date);
   });

@@ -299,6 +299,22 @@ func (s store) ReadCounts(ctx context.Context, userID, noteID uuid.UUID) ([]core
 	})
 }
 
+func (s store) UnreadNotes(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := s.q.QueryContext(ctx, `
+		WITH reads AS (
+			SELECT json_extract(payload, '$.text_event_id') AS text_id, created_at
+			FROM events WHERE user_id = ? AND kind = 'note.read' AND json_extract(actor, '$.type') = 'user'
+		)
+		SELECT notes.id FROM notes JOIN events AS text ON text.id = notes.text_event_id
+		WHERE notes.user_id = ? AND text.source IN ('cli', 'api')
+			AND text.created_at > (SELECT MIN(created_at) FROM reads)
+			AND text.id NOT IN (SELECT text_id FROM reads)`, userID, userID)
+	return scanAll(rows, err, func(r row) (id uuid.UUID, err error) {
+		err = r.Scan(&id)
+		return id, err
+	})
+}
+
 func nullableID(id uuid.UUID) uuid.NullUUID {
 	return uuid.NullUUID{UUID: id, Valid: id != uuid.Nil}
 }

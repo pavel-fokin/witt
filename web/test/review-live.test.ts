@@ -37,8 +37,13 @@ test("changes that come while the note is open are added to the count", async ()
   assert.ok(await unread());
 });
 
+/** Says that the person has read the note, as the page does after some seconds. What came before the first read has no dot. */
+const recordRead = async (id: string, revision = 1) =>
+  assert.equal((await page.request.post(`${site}/api/notes/${id}/reads`, { data: { revision } })).status(), 204);
+
 test("the dot of a note goes out when it is opened, and its changes stay new", async () => {
   const id = create("Dotted\n\nbody");
+  await recordRead(id);
   await read(id);
   await page.goto(site);
 
@@ -62,6 +67,8 @@ test("the dot of a note goes out when it is opened, and its changes stay new", a
 test("a change of a note never opened here gives it a dot and a count", async () => {
   const id = create("Unopened\n\nbody");
   agent(id, "Unopened\n\nbody before the list");
+  // On another device.
+  await recordRead(id, 2);
   const row = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"]`);
   const dot = row.locator('[title="New changes"]');
   await page.goto(site);
@@ -82,8 +89,20 @@ test("a change of a note never opened here gives it a dot and a count", async ()
   assert.deepEqual(await places(), [{ old: "before", now: "after" }]);
 });
 
+test("a new note of an agent has a dot until it is read on any device", async () => {
+  await recordRead(create("Read first"));
+  const id = create("Made by an agent");
+  const dot = page.locator(`nav[aria-label=Notes] a[href="/notes/${id}"] [title="New changes"]`);
+  await page.goto(site);
+  await dot.waitFor();
+
+  await recordRead(id);
+  await dot.waitFor({ state: "detached", timeout: 12_000 });
+});
+
 test("a change of the note on screen gives a new count and no dot", async () => {
   const id = create("On screen\n\nbody");
+  await recordRead(id);
   await read(id);
   agent(id, "On screen\n\nbody changed");
   await counter().waitFor({ timeout: 12_000 });

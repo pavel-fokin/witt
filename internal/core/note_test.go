@@ -72,3 +72,25 @@ func TestAppendRefusesWhatWittWouldNotMake(t *testing.T) {
 		}
 	}
 }
+
+func TestTitle(t *testing.T) {
+	for content, want := range map[string]string{
+		"\n\n# Plan\n\ntext":                     "Plan",
+		"**Lead** agent `v2` ~~old~~":            "Lead agent v2 old",
+		"See [the *docs*](https://example.com)!": "See the docs!",
+		"#witt notes":                            "witt notes",
+		"# Plan #witt":                           "Plan #witt",
+		"1. Plan":                                "1. Plan",
+		"## 2026. Plan":                          "2026. Plan",
+		"Learn C #":                              "Learn C #",
+		"Plan ![logo](x.png)":                    "Plan",
+		"- item":                                 "- item",
+		"snake_case_name and 2 * 3 * 4":          "snake_case_name and 2 * 3 * 4",
+		"![a chart](https://example.com/c.png)\nx": "![a chart](https://example.com/c.png)",
+		"| a | b |\n| - | - |":                     "| a | b |",
+	} {
+		if got := (Note{Content: content}).Title(); got != want {
+			t.Errorf("title of %q = %q, want %q", content, got, want)
+		}
+	}
+}

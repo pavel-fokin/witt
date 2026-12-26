@@ -4,6 +4,7 @@ import { compose, Icon } from "../components/icon";
 import { NoteList } from "../components/note-list";
 import { column, listColumn, PageHeader, PageTitle } from "../components/page-header";
 import { PanelContext } from "../components/panel";
+import { SearchButton } from "../components/search";
 import { SyncStatus } from "../components/sync-status";
 import { ListHeading, TagRow, useFilter } from "../components/tag-filter";
 import { buttonClass } from "../components/ui/button";
@@ -24,7 +25,16 @@ export function Home() {
 
   return (
     <>
-      <PageHeader title="Notes" heading={<ListHeading />} actions={<ViewActions />} />
+      <PageHeader
+        title="Notes"
+        heading={<ListHeading />}
+        actions={
+          <>
+            {!docked && <SearchButton />}
+            <ViewActions />
+          </>
+        }
+      />
       {/* Stays under the header as the list scrolls. */}
       <div className={`sticky top-[calc(var(--seen-top)+3.75rem)] z-5 bg-bg ${listColumn}`}>
         {!docked && <SyncStatus className="px-5 md:px-3" />}

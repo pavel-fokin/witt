@@ -97,8 +97,9 @@ id: 7k3mx9
 #idea #witt
 ```
 
-- The title is the first non-blank line of the content, without its
-  leading `#`s.
+- The title is the first non-blank line of the content as the page shows it,
+  without its leading `#`s and other markup, such as `**`. If nothing of it
+  shows as text, as with an image alone, the line is given as written.
 - An archived note has one more line in the frontmatter, `archived: true`.
 
 ## Archive

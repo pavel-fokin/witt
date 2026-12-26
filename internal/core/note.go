@@ -180,8 +180,21 @@ func (n Note) Deleted() bool { return !n.DeletedAt.IsZero() }
 // lists then, but words still find it.
 func (n Note) Archived() bool { return !n.ArchivedAt.IsZero() }
 
-// Title returns the first non-blank line of the content without leading #s.
+// Title returns the first non-blank line of the content as a page shows it,
+// without its markup. A line that shows no text, as an image alone, is kept as
+// it is written.
 func (n Note) Title() string {
+	line := n.titleLine()
+	// As a heading, or the number of "1. Plan" would be taken for that of a list.
+	// It is closed, or the last # of "Learn C #" would be taken for its end.
+	if shown := strings.TrimSpace(show("# " + line + " #").text); shown != "" {
+		return shown
+	}
+	return line
+}
+
+// titleLine returns the first non-blank line of the content without leading #s.
+func (n Note) titleLine() string {
 	line, _, _ := strings.Cut(strings.TrimSpace(n.Content), "\n")
 	return strings.TrimSpace(strings.TrimLeft(line, "#"))
 }

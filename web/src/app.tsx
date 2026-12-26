@@ -5,14 +5,14 @@ import { SearchProvider } from "./components/search";
 import { ChoiceOnArrival, FilterProvider } from "./components/tag-filter";
 import { useAutoRevalidate } from "./hooks/use-auto-revalidate";
 import { useRoot } from "./loaders";
-import { startSeeing } from "./seen";
+import { startCounting } from "./seen";
 
 export default function App() {
   // Agents change notes while the page is open.
   useAutoRevalidate(5000);
 
   const { all } = useRoot();
-  useEffect(() => startSeeing(all), [all]);
+  useEffect(() => startCounting(all), [all]);
 
   return (
     <SearchProvider>

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Locator } from "playwright-core";
 import { cli, create, edit, openPage, page, press, read, site } from "./helpers.ts";
+import { dialog } from "./list-helpers.ts";
 
 const mac = process.platform === "darwin";
 const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -153,7 +154,7 @@ test("the focus that a script gives to a button brings no hint", async () => {
   await openPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.goto(site);
   await panelButton().tap();
-  await button("Search").tap();
+  await dialog().getByRole("button", { name: "Search" }).tap();
   await page.keyboard.type("scr");
   await button("Cancel").tap();
   await page.waitForFunction(() => document.activeElement?.id === "panel-button");

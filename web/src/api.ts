@@ -6,6 +6,8 @@ export type NoteSummary = {
   hash: string;
   updatedAt: string;
   archived: boolean;
+  /** In the lists: an agent made or changed it, and the person has not read that on any device. */
+  unread?: boolean;
 };
 
 export type Note = NoteSummary & { content: string };

@@ -1,12 +1,13 @@
-import { createContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation, useNavigationType } from "react-router";
 import { getNotes, HttpError, type FoundNote } from "../api";
 import { wordsPattern, type Passage } from "../find";
+import { moveFocus } from "../focus";
 import { isTouch } from "../hooks/use-desktop";
 import type { Handover, LinkState } from "../hooks/use-handover";
 import { useSheetRoom } from "../hooks/use-seen-top";
-import { useShortcut } from "../hooks/use-shortcut";
+import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { formatDay } from "../time";
 import { ArchivedMark } from "./archived";
@@ -14,6 +15,7 @@ import { cross, Icon, search } from "./icon";
 import { countNotes, countTags, untagged } from "./tag-filter";
 import { Button } from "./ui/button";
 import { searchListClass, searchPanelClass, showSearchPanel } from "./ui/dialog";
+import { headerIconClass, IconButton } from "./ui/icon-button";
 
 export const OpenSearch = createContext(() => {});
 
@@ -70,6 +72,27 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         {count > 0 && <Panel key={count} dialog={dialog} open={open} session={session} />}
       </dialog>
     </OpenSearch>
+  );
+}
+
+/** Opens the search from a page header, where the panel with its own button is hidden. */
+export function SearchButton() {
+  const openSearch = useContext(OpenSearch);
+
+  return (
+    <IconButton
+      label="Search"
+      shortcut={isMac ? "⌘K" : "Ctrl+K"}
+      aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+      onClick={(event) => {
+        // Safari does not focus a button by a press, and the search gives the focus back to what has it.
+        moveFocus(event.currentTarget);
+        openSearch();
+      }}
+      className={headerIconClass}
+    >
+      <Icon d={search} />
+    </IconButton>
   );
 }
 

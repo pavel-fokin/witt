@@ -62,7 +62,7 @@ test("[[ shows first the titles that start with the text, and all that have it",
   await found().first().waitFor();
   const titles = await found().allInnerTexts();
   assert.equal(titles.length, 8);
-  assert.deepEqual(titles.slice(0, 2), ["**Quokka** first", "Number 7 of a quokka"]);
+  assert.deepEqual(titles.slice(0, 2), ["Quokka first", "Number 7 of a quokka"]);
 
   for (let n = 1; n <= 7; n++) await press("ArrowDown");
   const [list, last] = await Promise.all([boxOf(page.getByRole("listbox", { name: "Notes" })), boxOf(found().last())]);

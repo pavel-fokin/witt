@@ -249,7 +249,7 @@ func (q query) match(note Note) Found {
 	}
 
 	shown := show(note.Content)
-	title := show(note.Title()).text
+	title := show(note.titleLine()).text
 	// A title can look otherwise alone, as the first row of a table does.
 	underTitle := 0
 	if strings.HasPrefix(shown.text, title) {

@@ -7,10 +7,11 @@ import { boxOf, button, desktop, dialog, focusIs, heading, moreTags, phone, plac
 const search = () => page.getByRole("dialog", { name: "Search" });
 const searchField = () => page.getByRole("combobox", { name: "Search notes" });
 const searchRow = () => page.getByRole("button", { name: "Search", exact: true });
+const panelSearch = () => dialog().getByRole("button", { name: "Search" });
 const headerSearch = () => page.locator("main header").getByRole("button", { name: "Search" });
 const newNote = () => page.getByRole("link", { name: "New note" });
 
-test("the Search row of the docked panel opens the search, and no page header has a search button", async () => {
+test("the Search row of the docked panel opens the search, and no page header has a search button beside it", async () => {
   const id = create("Rowfound\n\ntext");
   await desktop();
   await page.route(`**/api/notes/${id}`, (route) => route.fulfill({ status: 500 }));
@@ -68,15 +69,22 @@ test("on a phone Search closes the panel and opens the search, ready to type", a
   await phone();
   await page.goto(site);
   await heading("All notes").waitFor();
-  assert.equal(await searchRow().count(), 0);
+
+  // The header of the list has a button of its own, which has the focus back.
+  await headerSearch().tap();
+  await search().waitFor();
+  await focusIs("Search notes");
+  await press("Escape");
+  await search().waitFor({ state: "hidden" });
+  await focusIs("Search");
 
   // Also when the panel was opened by the shortcut, with the focus elsewhere.
   for (const open of [() => button().click(), async () => (await newNote().focus(), await shortcut())]) {
     await open();
     await dialog().waitFor();
-    assert.ok(await searchRow().locator("kbd").isHidden());
+    assert.ok(await panelSearch().locator("kbd").isHidden());
 
-    await searchRow().tap();
+    await panelSearch().tap();
     await type("phonef");
     await dialog().waitFor({ state: "hidden" });
     await focusIs("Search notes");
@@ -89,7 +97,7 @@ test("on a phone Search closes the panel and opens the search, ready to type", a
   }
 
   await button().click();
-  await searchRow().tap();
+  await panelSearch().tap();
   await type("phonefound");
   await search().getByRole("status").filter({ hasText: "1 note" }).waitFor();
   await search().getByRole("option", { name: /^Phonefound/ }).tap();

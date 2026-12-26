@@ -116,6 +116,10 @@ type Store interface {
 	// ReadCounts returns how often each author has read a note: the person
 	// first, then the others, the one who read most first.
 	ReadCounts(ctx context.Context, userID, noteID uuid.UUID) ([]ReadCount, error)
+	// UnreadNotes returns the ids of the user's notes whose latest text came
+	// through the CLI or the API and was not read by the person. A text from
+	// before the first recorded read of the person is not among them.
+	UnreadNotes(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 
 	// InTx runs fn with a Store whose changes are all kept, or all undone if fn
 	// fails. fn must use only that Store.

@@ -151,8 +151,9 @@ these: restart the server.
 - Times are UTC in the form `2026-12-16T10:15:30.000Z`.
 - Tags are lowercase, without `#`. They are written in the content as
   `#tag`, and the server finds them there: no request sends them apart.
-- A note's title is the first non-blank line of its content, without its
-  leading `#`s.
+- A note's title is the first non-blank line of its content as the page shows
+  it, without its leading `#`s and other markup, such as `**`. If nothing of it
+  shows as text, as with an image alone, the line is given as written.
 
 ## Objects
 
@@ -173,6 +174,9 @@ these: restart the server.
 `revision` is the number of the latest revision. `hash` is the SHA-256 of
 the content, in lowercase hex. `archived` tells whether the person has put
 the note away, see Archive.
+
+In a list, a person's note can also have `"unread": true`, see Reads. The API
+token does not get it.
 
 A summary found by a query can have two more fields. `"excerpt"` is the
 piece of the text, under the title and without its markup, that answers the
@@ -384,6 +388,13 @@ the one who read most. `[]` if nobody has.
 
 `actor` is as in Events, but the person has no `id`: they are one,
 wherever they read.
+
+### Unread notes
+
+In `GET /api/notes` a note is `"unread": true` if its latest text came
+through the CLI or the API, a new note included, and the person has not read
+that text on any device. A text from before the first read of the person that
+witt has is not marked: nobody knows whether it was read.
 
 ## Views
 
