@@ -184,6 +184,50 @@ dialog::backdrop {
   }
 }
 
+/* Below md a menu is a sheet too, over a scrim of its own: a popover's backdrop would let a tap through to the page. */
+@media (width < 48rem) {
+  .menu {
+    background-color: transparent;
+    /* As it slides out, the page can be pressed again. */
+    pointer-events: none;
+
+    &:popover-open {
+      background-color: color-mix(in srgb, var(--graphite-950) 60%, transparent);
+      pointer-events: auto;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (width < 48rem) {
+  .menu {
+    transition: background-color, display, overlay;
+    transition-duration: 0.2s;
+    transition-behavior: allow-discrete;
+
+    > div {
+      translate: 0 100%;
+      transition: translate 0.2s var(--ease-in);
+    }
+
+    &:popover-open {
+      transition-duration: 0.3s;
+
+      @starting-style {
+        background-color: transparent;
+      }
+
+      > div {
+        translate: 0 0;
+        transition: translate 0.3s var(--ease-out);
+
+        @starting-style {
+          translate: 0 100%;
+        }
+      }
+    }
+  }
+}
+
 /* The panel's dialog slides in from the left, and what is behind it fades. Plain values, as for the search. */
 @media (prefers-reduced-motion: no-preference) {
   .panel-dialog {

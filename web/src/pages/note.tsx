@@ -13,7 +13,7 @@ import { Reads } from "../components/reads";
 import { holdLines, ReviewButton, ReviewPanel } from "../components/review";
 import { Toast, type Notice } from "../components/toast";
 import { buttonClass } from "../components/ui/button";
-import { menuClass } from "../components/ui/menu";
+import { Menu, MenuLine } from "../components/ui/menu";
 import { IconButton, headerIconClass } from "../components/ui/icon-button";
 import { copyText } from "../copy";
 import { readDraft } from "../drafts";
@@ -203,7 +203,11 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
   };
 
   /** The first line on screen, to go on from there. */
-  const leaveText = () => firstSeen(article.current);
+  const leaveText = () => {
+    // On a phone the menu covers the line.
+    document.getElementById(actionsId)?.hidePopover();
+    return firstSeen(article.current);
+  };
 
   const editHere = () => onEdit(leaveText());
 
@@ -240,7 +244,10 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
   // The first click of a double click can press something over the text that goes away, such as a menu, and only the second lands on the text.
   useEffect(() => {
     const onFirstClick = (event: MouseEvent) => {
-      if (event.detail === 1) startedOnText.current = sheet.current!.contains(event.target as Element) && !pointer.current.closedMenu;
+      const onText = sheet.current!.contains(event.target as Element);
+      // Two taps on the text with one elsewhere between them do not edit it.
+      if (!onText) tap.current = undefined;
+      if (event.detail === 1) startedOnText.current = onText && !pointer.current.closedMenu;
     };
     document.addEventListener("click", onFirstClick, true);
     return () => document.removeEventListener("click", onFirstClick, true);
@@ -319,22 +326,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
             <IconButton ref={actionsButton} label="More actions" popoverTarget={actionsId} className={headerIconClass}>
               <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
             </IconButton>
-            <div
-              id={actionsId}
-              popover="auto"
-              role="group"
-              aria-label="Note actions"
-              className={menuClass}
-            >
-              {/* The bar takes the place of the header, and this popover goes with it. */}
-              <button type="button" aria-keyshortcuts={findShortcut && (isMac ? "Meta+F" : "Control+F")} className={`${buttonClass("ghost")} w-full justify-start`} onClick={find.open}>
-                Find in note
-                {findShortcut && (
-                  <kbd aria-hidden className="ml-auto hidden font-sans text-xs text-faint pointer-fine:inline">
-                    {findShortcut}
-                  </kbd>
-                )}
-              </button>
+            <Menu id={actionsId} label="Note actions">
               <button type="button" aria-keyshortcuts="e" className={`${buttonClass("ghost")} w-full justify-start`} onClick={editHere}>
                 Edit
                 <kbd aria-hidden className="ml-auto hidden font-sans text-xs text-faint pointer-fine:inline">
@@ -344,6 +336,20 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
               <button type="button" className={`${buttonClass("ghost")} w-full justify-start`} onClick={() => onEdit(leaveText(), "markdown")}>
                 Edit as Markdown
               </button>
+              <MenuLine />
+              {/* The bar takes the place of the header, and this popover goes with it. */}
+              <button type="button" aria-keyshortcuts={findShortcut && (isMac ? "Meta+F" : "Control+F")} className={`${buttonClass("ghost")} w-full justify-start`} onClick={find.open}>
+                Find in note
+                {findShortcut && (
+                  <kbd aria-hidden className="ml-auto hidden font-sans text-xs text-faint pointer-fine:inline">
+                    {findShortcut}
+                  </kbd>
+                )}
+              </button>
+              <Link to={history} onClick={openHistory} className={`${buttonClass("ghost")} w-full justify-start`}>
+                History
+              </Link>
+              <MenuLine />
               <button
                 type="button"
                 popoverTarget={actionsId}
@@ -372,9 +378,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
               >
                 Copy note ID
               </button>
-              <Link to={history} onClick={openHistory} className={`${buttonClass("ghost")} w-full justify-start`}>
-                History
-              </Link>
+              <MenuLine />
               <button
                 type="button"
                 popoverTarget={actionsId}
@@ -397,7 +401,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
               >
                 Delete
               </button>
-            </div>
+            </Menu>
             {/* A tick still not saved would hold the page, and there is no note to save it in. */}
             <DeleteDialog id={note.id} onDeleted={saving.drop} ref={deleteDialog} />
           </>

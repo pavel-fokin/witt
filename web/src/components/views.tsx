@@ -11,7 +11,7 @@ import { Toast, type Notice } from "./toast";
 import { Button, buttonClass } from "./ui/button";
 import { dialogClass } from "./ui/dialog";
 import { IconButton, headerIconClass } from "./ui/icon-button";
-import { menuClass } from "./ui/menu";
+import { Menu } from "./ui/menu";
 
 /** For a row of buttons of which a poll can take away the one that has the focus: the heading then gets it. */
 function useKeptFocus() {
@@ -146,7 +146,7 @@ export function ViewActions() {
           <IconButton ref={menuButton} label="View actions" popoverTarget={menuId} className={headerIconClass}>
             <Icon d={ellipsis} className="size-4 stroke-[2.5]" />
           </IconButton>
-          <div ref={menu} id={menuId} popover="auto" role="group" aria-label="View actions" className={menuClass}>
+          <Menu ref={menu} id={menuId} label="View actions">
             <button
               type="button"
               className={`${buttonClass("ghost")} w-full justify-start`}
@@ -167,7 +167,7 @@ export function ViewActions() {
             >
               Delete view
             </button>
-          </div>
+          </Menu>
         </>
       )}
       <dialog
