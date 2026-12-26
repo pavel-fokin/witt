@@ -106,7 +106,7 @@ export function PanelButton() {
       id={buttonId}
       label="Panel"
       shortcut={`${isMac ? "⌘" : "Ctrl+"}\\`}
-      // In the page header it is at the left edge of the window.
+      // In the page header it is near the left edge of the window.
       toRight={!docked}
       aria-expanded={expanded}
       aria-keyshortcuts={isMac ? "Meta+\\" : "Control+\\"}

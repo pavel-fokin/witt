@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, contentOf, create, page, press, read, site, text, toEnd, type } from "./helpers.ts";
 import { boxOf, button, desktop, dialog, focusIs, heading, phone, scrolled, back as backTo } from "./list-helpers.ts";
-import { agent, close, count, open, paragraphs, unread } from "./review-helpers.ts";
+import { agent, changed, close, count, open, paragraphs, unread } from "./review-helpers.ts";
 
 const linkTo = (id: string, name: string) => `[${name}](witt://notes/${id})`;
 const follow = (name: string) => page.locator("article").getByRole("link", { name, exact: true }).click();
@@ -126,6 +126,50 @@ test("on a phone the panel opens from a note and leads to the list and to the se
   await button().tap();
   await dialog().getByRole("button", { name: "Search" }).tap();
   await page.getByRole("button", { name: "Cancel" }).waitFor();
+});
+
+test("on a phone the way back is in the corner and the panel beside it, and in a list or with a mouse the panel is first", async () => {
+  const id = create("In the corner\n\ntext");
+  const first = () => page.locator("main header").evaluate((header) => [...header.querySelectorAll("a, button")].slice(0, 2).map((control) => [control.getAttribute("aria-label"), control.getBoundingClientRect().x]));
+
+  await phone();
+  for (const path of [`/notes/${id}`, "/archive", "/trash"]) {
+    await page.goto(site + path);
+    await backTo().waitFor();
+    assert.deepEqual(await first(), [["Back to All notes", 8], ["Panel", 56]], path);
+  }
+  await backTo().tap();
+  await heading("All notes").waitFor();
+  assert.deepEqual((await first())[0], ["Panel", 8]);
+
+  // There the way back has its label.
+  await desktop(600);
+  await read(id);
+  assert.deepEqual((await first()).map(([name]) => name), ["Panel", "Back to All notes"]);
+});
+
+test("a text that is read fades out under the header, which takes no press there, and not while it is edited, searched or reviewed", async () => {
+  const lines = paragraphs(60);
+  const fades = () => page.locator("main header").evaluate((header) => getComputedStyle(header, "::before").backgroundImage.startsWith("linear-gradient"));
+
+  await changed(lines.join("\n\n"), lines.map((line) => `${line}!`).join("\n\n"));
+  assert.ok(await fades());
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "Find in note" }).click();
+  assert.ok(!(await fades()));
+  await page.getByRole("button", { name: "Close find" }).click();
+  assert.ok(await fades());
+
+  await open();
+  assert.ok(!(await fades()));
+  await close();
+
+  // A line that is half under the header, pressed where it starts to be seen.
+  const line = page.locator("article p").nth(20);
+  await line.evaluate((line) => window.scrollBy(0, line.getBoundingClientRect().top - 44));
+  await page.mouse.dblclick((await boxOf(line)).x + 10, 56);
+  await text().waitFor();
+  assert.ok(!(await fades()));
 });
 
 /** Fails if controls of the header lie over each other or outside the window, and says which parts of their text are seen. */

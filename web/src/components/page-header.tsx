@@ -1,6 +1,6 @@
 import { useContext } from "react";
 import { Link, useNavigate, useNavigation } from "react-router";
-import { useDesktop } from "../hooks/use-desktop";
+import { useDesktop, usePhone } from "../hooks/use-desktop";
 import { useCameFrom, type NewNoteState } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
 import { linkText } from "../note-links";
@@ -14,33 +14,42 @@ import { IconButton, headerIconClass } from "./ui/icon-button";
 type Props = {
   /** Only names the tab. */
   title: string;
-  /** On the left, after the button for the panel: the way back, or what the home page shows in its place. Below md there is none beside the tools. */
+  /** On the left, after the button for the panel, and on a phone before it. Below md there is none beside the tools. */
   back?: React.ReactNode;
+  /** What the home page, from which nothing leads back, shows in place of the way back. */
+  heading?: React.ReactNode;
   actions?: React.ReactNode;
   /** What can be done to the text. Over the text from md up, and as wide as the header lets it below. */
   tools?: React.ReactNode;
   /** The find bar. While there is one, it takes the whole header. */
   find?: React.ReactNode;
+  /** For a text that is only read: it fades out under the header. Else it is cut there, and all of it that is seen is plain to read. */
+  fade?: boolean;
 };
 
 /** The bar at the top of every page, with what can be done to the page. */
-export function PageHeader({ title, back = <WayBack />, actions, tools, find }: Props) {
+export function PageHeader({ title, back, heading, actions, tools, find, fade }: Props) {
   // From md up as much room is left of the tools as right of them, so that they lie over the text.
   const toolsLook = tools ? "md:grid md:gap-3 md:grid-cols-[minmax(max-content,1fr)_minmax(0,40rem)_minmax(max-content,1fr)]" : "";
   const desktop = useDesktop();
   const { docked } = useContext(PanelContext);
+  const phone = usePhone();
+  const wayBack = back ?? <WayBack short={phone} />;
+  // In the corner of a phone, where it is looked for.
+  const backFirst = phone && !heading;
 
   return (
     // Without the dock this is the top left corner of the window. What lies over the text has the same room on the right, to stay over it.
-    <header className={`@container sticky top-(--seen-top) z-10 flex h-15 items-center bg-bg ${docked ? "" : `window-buttons:pl-20 ${tools || find ? "window-buttons:md:pr-20" : ""}`} ${find ? "" : `gap-1 px-2 md:px-6 ${toolsLook}`}`}>
+    <header className={`@container sticky top-(--seen-top) z-10 flex items-center bg-bg ${fade && !find ? "fading-header" : "h-15"} ${docked ? "" : `window-buttons:pl-20 ${tools || find ? "window-buttons:md:pr-20" : ""}`} ${find ? "" : `gap-1 px-2 md:px-6 ${toolsLook}`}`}>
       <title>{`${title} · witt`}</title>
       {find || (
         <>
           {/* Below md the tools of an edit take the whole header. From md up the back link keeps its size beside them. Without tools it has what the actions leave, and a long name or heading gives way. */}
           {(desktop || !tools) && (
             <div className={`flex items-center gap-1 ${tools ? "" : "min-w-0 flex-1"}`}>
+              {backFirst && wayBack}
               {!docked && <PanelButton />}
-              {back}
+              {!backFirst && (heading ?? wayBack)}
             </div>
           )}
           {tools && <div className="mx-auto flex w-full max-w-[40rem] items-center gap-1">{tools}</div>}

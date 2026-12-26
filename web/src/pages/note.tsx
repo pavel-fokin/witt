@@ -301,6 +301,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
     <>
       <PageHeader
         title={note.title}
+        fade={!reviewing}
         find={find.finding && <FindBar key={toFind} text={article} input={find.input} initial={toFind} onClose={closeFind} />}
         actions={
           <>

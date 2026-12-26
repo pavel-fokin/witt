@@ -109,6 +109,25 @@ html {
   @apply scroll-pt-15;
 }
 
+/*
+ * The text fades out from below the buttons of the header down to where it starts before it is scrolled. The header ends
+ * with its buttons, so it takes no press on the text that is seen, and leaves the rest of its height empty. Forced colors
+ * would leave the fade its color and change that of the text.
+ */
+.fading-header {
+  @apply mb-2 h-13 pt-2;
+
+  &::before {
+    @apply pointer-events-none absolute inset-x-0 top-full h-5 bg-linear-to-b from-bg to-transparent forced-colors:hidden;
+    content: "";
+  }
+}
+
+/* Scroll targets land below the fade too. */
+html:has(.fading-header) {
+  @apply scroll-pt-18;
+}
+
 /* Keep modal scroll inside the dialog instead of locking root overflow. */
 dialog:modal {
   overscroll-behavior: contain;

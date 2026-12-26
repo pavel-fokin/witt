@@ -24,7 +24,7 @@ export function Home() {
 
   return (
     <>
-      <PageHeader title="Notes" back={<ListHeading />} actions={<ViewActions />} />
+      <PageHeader title="Notes" heading={<ListHeading />} actions={<ViewActions />} />
       {/* Stays under the header as the list scrolls. */}
       <div className={`sticky top-[calc(var(--seen-top)+3.75rem)] z-5 bg-bg ${listColumn}`}>
         {!docked && <SyncStatus className="px-5 md:px-3" />}

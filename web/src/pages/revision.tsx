@@ -79,6 +79,7 @@ export function Version({ version, previous }: Props) {
     <>
       <PageHeader
         title={version.title}
+        fade
         back={wide ? undefined : <Back to={`/notes/${note.id}/revisions`} label="History" />}
         actions={
           !current && (
