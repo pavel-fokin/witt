@@ -1,5 +1,5 @@
-/** What this file needs of a node of the page's tree. */
-type Element = {
+/** What the plugins need of a node of the page's tree. */
+export type Element = {
   type: string;
   tagName?: string;
   value?: string;

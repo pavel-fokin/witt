@@ -240,7 +240,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
   }, []);
 
   /** Following a link is not an edit. Neither is a press on the old text of a review, which is not there to edit. */
-  const startsEdit = (event: React.MouseEvent) => !(event.target as Element).closest("a, button, input, [data-old], [popover]");
+  const startsEdit = (event: React.MouseEvent) => !(event.target as Element).closest("a, [role=link], button, input, [data-old], [popover]");
 
   const tap = useRef<{ time: number; x: number; y: number }>(undefined);
   const pointer = useRef({ touch: false, closedMenu: false, x: 0, y: 0 });
@@ -434,7 +434,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
           className="flex-1 touch-manipulation"
         >
           <article ref={article} onChange={onTick}>
-            <Markdown text={shown ? shown.content : content} places={shown?.places} tickable={!shown} />
+            <Markdown text={shown ? shown.content : content} places={shown?.places} tickable={!shown} tagLinks />
           </article>
           <Reads note={note} />
         </div>

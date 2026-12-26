@@ -38,7 +38,7 @@
   --color-accent: var(--ink-400);
   /* Behind the change that a review is at. Behind its other changes is the color of what is selected. */
   --color-now: var(--ink-800);
-  /* A tag in the text of a note. A step closer to the text than the accent, so it is seen as a tag but calls for nothing. */
+  /* A tag in the text of a note. A step closer to the text than the accent, so it is seen as a tag but calls for nothing until it is pointed at. */
   --color-tag: var(--ink-300);
   /* A to-do that is done, and the box of every to-do. It steps back, so it is quieter than all other text, and never the accent. */
   --color-done: var(--graphite-500);
@@ -393,6 +393,11 @@ textarea,
       &:has(.link-goes-on)::after {
         content: none;
       }
+    }
+
+    /* Only the line under it is colored here: the letters have their color from the highlight. */
+    .tag-link {
+      @apply cursor-pointer rounded-xs decoration-tag underline-offset-4 hover:underline active:bg-selected;
     }
 
     blockquote {

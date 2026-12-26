@@ -1,3 +1,5 @@
+import type { Element } from "./tasks";
+
 const start = String.raw`(?<![^\s([])#`;
 const word = String.raw`[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*`;
 
@@ -6,6 +8,38 @@ export const tag = new RegExp(String.raw`${start}(?=[\p{N}-]*\p{L})${word}(?!_*[
 
 /** A tag that is not finished, at the end of the text before the caret. Its group is the tag without the #. */
 export const unfinishedTag = new RegExp(`${start}(${word})$`, "u");
+
+/** The tag that the text is, in small letters as the server makes them: one for each, so a Σ at the end of a word is a σ too. */
+export const nameIn = (text: string) => Array.from(text.slice(1), (letter) => [...letter.toLowerCase()][0]).join("");
+
+/** What the page's tree calls a tag where a press on it leads to its notes. */
+export const tagElement = "note-tag";
+
+/** A rehype plugin that puts each tag into a `tagElement`, but not in a link, which leads elsewhere, in code, or in the old text of a review. */
+export function rehypeTags() {
+  const visit = (node: Element) => {
+    if (["a", "code", "pre", tagElement].includes(node.tagName!) || node.properties?.dataOld !== undefined) return;
+
+    node.children = node.children?.flatMap((child) => (child.type === "text" ? split(child.value!) : child));
+    node.children?.forEach(visit);
+  };
+
+  return visit;
+}
+
+/** The text in pieces, with the tags in their elements. */
+function split(text: string): Element[] {
+  const nodes: Element[] = [];
+  let end = 0;
+  for (const { 0: found, index } of text.matchAll(tag)) {
+    if (index > end) nodes.push({ type: "text", value: text.slice(end, index) });
+    nodes.push({ type: "element", tagName: tagElement, properties: {}, children: [{ type: "text", value: found }] });
+    end = index + found.length;
+  }
+  if (end < text.length) nodes.push({ type: "text", value: text.slice(end) });
+
+  return nodes;
+}
 
 /** The tags on screen. Browsers from before 2026 may not have highlights: there a tag looks like the text around it. */
 const shown = "highlights" in CSS ? new Highlight() : undefined;
@@ -31,6 +65,8 @@ export function colorTags(root: HTMLElement) {
   while (shown && walker.nextNode()) {
     const node = walker.currentNode as Text;
     for (const { 0: text, index } of node.data.matchAll(tag)) {
+      // In #a#b only the first is a tag, also when it is an element of its own.
+      if (index === 0 && node.previousElementSibling?.matches(".tag-link")) continue;
       if (node.parentElement!.closest("code, pre")) break;
 
       const range = new Range();

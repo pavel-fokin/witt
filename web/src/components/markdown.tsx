@@ -1,16 +1,16 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
-import { Link, useParams, type LinkProps } from "react-router";
+import { Link, useNavigate, useParams, type LinkProps } from "react-router";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { remarkChanges } from "../changes";
-import { useCameFrom, type LinkState } from "../hooks/use-handover";
+import { useCameFrom, type Handover, type LinkState } from "../hooks/use-handover";
 import type { Node, Place } from "../agent-changes";
 import { pageOf } from "../note-links";
 import { remarkReview } from "../review";
-import { colorTags } from "../tags";
+import { colorTags, nameIn, rehypeTags, tagElement } from "../tags";
 import { rehypeTasks } from "../tasks";
 
 /** A link to another note. It marks the page it opens with the note it stands in, for the way back. */
@@ -23,7 +23,31 @@ function NoteLink({ to, ...props }: LinkProps) {
   return <Link to={to} state={state} {...props} />;
 }
 
-const components: Components = {
+/**
+ * A tag that leads to the list of its notes. It is no `a`, as the choice of tags has no address: there is nothing to open in a new tab,
+ * or to come along when the text is copied.
+ */
+function TagLink({ children }: { children: string }) {
+  const navigate = useNavigate();
+  const go = () => navigate("/", { state: { choose: [nameIn(children)] } satisfies Handover });
+
+  return (
+    <span
+      role="link"
+      tabIndex={0}
+      className="tag-link"
+      // Selecting its letters is not a press on it.
+      onClick={() => getSelection()?.isCollapsed !== false && go()}
+      onKeyDown={(event) => event.key === "Enter" && go()}
+    >
+      {children}
+    </span>
+  );
+}
+
+const components: Components & Record<typeof tagElement, typeof TagLink> = {
+  [tagElement]: TagLink,
+
   a: ({ node: _, href, ...props }) => {
     const page = pageOf(href);
     // The editor takes the address from data-href when the link is pasted there.
@@ -65,9 +89,9 @@ const urlTransform = (url: string) => (pageOf(url) ? url : defaultUrlTransform(u
 /**
  * Renders GitHub-flavoured markdown, with formulas between $ or $$; raw HTML in the text stays text. With `previous`, shows what changed since that text.
  * With `places`, shows old and new together where agents changed the text. With `tickable` its to-dos can be ticked: the box that
- * a change event comes from has in `data-at` where the words of its to-do are in the text.
+ * a change event comes from has in `data-at` where the words of its to-do are in the text. With `tagLinks` a press on a tag opens the list of its notes.
  */
-export const Markdown = memo(function Markdown({ text, previous, places, tickable }: { text: string; previous?: string; places?: Place[]; tickable?: boolean }) {
+export const Markdown = memo(function Markdown({ text, previous, places, tickable, tagLinks }: { text: string; previous?: string; places?: Place[]; tickable?: boolean; tagLinks?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => colorTags(root.current!), [text, previous, places]);
 
@@ -75,7 +99,7 @@ export const Markdown = memo(function Markdown({ text, previous, places, tickabl
     <div ref={root} className="note-text">
       <ReactMarkdown
         remarkPlugins={previous !== undefined ? [...syntax, [remarkChanges, previous]] : places ? [...syntax, [remarkReview, places]] : syntax}
-        rehypePlugins={tickable ? [rehypeTasks, rehypeKatex] : [rehypeKatex]}
+        rehypePlugins={[...(tickable ? [rehypeTasks] : []), ...(tagLinks ? [rehypeTags] : []), rehypeKatex]}
         components={components}
         urlTransform={urlTransform}
       >
