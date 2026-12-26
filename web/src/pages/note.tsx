@@ -28,6 +28,7 @@ import { isMac } from "../hooks/use-shortcut";
 import { useTicks } from "../hooks/use-ticks";
 import { useRoot, type loadNote } from "../loaders";
 import { linkTo } from "../note-links";
+import { plainText } from "../plain-text";
 
 export function Note() {
   const note = useLoaderData<Awaited<ReturnType<typeof loadNote>>>();
@@ -122,7 +123,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
 
   const notify = (message: string, failed: boolean) => setNotice({ attempt: ++notices.current, message, failed });
 
-  const copy = async (what: "Note" | "Note ID" | "Link", text: string) => {
+  const copy = async (what: "Text" | "Markdown" | "Link" | "Note ID", text: string) => {
     const attempt = ++copyAttempt.current;
     const copied = await copyText(text);
     if (attempt === copyAttempt.current) notify(copied ? `${what} copied` : "Copy failed", !copied);
@@ -359,9 +360,18 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
                 popoverTarget={actionsId}
                 popoverTargetAction="hide"
                 className={`${buttonClass("ghost")} w-full justify-start`}
-                onClick={() => copy("Note", content)}
+                onClick={() => copy("Text", plainText(content))}
               >
                 Copy text
+              </button>
+              <button
+                type="button"
+                popoverTarget={actionsId}
+                popoverTargetAction="hide"
+                className={`${buttonClass("ghost")} w-full justify-start`}
+                onClick={() => copy("Markdown", content)}
+              >
+                Copy as Markdown
               </button>
               <button
                 type="button"
