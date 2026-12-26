@@ -50,7 +50,7 @@ const tab = (state: DocumentVisibilityState) =>
 
 const counter = () => page.getByRole("button", { name: /^\d+ reads?$/ });
 
-test("a note on the screen for 5 seconds is read once, however long it stays and whoever edits it", async () => {
+test("a note on the screen for 5 seconds is read once, however long it stays, and again when an agent changes it", async () => {
   const id = create("Long stay\n\nfirst");
   cli(["write", id], "Long stay\n\nsecond");
   const told = await watch();
@@ -60,14 +60,19 @@ test("a note on the screen for 5 seconds is read once, however long it stays and
   await after(1);
   assert.deepEqual(told, [`${id} 2`]);
 
-  for (const words of ["third", "fourth"]) {
-    cli(["write", id], `Long stay\n\n${words}`);
-    await after(600);
-    await shows(words);
-  }
   await page.clock.fastForward("01:00:00");
   await after(10);
   assert.deepEqual(told, [`${id} 2`]);
+
+  for (const [words, revision] of [["third", 3], ["fourth", 4]] as const) {
+    cli(["write", id], `Long stay\n\n${words}`);
+    await tab("visible");
+    await shows(words);
+    await after(4);
+    assert.equal(told.length, revision - 2);
+    await after(600);
+    assert.deepEqual(told.slice(revision - 2), [`${id} ${revision}`]);
+  }
 });
 
 test("the revision said is that of the text on the screen when it is said", async () => {
@@ -126,6 +131,29 @@ test("time in a hidden tab does not count", async () => {
   assert.deepEqual(told, [`${id} 1`]);
 });
 
+test("a text of an agent has 5 seconds of its own, and is not read behind an edit", async () => {
+  const id = create("Meanwhile\n\nfirst");
+  const told = await watch();
+  await go(`/notes/${id}`, "first");
+  await after(4);
+  cli(["write", id], "Meanwhile\n\nsecond");
+  await tab("visible");
+  await shows("second");
+  await after(3);
+  assert.deepEqual(told, []);
+
+  await press("e");
+  await text().waitFor();
+  cli(["write", id], "Meanwhile\n\nthird");
+  await tab("visible");
+  await after(60);
+  assert.deepEqual(told, [`${id} 2`]);
+  await done();
+  await shows("third");
+  await after(10);
+  assert.deepEqual(told, [`${id} 2`, `${id} 3`]);
+});
+
 test("editing is the same opening", async () => {
   const id = create("Edited\n\ntext");
   const told = await watch();
@@ -153,12 +181,13 @@ test("an old version that is opened is read, and the list of versions and the re
   await page.getByRole("button", { name: /^1 change/ }).click();
   await page.getByRole("complementary", { name: "Changes" }).waitFor();
   await after(60);
-  assert.deepEqual(told, [`${id} 1`]);
+  // The second is the text that came, not the review.
+  assert.deepEqual(told, [`${id} 1`, `${id} 2`]);
 
   // Beside the list, on a wide screen, is the note as it is now.
   await follow(`/notes/${id}/revisions`, "second");
   await after(60);
-  assert.deepEqual(told, [`${id} 1`]);
+  assert.deepEqual(told, [`${id} 1`, `${id} 2`]);
 
   await follow(`/notes/${id}/revisions/1`, "first");
   await after(6);
@@ -169,7 +198,7 @@ test("an old version that is opened is read, and the list of versions and the re
   await after(6);
   await follow(`/notes/${id}/revisions/2`, "second");
   await after(60);
-  assert.deepEqual(told, [`${id} 1`, `${id} 1`, `${other} 1`, `${id} 1`, `${id} 2`]);
+  assert.deepEqual(told, [`${id} 1`, `${id} 2`, `${id} 1`, `${other} 1`, `${id} 1`, `${id} 2`]);
 });
 
 test("the list of versions on a screen of its own is no read", async () => {
@@ -182,17 +211,28 @@ test("the list of versions on a screen of its own is no read", async () => {
   assert.deepEqual(told, []);
 });
 
-test("a read that the server does not get is not said, and not tried again", async () => {
+test("a read that the server does not get is not said, and tried again until it does", async () => {
   const id = create("Unheard\n\ntext");
   const told = await watch();
   await page.route("**/reads", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
   await go(`/notes/${id}`, "text");
-  await after(60);
-  await tab("hidden");
-  await tab("visible");
-  await after(60);
+  await after(6);
   assert.deepEqual(told, [`${id} 1`]);
   assert.equal(await page.getByRole("alert").count(), 0);
+  // Not in a hidden tab, and not more often than every 5 seconds.
+  await tab("hidden");
+  await after(60);
+  assert.equal(told.length, 1);
+  await tab("visible");
+  await after(3);
+  assert.equal(told.length, 1);
+  await after(3);
+  assert.equal(told.length, 2);
+
+  await page.unroute("**/reads");
+  await after(6);
+  await after(60);
+  assert.deepEqual(told, [`${id} 1`, `${id} 1`, `${id} 1`]);
   await shows("text");
 });
 

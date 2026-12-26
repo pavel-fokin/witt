@@ -141,7 +141,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     };
   }, []);
 
-  return { text: draft.text, tags: draft.tags, unsaved: isChanged(draft), id: draft.base?.id, saved, problem, start, tick, drop, change, save };
+  return { text: draft.text, base: draft.base, tags: draft.tags, unsaved: isChanged(draft), id: draft.base?.id, saved, problem, start, tick, drop, change, save };
 }
 
 export type Saving = ReturnType<typeof useSaving>;

@@ -26,7 +26,7 @@ import { useSaving, type Saving } from "../hooks/use-saving";
 import { useSeenTop } from "../hooks/use-seen-top";
 import { isMac } from "../hooks/use-shortcut";
 import { useTicks } from "../hooks/use-ticks";
-import type { loadNote } from "../loaders";
+import { useRoot, type loadNote } from "../loaders";
 import { linkTo } from "../note-links";
 
 export function Note() {
@@ -41,6 +41,7 @@ type Mode = "text" | "markdown";
 
 function NotePage({ loaded }: { loaded: NoteData }) {
   const revalidator = useRevalidator();
+  const { all } = useRoot();
   // The last to come, from a save or from the loader, is the newest. The revision does not tell: a sync that resolves a
   // conflict can make it lower.
   const [note, setNote] = useState(loaded);
@@ -63,7 +64,10 @@ function NotePage({ loaded }: { loaded: NoteData }) {
     // A poll that left before the save would bring the note without the ticks back.
     if (!editing) revalidator.revalidate();
   });
-  useReadMark(note.id, note.revision);
+  // An edit shows the text that it started from, not one that has come since.
+  const shown = (editing && saving.base) || note;
+  const unread = all.some(({ id, revision, hash, unread }) => unread && id === note.id && revision === shown.revision && hash === shown.hash);
+  useReadMark(note.id, shown, note.id, unread);
 
   // The history was opened from this button.
   const returnFocus = useEffectEvent(() => fromHistory && actionsButton.current?.focus({ preventScroll: true }));

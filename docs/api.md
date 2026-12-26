@@ -370,7 +370,9 @@ With the API token they are a 404.
 
 Says that the person has read a revision: `{"revision": 5}`. The page
 sends it once for each time a note or an old revision is opened, when it
-has been on the screen for 5 seconds. The author is the person, and the
+has been on the screen for 5 seconds, and again for each text that an agent
+gives the note meanwhile, once that has been there as long. If the server
+cannot take it, the page tries again while the note is open. The author is the person, and the
 source `web`. Answers 204 with no body, or 404 for no such note or
 revision.
 

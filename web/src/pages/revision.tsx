@@ -21,7 +21,7 @@ export function Revision() {
   const { revision, previous } = useLoaderData<Awaited<ReturnType<typeof loadRevision>>>();
   const { note } = useHistory();
   // Here and not in Version, which the list of the history shows too, and that is no read.
-  useReadMark(note.id, revision.number, `${note.id}/${revision.number}`);
+  useReadMark(note.id, { revision: revision.number }, `${note.id}/${revision.number}`);
 
   // The key starts every version anew: without the error of another one, and with a scroll to its own change.
   return <Version key={revision.number} version={revision} previous={previous?.content} />;
