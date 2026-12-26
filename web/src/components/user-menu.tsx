@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { Link } from "react-router";
 import { check, chevron, Icon, user } from "./icon";
 
 const themes = { dark: "Dark", light: "Light" } as const;
@@ -7,9 +8,10 @@ type Theme = keyof typeof themes;
 export const row = "flex h-11 w-full cursor-pointer items-center gap-2 rounded-md px-3 text-base hover:bg-border/50 active:bg-border/50 pointer-coarse:[&>svg]:size-5 pointer-fine:h-8 pointer-fine:text-sm";
 
 /** The button at the bottom of the panel, and the menu that it opens above itself. */
-/** `signOut` is whether the page is a signed-in session: the desktop app has none. */
+/** `signOut` is whether the page is a signed-in session: the desktop app has none, and no settings, which are those of an account. */
 export function UserMenu({ username, signOut }: { username: string; signOut: boolean }) {
   const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
   const [theme, setTheme] = useState<Theme>(document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
   const choose = (next: Theme) => {
@@ -32,6 +34,7 @@ export function UserMenu({ username, signOut }: { username: string; signOut: boo
       </button>
       {/* The button is always in the same corner, so the menu needs no placing beside it. */}
       <div
+        ref={menu}
         id={id}
         popover="auto"
         role="group"
@@ -54,11 +57,16 @@ export function UserMenu({ username, signOut }: { username: string; signOut: boo
           </button>
         ))}
         {signOut && (
-          <form method="post" action="/logout" className="mt-1 border-t border-border pt-1">
-            <button type="submit" className={row}>
-              Sign out
-            </button>
-          </form>
+          <div className="mt-1 border-t border-border pt-1">
+            <Link to="/settings/access" onClick={() => menu.current!.hidePopover()} className={row}>
+              Settings
+            </Link>
+            <form method="post" action="/logout">
+              <button type="submit" className={row}>
+                Sign out
+              </button>
+            </form>
+          </div>
         )}
       </div>
     </>

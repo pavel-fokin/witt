@@ -78,14 +78,18 @@ the domain to host it. `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give
 the first account its credentials, and are ignored with a warning once it
 has a password. `WITT_LOGIN_USER` must fit the username rules (a-z, 0-9,
 single hyphens, not a reserved name; uppercase becomes lowercase), or
-`serve` refuses to start. `WITT_API_TOKEN` is the token of that account,
-for programs. `WITT_SYNC_TOKEN`, another value, is for sync: it opens only
-the exchange of events, `/api/events`. See `docs/cli.md` and
-`docs/api.md`.
+`serve` refuses to start. `WITT_SYNC_TOKEN` is for sync: it opens only the
+exchange of events, `/api/events`. See `docs/cli.md` and `docs/api.md`.
+
+To give a program, such as an agent's adapter, your notes, open `Settings`
+in the menu with your username and make a token for it. Its name is in the
+history of what it changes. The token is shown once; revoke it there when
+the program should have no access. `WITT_API_TOKEN` is one more token, of
+the first account, which the server sets.
 
 Only you delete notes, from the page of a note in `witt serve` or the app.
 A deleted note stays in Recently deleted for 30 days, where you can restore it.
-There is no command for it, and the API token cannot.
+There is no command for it, and an API token cannot.
 
 To put a note away without deleting it, choose `Archive` in its menu. It
 leaves the lists, the views and their counts, and is in Archive in the panel
@@ -94,7 +98,7 @@ by words still finds it, after the others. You can edit it where it is; agents
 can read it, but not change it.
 
 Under a note, the page says how often it was read, by you and by each
-agent, and when each last did: `witt read` and reading with the API token
+agent, and when each last did: `witt read` and reading with an API token
 count, and so does a note that you have had open for 5 seconds.
 
 Tags organize notes. Write one anywhere in a note as `#idea`, and `search
@@ -122,7 +126,7 @@ witt.app shows the same notes in a window of its own, without a running
 `witt serve`. It is not in the releases yet: `just install` builds it into
 `~/Applications`, together with the CLI. Update both at once, since they
 share the database: the first command of a new version brings it up to
-date and leaves the old one next to it, such as `witt.db.v9`, and an older
+date and leaves the old one next to it, such as `witt.db.v10`, and an older
 witt refuses it. The app needs no sign-in. It opens `~/.witt`: a `WITT_HOME` set in the
 shell does not reach an app started from the Dock.
 

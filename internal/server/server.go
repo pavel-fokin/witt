@@ -68,7 +68,7 @@ func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 	var notes http.Handler
 	var publicHost string
 	if cfg.Mode == Desktop {
-		notes = serveWith(api(true, false), a)
+		notes = serveWith(api(true, nil), a)
 	} else {
 		if cfg.Store == nil {
 			return nil, errors.New("a server with sign-in needs a store")
@@ -93,7 +93,7 @@ func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 		r.Get("/signup", acc.showForm(signUpForm))
 		r.Post("/signup", acc.signUp)
 		r.Post("/logout", acc.signOut)
-		notes = acc.protectAPI(api(true, true), api(false, false))
+		notes = acc.protectAPI(api(true, acc), api(false, nil))
 		pages = acc.protect(pages)
 	}
 	r.Mount("/api", notes)

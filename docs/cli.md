@@ -63,6 +63,8 @@ arguments are errors. So is `witt` alone, which shows the usage.
   of events" under Remote.
 - From version 9, the first command also gives the notes a place for the
   archive, and leaves the database as it was in `witt.db.v9`.
+- From version 10, the first command also gives the API tokens names, and
+  leaves the database as it was in `witt.db.v10`.
 - If the error is `note 7k3mx9 (<id>): revision 2: the text is not UTF-8`,
   copy `witt.db` to a safe place and correct that text with `sqlite3`. Take
   the long `<id>` from the error, as another user may have a note `7k3mx9`:
@@ -196,7 +198,7 @@ id: 7k3mx9
   all its edits.
 - Revisions of a note are numbered from 1. They never change, except that
   the tags of old ones were moved into their content. A revision
-  also records its `source`: `cli`, `web`, `api` (a program with the
+  also records its `source`: `cli`, `web`, `api` (a program with an
   API token, see `api.md`), or unknown for revisions made before it was
   recorded. `history` does not print it.
 - `history` prints one line per revision: its number, the time in UTC

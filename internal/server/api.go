@@ -18,9 +18,10 @@ import (
 // the App that the request carries, see withApp. The API of a person, through
 // the page, deletes, restores and archives notes, and is told which the person has read.
 // That of a program does neither, and what a program reads is recorded. The
-// sessions of a signed-in person have signOut, which the page offers.
-func api(person, signOut bool) http.Handler {
-	s := notes{person, signOut}
+// sessions of a signed-in person have acc, nil for the others: the page offers
+// to sign out, and to make tokens.
+func api(person bool, acc *accounts) http.Handler {
+	s := notes{person, acc != nil}
 	r := chi.NewRouter()
 	r.NotFound(handle(func(*http.Request) (int, any, error) {
 		return 0, nil, core.Errorf(core.NotFound, "There is nothing here.")
@@ -44,6 +45,11 @@ func api(person, signOut bool) http.Handler {
 		r.Post("/views", handle(saveView))
 		r.Put("/views/{id}", handle(changeView))
 		r.Delete("/views/{id}", handle(deleteView))
+	}
+	if acc != nil {
+		r.Get("/tokens", handle(acc.listTokens))
+		r.Post("/tokens", handle(acc.createToken))
+		r.Delete("/tokens/{id}", handle(acc.revokeToken))
 	}
 	r.Get("/notes/{id}/revisions", handle(s.history))
 	r.Get("/notes/{id}/revisions/{number}", handle(s.revision))

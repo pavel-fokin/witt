@@ -1,5 +1,5 @@
 import { useRouteLoaderData, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
-import { getNote, getNotes, getRevision, getTrash, getRevisions, getUser, getViews, HttpError, isUnavailable, type Note } from "./api";
+import { getNote, getNotes, getRevision, getTokens, getTrash, getRevisions, getUser, getViews, HttpError, isUnavailable, type Note } from "./api";
 
 export const rootId = "root";
 export const historyId = "history";
@@ -52,6 +52,8 @@ export function useRoot() {
 export const loadNote = ({ request, params }: LoaderFunctionArgs) => loadPage("note", request, () => getNote(params.id!, request.signal));
 
 export const loadTrash = ({ request }: LoaderFunctionArgs) => loadPage("trash", request, () => getTrash(request.signal));
+
+export const loadTokens = ({ request }: LoaderFunctionArgs) => loadPage("tokens", request, () => getTokens(request.signal));
 
 export const loadHistory = ({ request, params }: LoaderFunctionArgs) =>
   loadPage("history", request, async () => {

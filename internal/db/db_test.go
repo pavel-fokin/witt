@@ -811,19 +811,110 @@ func TestTokens(t *testing.T) {
 	if err := d.ReplaceTokens(t.Context(), two.ID, ScopeAPI, []byte("third"), now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.TokenUser(t.Context(), []byte("first"), ScopeAPI); !errors.Is(err, core.ErrNotFound) {
+	if _, _, err := d.UseToken(t.Context(), []byte("first"), ScopeAPI, now); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("replaced token: %v, want %v", err, core.ErrNotFound)
 	}
-	if got, err := d.TokenUser(t.Context(), []byte("second"), ScopeAPI); err != nil || got != one {
+	if got, _, err := d.UseToken(t.Context(), []byte("second"), ScopeAPI, now); err != nil || got != one {
 		t.Errorf("user = %v, %v, want %v", got, err, one)
 	}
 	if err := d.DeleteTokens(t.Context(), one.ID, ScopeAPI); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.TokenUser(t.Context(), []byte("second"), ScopeAPI); !errors.Is(err, core.ErrNotFound) {
+	if _, _, err := d.UseToken(t.Context(), []byte("second"), ScopeAPI, now); !errors.Is(err, core.ErrNotFound) {
 		t.Errorf("removed token: %v, want %v", err, core.ErrNotFound)
 	}
-	if got, err := d.TokenUser(t.Context(), []byte("third"), ScopeAPI); err != nil || got != two {
+	if got, _, err := d.UseToken(t.Context(), []byte("third"), ScopeAPI, now); err != nil || got != two {
 		t.Errorf("user = %v, %v, want %v", got, err, two)
+	}
+}
+
+func TestNamedTokens(t *testing.T) {
+	d := open(t, filepath.Join(t.TempDir(), "test.db"))
+	one, two := addUser(t, d, "one"), addUser(t, d, "two")
+	if err := d.ReplaceTokens(t.Context(), one.ID, ScopeAPI, []byte("server"), now); err != nil {
+		t.Fatal(err)
+	}
+	// Two of a name, for one to take the place of the other.
+	old := Token{ID: uuid.New(), Name: "claude", Hint: "AAAA", CreatedAt: now.Add(time.Second)}
+	young := Token{ID: uuid.New(), Name: "claude", Hint: "BBBB", CreatedAt: now.Add(2 * time.Second)}
+	for hash, token := range map[string]Token{"old": old, "young": young} {
+		if err := d.CreateToken(t.Context(), one.ID, []byte(hash), token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tokens := func(user core.User) []Token {
+		t.Helper()
+		all, err := d.Tokens(t.Context(), user.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all
+	}
+	if got, want := tokens(one), []Token{young, old, {CreatedAt: now}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("tokens = %+v, want %+v", got, want)
+	}
+	if got := tokens(two); len(got) != 0 {
+		t.Errorf("tokens of the other user = %+v, want none", got)
+	}
+
+	// The time of the last use is written once a minute.
+	for _, use := range []struct{ after, want time.Duration }{{0, 0}, {59 * time.Second, 0}, {time.Minute, time.Minute}} {
+		got, name, err := d.UseToken(t.Context(), []byte("old"), ScopeAPI, now.Add(use.after))
+		if err != nil || got != one || name != "claude" {
+			t.Errorf("use = %v, %q, %v, want %v, claude", got, name, err, one)
+		}
+		if used := tokens(one)[1].UsedAt; !used.Equal(now.Add(use.want)) {
+			t.Errorf("used %v after the first use, want it after %v", used.Sub(now), use.want)
+		}
+	}
+	if _, _, err := d.UseToken(t.Context(), []byte("old"), ScopeSync, now); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("named token for the sync: %v, want %v", err, core.ErrNotFound)
+	}
+
+	// The token of the environment comes and goes without them.
+	if err := d.ReplaceTokens(t.Context(), one.ID, ScopeAPI, []byte("another"), now); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DeleteTokens(t.Context(), one.ID, ScopeAPI); err != nil {
+		t.Fatal(err)
+	}
+	if got := tokens(one); len(got) != 2 {
+		t.Errorf("tokens = %+v, want the two with names", got)
+	}
+
+	if err := d.DeleteToken(t.Context(), two.ID, old.ID); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("another user removes it: %v, want %v", err, core.ErrNotFound)
+	}
+	if err := d.DeleteToken(t.Context(), one.ID, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.UseToken(t.Context(), []byte("old"), ScopeAPI, now); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("removed token: %v, want %v", err, core.ErrNotFound)
+	}
+	if got := tokens(one); len(got) != 1 || got[0] != young {
+		t.Errorf("tokens = %+v, want %+v", got, young)
+	}
+}
+
+func TestTokenWorksWhileTheDatabaseIsHeld(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	d := open(t, path)
+	user := addUser(t, d, "one")
+	if err := d.CreateToken(t.Context(), user.ID, []byte("token"), Token{ID: uuid.New(), Name: "claude", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	// Its transactions take the write lock at their start.
+	tx, err := open(t, path).conn.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	start := time.Now()
+	if got, _, err := d.UseToken(t.Context(), []byte("token"), ScopeAPI, now); err != nil || got != user {
+		t.Errorf("use = %v, %v, want %v", got, err, user)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("it took %v, want about %v", took, useWait)
 	}
 }

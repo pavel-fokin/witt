@@ -87,7 +87,7 @@ func (p Payload) Encode() (string, error) {
 // The types of the authors.
 const (
 	ActorUser    = "user"    // the person
-	ActorAgent   = "agent"   // an AI agent, or a program with the API token
+	ActorAgent   = "agent"   // an AI agent, or a program with an API token
 	ActorUnknown = "unknown" // whoever has run a command without saying who
 	ActorWitt    = "witt"    // witt itself, for what a sync makes
 )
@@ -99,6 +99,9 @@ type Actor struct {
 	ID string `json:"id,omitempty"`
 }
 
+// ValidAgentName reports whether an agent can have the name.
+func ValidAgentName(name string) bool { return agentName.MatchString(name) }
+
 var agentName = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 
 // Valid reports whether the actor is one that witt records.
@@ -109,7 +112,7 @@ func (a Actor) Valid() bool {
 		id, err := uuid.Parse(a.ID)
 		return err == nil && id.String() == a.ID
 	case ActorAgent:
-		return a.ID == "" || agentName.MatchString(a.ID)
+		return a.ID == "" || ValidAgentName(a.ID)
 	case ActorUnknown, ActorWitt:
 		return a.ID == ""
 	}

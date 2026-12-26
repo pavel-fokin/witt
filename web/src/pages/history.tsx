@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link, Outlet, useNavigationType, useOutletContext, useParams } from "react-router";
 import type { RevisionSummary } from "../api";
+import { nameOf } from "../author";
 import { firstSeen } from "../caret";
 import { chevron, cross, Icon } from "../components/icon";
 import { Back, column, PageHeader, PageTitle } from "../components/page-header";
@@ -182,9 +183,19 @@ const Time = ({ of: { createdAt } }: { of: RevisionSummary }) => (
   </time>
 );
 
-/** The reason or, without one, what is known. */
+/** Why the version was made and, if an agent made it, which one. */
 function Summary({ of: version }: { of: RevisionSummary }) {
-  if (version.reason) return <span className="min-w-0 wrap-anywhere">{version.reason}</span>;
+  return (
+    <span className="min-w-0">
+      <Why of={version} />
+      {version.actor.type === "agent" && <span className="block text-sm wrap-anywhere text-faint pointer-fine:text-xs">{nameOf(version.actor)}</span>}
+    </span>
+  );
+}
+
+/** The reason or, without one, what is known. */
+function Why({ of: version }: { of: RevisionSummary }) {
+  if (version.reason) return <span className="wrap-anywhere">{version.reason}</span>;
   if (version.number === 1) return <Size of={version} />;
   if (!isPlainEdit(version)) return <span className="text-faint">No reason given</span>;
 

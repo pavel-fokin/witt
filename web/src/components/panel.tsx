@@ -169,10 +169,11 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   const openSearch = useContext(OpenSearch);
   const [all, setAll] = useState(false);
   const tagList = useRef<HTMLUListElement>(null);
-  // The archive and the trash are places of their own, with none of the notes in the list.
+  // The archive, the trash and the settings are places of their own, with none of the notes in the list.
   const inArchive = useMatch("/archive");
   const inTrash = useMatch("/trash");
-  const listed = !inArchive && !inTrash;
+  const inSettings = useMatch("/settings/*");
+  const listed = !inArchive && !inTrash && !inSettings;
   const uses = countTags(notes);
   // The tags of the view are told by its own row.
   const isChosen = (tag: string) => chosen.includes(tag) && !(current ?? parent)?.tags.includes(tag);

@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 10
+const schemaVersion = 11
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -78,6 +78,7 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 		{from: 7, to: 8, change: func(s store) error { return s.moveToEvents(ctx, path) }},
 		{from: 8, to: 9, change: func(s store) error { return s.addOrder(ctx, path) }},
 		{from: 9, to: 10, change: func(s store) error { return s.addArchive(ctx, path) }},
+		{from: 10, to: 11, change: func(s store) error { return s.addTokenNames(ctx, path) }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err
@@ -472,6 +473,24 @@ func (s store) addArchive(ctx context.Context, path string) error {
 const archiveChange = `
 ALTER TABLE notes ADD COLUMN archived_at TEXT;
 ALTER TABLE notes ADD COLUMN archive_event_id TEXT;
+`
+
+// addTokenNames is for version 11, where a person makes tokens with names. A
+// copy of the database as it was is left next to it.
+func (s store) addTokenNames(ctx context.Context, path string) error {
+	// The transaction keeps the others from writing until the copy is made.
+	if err := copyTo(ctx, path, path+".v10"); err != nil {
+		return fmt.Errorf("copy the database before changing it: %w", err)
+	}
+	return s.exec(ctx, tokenNamesChange)
+}
+
+// tokenNamesChange is the change to version 11.
+const tokenNamesChange = `
+ALTER TABLE tokens ADD COLUMN id TEXT;
+ALTER TABLE tokens ADD COLUMN name TEXT;
+ALTER TABLE tokens ADD COLUMN hint TEXT;
+ALTER TABLE tokens ADD COLUMN used_at TEXT;
 `
 
 // copyTo copies the database in a file to another file, replacing it. The copy

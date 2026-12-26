@@ -15,11 +15,15 @@ export type Note = NoteSummary & { content: string };
 /** A note in the trash. */
 export type DeletedNote = NoteSummary & { deletedAt: string };
 
+/** Who did something. An agent has a name if it is known, and the person no id: they are one wherever they are. */
+export type Actor = { type: "user" | "agent" | "witt" | "unknown"; id?: string };
+
 export type RevisionSummary = {
   number: number;
   reason: string;
   /** "" for revisions made before the field existed. */
   source: "web" | "cli" | "api" | "";
+  actor: Actor;
   createdAt: string;
   /** Of the content, in characters. */
   length: number;
@@ -89,9 +93,9 @@ export const getRevisions = (id: string, signal?: AbortSignal) =>
 export const getRevision = (id: string, number: string, signal?: AbortSignal) =>
   get<Revision>(`/notes/${encodeURIComponent(id)}/revisions/${encodeURIComponent(number)}`, signal);
 
-/** How often one author has read a note. The person has no id: they are one wherever they read. */
+/** How often one author has read a note. */
 export type ReadCount = {
-  actor: { type: "user" | "agent" | "witt" | "unknown"; id?: string };
+  actor: Actor;
   count: number;
   lastAt: string;
 };
@@ -134,3 +138,23 @@ export const archiveNote = (id: string) => request<Note>("PUT", `/notes/${encode
 export const unarchiveNote = (id: string) => request<Note>("DELETE", `/notes/${encodeURIComponent(id)}/archive`);
 
 export const restoreNote = (id: string) => request<Note>("POST", `/trash/${encodeURIComponent(id)}/restore`);
+
+/** What a program sends to act on the notes of the person. `name` is the author of what it does, and `hint` how the token ends. */
+export type Token = {
+  id: string;
+  name: string;
+  hint: string;
+  createdAt: string;
+  /** Not there if nobody has used it. */
+  usedAt?: string;
+};
+
+/** The newest first. `server` tells of one more, which the environment of the server gives. */
+export const getTokens = (signal?: AbortSignal) => get<{ tokens: Token[]; server: boolean }>("/tokens", signal);
+
+/** A token just made. Only this answer has the `token` itself. */
+export type NewToken = Token & { token: string };
+
+export const createToken = (name: string) => request<NewToken>("POST", "/tokens", { name });
+
+export const revokeToken = (id: string) => request<null>("DELETE", `/tokens/${id}`);

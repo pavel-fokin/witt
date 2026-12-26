@@ -82,13 +82,13 @@ func TestMigrationToTheOrder(t *testing.T) {
 			}
 
 			d := open(t, path)
-			if version := count(t, d, "PRAGMA user_version"); version != 10 {
-				t.Errorf("version = %d, want 10", version)
+			if version := count(t, d, "PRAGMA user_version"); version != 11 {
+				t.Errorf("version = %d, want 11", version)
 			}
 			if got := text(t, d, "SELECT sync || ' ' || resets FROM installation"); got != c.sync+" 0" {
 				t.Errorf("sync and resets = %q, want %q", got, c.sync+" 0")
 			}
-			if got, err := d.TokenUser(t.Context(), []byte{1}, ScopeAPI); err != nil || got.ID != user.ID {
+			if got, _, err := d.UseToken(t.Context(), []byte{1}, ScopeAPI, now); err != nil || got.ID != user.ID {
 				t.Errorf("the token's user = %v, %v, want the one of the API", got, err)
 			}
 			if n := count(t, d, "SELECT count(*) FROM events WHERE seq IS NULL AND receipt IS NULL"); n != events {
@@ -147,8 +147,8 @@ func TestVersion7DatabaseGoesToTheOrderAtOnce(t *testing.T) {
 	h := makeHistoryV7(t)
 	execAll(t, h.conn, `INSERT INTO installation (id, user_id) SELECT 1, id FROM users WHERE username = 'local'`)
 	d := open(t, h.path)
-	if version := count(t, d, "PRAGMA user_version"); version != 10 {
-		t.Errorf("version = %d, want 10", version)
+	if version := count(t, d, "PRAGMA user_version"); version != 11 {
+		t.Errorf("version = %d, want 11", version)
 	}
 	if got := text(t, d, "SELECT sync FROM installation"); got != "old" {
 		t.Errorf("sync = %q, want old", got)
@@ -354,5 +354,26 @@ func TestMigrationToTheArchive(t *testing.T) {
 	}
 	if version := versionOf(t, path+".v9"); version != 9 {
 		t.Errorf("the copy has version %d, want 9", version)
+	}
+}
+
+func TestMigrationToTokensWithNames(t *testing.T) {
+	path, conn, user := makeV9(t)
+	d := &DB{store: store{q: conn}, conn: conn}
+	change := func(s store) error { return s.addArchive(t.Context(), path) }
+	if err := d.migrate(t.Context(), migration{from: 9, to: 10, change: change}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The token of the environment that makeV8 has made.
+	d = open(t, path)
+	if got, name, err := d.UseToken(t.Context(), []byte{1}, ScopeAPI, now); err != nil || got.ID != user.ID || name != "" {
+		t.Errorf("token = %v, %q, %v, want that of the environment, of %v", got, name, err, user.ID)
+	}
+	if notes := allNotes(t, d, user.ID); len(notes) != 1 {
+		t.Errorf("notes = %+v, want the one there was", notes)
+	}
+	if version := versionOf(t, path+".v10"); version != 10 {
+		t.Errorf("the copy has version %d, want 10", version)
 	}
 }

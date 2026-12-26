@@ -55,11 +55,12 @@ type noteJSON struct {
 }
 
 type revisionSummaryJSON struct {
-	Number    int    `json:"number"`
-	Reason    string `json:"reason"`
-	Source    string `json:"source"`
-	CreatedAt string `json:"createdAt"`
-	Length    int    `json:"length"` // of the content, in characters
+	Number    int        `json:"number"`
+	Reason    string     `json:"reason"`
+	Source    string     `json:"source"`
+	Actor     core.Actor `json:"actor"` // without an id for the person
+	CreatedAt string     `json:"createdAt"`
+	Length    int        `json:"length"` // of the content, in characters
 }
 
 type revisionJSON struct {
@@ -112,7 +113,11 @@ func toNote(n core.Note) noteJSON {
 }
 
 func toRevisionSummary(r core.Revision) revisionSummaryJSON {
-	return revisionSummaryJSON{r.Number, r.Reason, r.Source, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
+	actor := r.Actor
+	if actor.Type == core.ActorUser {
+		actor.ID = ""
+	}
+	return revisionSummaryJSON{r.Number, r.Reason, r.Source, actor, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
 }
 
 func toReadCount(c core.ReadCount) readCountJSON {

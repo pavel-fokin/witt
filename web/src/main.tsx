@@ -1,9 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, RouterProvider } from "react-router";
+import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import App, { RootError } from "./app";
 import { NotesLayout } from "./components/layout";
-import { alwaysRevalidate, historyId, loadHistory, loadNote, loadRevision, loadRoot, loadTrash, rootId } from "./loaders";
+import { alwaysRevalidate, historyId, loadHistory, loadNote, loadRevision, loadRoot, loadTokens, loadTrash, rootId } from "./loaders";
+import { Access } from "./pages/access";
 import { Archive } from "./pages/archive";
 import { History, HistoryLayout } from "./pages/history";
 import { Home } from "./pages/home";
@@ -51,6 +52,8 @@ const router = createBrowserRouter([
               },
               { path: "archive", Component: Archive },
               { path: "trash", Component: Trash, loader: loadTrash },
+              { path: "settings", element: <Navigate to="/settings/access" replace /> },
+              { path: "settings/access", Component: Access, loader: loadTokens },
               { path: "*", Component: NotFound },
             ],
           },

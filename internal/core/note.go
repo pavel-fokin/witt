@@ -55,7 +55,7 @@ type NoteHistory struct {
 const (
 	SourceCLI = "cli"
 	SourceWeb = "web"
-	SourceAPI = "api" // a program with the API token
+	SourceAPI = "api" // a program with an API token
 )
 
 // Revision is a state that a note has had.

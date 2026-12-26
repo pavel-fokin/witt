@@ -1,16 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import { getReads, type Note, type ReadCount } from "../api";
+import { nameOf } from "../author";
 import { formatDateTime } from "../time";
 import { eye, Icon } from "./icon";
-
-/** The person, an agent by its name, or what is known of one that gave none. */
-function nameOf({ actor }: ReadCount): string {
-  if (actor.type === "user") return "You";
-  if (actor.id) return actor.id;
-
-  // Only a program that uses the API is an agent without a name.
-  return actor.type === "agent" ? "API" : "Unknown";
-}
 
 /**
  * Under the text of a note: how often it was read, and on a press by whom and when last. A note that nobody read has
@@ -62,7 +54,7 @@ export function Reads({ note }: { note: Note }) {
           <tbody>
             {reads.map((read) => (
               <tr key={`${read.actor.type} ${read.actor.id ?? ""}`}>
-                <td className="max-w-32 truncate py-1">{nameOf(read)}</td>
+                <td className="max-w-32 truncate py-1">{nameOf(read.actor)}</td>
                 <td className="px-4 py-1 text-right">{read.count}</td>
                 <td className="py-1 text-right whitespace-nowrap text-faint">
                   <time dateTime={read.lastAt}>{formatDateTime(read.lastAt)}</time>

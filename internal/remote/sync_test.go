@@ -569,7 +569,7 @@ func TestFirstSyncTakesTheUserOfTheServer(t *testing.T) {
 	if err != nil || user.ID != server.user() {
 		t.Errorf("user of the session = %v, %v, want %v", user.ID, err, server.user())
 	}
-	user, err = used.db.TokenUser(t.Context(), db.HashToken(testToken), db.ScopeAPI)
+	user, _, err = used.db.UseToken(t.Context(), db.HashToken(testToken), db.ScopeAPI, now)
 	if err != nil || user.ID != server.user() {
 		t.Errorf("user of the token = %v, %v, want %v", user.ID, err, server.user())
 	}

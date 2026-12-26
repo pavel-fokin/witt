@@ -75,28 +75,24 @@ func (s *accounts) sessionUser(r *http.Request) (user core.User, found bool, err
 	if err != nil {
 		return core.User{}, false, nil
 	}
-	return lookup(s.store.SessionUser(r.Context(), db.HashToken(cookie.Value), time.Now()))
-}
-
-// tokenUser returns the user of the token of the scope in the Authorization
-// header, if it has one.
-func (s *accounts) tokenUser(r *http.Request, scope string) (user core.User, found bool, err error) {
-	scheme, token, cut := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !cut || !strings.EqualFold(scheme, "Bearer") || token == "" {
-		return core.User{}, false, nil
-	}
-	return lookup(s.store.TokenUser(r.Context(), db.HashToken(token), scope))
-}
-
-// lookup turns a lookup that fails with ErrNotFound into one that finds no one.
-func lookup(user core.User, err error) (core.User, bool, error) {
+	user, err = s.store.SessionUser(r.Context(), db.HashToken(cookie.Value), time.Now())
 	if errors.Is(err, core.ErrNotFound) {
 		return core.User{}, false, nil
 	}
 	return user, err == nil, err
 }
 
-// protectAPI serves a request that has the API token with byToken, and leaves
+// useToken returns the user of the token of the scope in the Authorization
+// header, and the name of the token, or core.ErrNotFound.
+func (s *accounts) useToken(r *http.Request, scope string) (user core.User, name string, err error) {
+	scheme, token, cut := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !cut || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		return core.User{}, "", core.ErrNotFound
+	}
+	return s.store.UseToken(r.Context(), db.HashToken(token), scope, time.Now())
+}
+
+// protectAPI serves a request that has an API token with byToken, and leaves
 // one without an Authorization header to protect, which serves it with
 // bySession if it has a session. A request with the header is judged by it
 // alone.
@@ -112,22 +108,24 @@ func (s *accounts) protectAPI(bySession, byToken http.Handler) http.Handler {
 	})
 }
 
-// protectToken serves a request that has the token of the scope as the user of
-// the token, and refuses any other: a session does not count.
+// protectToken serves a request that has a token of the scope as the user of the
+// token, with the name of the token as the author, and refuses any other: a
+// session does not count.
 func (s *accounts) protectToken(scope, name string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, found, err := s.tokenUser(r, scope)
+		user, agent, err := s.useToken(r, scope)
+		if errors.Is(err, core.ErrNotFound) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="witt"`)
+			write(w, http.StatusUnauthorized, errorJSON{"The " + name + " token is missing or incorrect."})
+			return
+		}
 		if err != nil {
 			log.Printf("check token: %v", err)
 			write(w, http.StatusServiceUnavailable, errorJSON{sessionUnavailable})
 			return
 		}
-		if !found {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="witt"`)
-			write(w, http.StatusUnauthorized, errorJSON{"The " + name + " token is missing or incorrect."})
-			return
-		}
-		next.ServeHTTP(w, withApp(r, s.base.ForUser(user).WithSource(core.SourceAPI)))
+		actor := core.Actor{Type: core.ActorAgent, ID: agent}
+		next.ServeHTTP(w, withApp(r, s.base.ForUser(user).WithSource(core.SourceAPI).WithActor(actor)))
 	})
 }
 

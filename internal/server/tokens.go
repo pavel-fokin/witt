@@ -1,0 +1,103 @@
+package server
+
+import (
+	"crypto/rand"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/pavel-fokin/witt/internal/core"
+	"github.com/pavel-fokin/witt/internal/db"
+)
+
+// These handlers are for the page: a person makes tokens for the programs that
+// act on their notes. A token gives no access to them.
+
+type tokensJSON struct {
+	Tokens []tokenJSON `json:"tokens"`
+	Server bool        `json:"server"` // whether the environment of the server gives one too
+}
+
+type tokenJSON struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	Hint      string    `json:"hint"` // the last characters of the token
+	CreatedAt string    `json:"createdAt"`
+	UsedAt    string    `json:"usedAt,omitempty"` // about, left out if never
+}
+
+// newTokenJSON has the token itself, which is only in this answer.
+type newTokenJSON struct {
+	tokenJSON
+	Token string `json:"token"`
+}
+
+func toToken(t db.Token) tokenJSON {
+	token := tokenJSON{ID: t.ID, Name: t.Name, Hint: t.Hint, CreatedAt: timestamp(t.CreatedAt)}
+	if !t.UsedAt.IsZero() {
+		token.UsedAt = timestamp(t.UsedAt)
+	}
+	return token
+}
+
+func (s *accounts) listTokens(r *http.Request) (int, any, error) {
+	user, err := appOf(r).User(r.Context())
+	if err != nil {
+		return 0, nil, err
+	}
+	all, err := s.store.Tokens(r.Context(), user.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	answer := tokensJSON{Tokens: []tokenJSON{}}
+	for _, token := range all {
+		if token.Name == "" {
+			answer.Server = true
+			continue
+		}
+		answer.Tokens = append(answer.Tokens, toToken(token))
+	}
+	return http.StatusOK, answer, nil
+}
+
+// tokenPrefix tells what a token found somewhere is for.
+const tokenPrefix = "witt_"
+
+func (s *accounts) createToken(r *http.Request) (int, any, error) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := read(r, &body); err != nil {
+		return 0, nil, err
+	}
+	if !core.ValidAgentName(body.Name) {
+		return 0, nil, core.Errorf(core.Invalid, "A name has 1 to 64 lowercase letters, digits or hyphens.")
+	}
+	user, err := appOf(r).User(r.Context())
+	if err != nil {
+		return 0, nil, err
+	}
+	secret := tokenPrefix + rand.Text()
+	token := db.Token{ID: uuid.Must(uuid.NewV7()), Name: body.Name, Hint: secret[len(secret)-4:], CreatedAt: time.Now()}
+	if err := s.store.CreateToken(r.Context(), user.ID, db.HashToken(secret), token); err != nil {
+		return 0, nil, err
+	}
+	return http.StatusCreated, newTokenJSON{toToken(token), secret}, nil
+}
+
+func (s *accounts) revokeToken(r *http.Request) (int, any, error) {
+	user, err := appOf(r).User(r.Context())
+	if err != nil {
+		return 0, nil, err
+	}
+	err = s.store.DeleteToken(r.Context(), user.ID, uuidOf(r))
+	if errors.Is(err, core.ErrNotFound) {
+		return 0, nil, core.Errorf(core.NotFound, "There is no such token. It may be revoked already.")
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusNoContent, nil, nil
+}

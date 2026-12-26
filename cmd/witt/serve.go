@@ -83,7 +83,7 @@ var tokenChars = regexp.MustCompile(`^[\x21-\x7e]+$`)
 
 // applyEnvironment gives the installation's user the credentials and the tokens
 // of the environment: the credentials only while the user has no password, the
-// tokens always, so that without one no token works.
+// tokens always, so that without one that of an earlier start no longer works.
 func applyEnvironment(ctx context.Context, a *app.App, store *db.DB) error {
 	username, password := os.Getenv("WITT_LOGIN_USER"), os.Getenv("WITT_LOGIN_PASSWORD")
 	if (username == "") != (password == "") {
@@ -111,8 +111,8 @@ var tokenVariables = []struct{ name, scope string }{
 }
 
 // applyTokens gives the user the tokens of the environment. A scope without a
-// variable has no token that works. Nothing changes if one of them cannot be a
-// token.
+// variable has none. The tokens that people made on the page stay as they are.
+// Nothing changes if one of the environment cannot be a token.
 func applyTokens(ctx context.Context, userID uuid.UUID, store *db.DB) error {
 	for _, v := range tokenVariables {
 		if token := os.Getenv(v.name); token != "" && (len(token) < minTokenLength || !tokenChars.MatchString(token)) {

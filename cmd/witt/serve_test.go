@@ -288,6 +288,31 @@ func TestServeToken(t *testing.T) {
 	s.stop(t, syscall.SIGINT)
 }
 
+func TestServeKeepsTheTokensMadeOnThePage(t *testing.T) {
+	c := newCLI(t)
+	s := c.serve("--addr", "127.0.0.1:0")
+	res, err := signUp(t, s.url).Post(s.url+"/api/tokens", "application/json", strings.NewReader(`{"name":"claude"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var made struct{ Token string }
+	if err := json.NewDecoder(res.Body).Decode(&made); err != nil {
+		t.Fatal(err)
+	}
+	s.stop(t, syscall.SIGINT)
+
+	// Each start sets or removes the token of the environment, and only that.
+	for _, value := range []string{"0123456789abcdef0123456789abcdef-token", ""} {
+		c.setenv("WITT_API_TOKEN", value)
+		s = c.serve("--addr", "127.0.0.1:0")
+		status, username := apiUser(t, s.url, made.Token)
+		equal(t, "status", status, 200)
+		equal(t, "token's user", username, "pavel")
+		s.stop(t, syscall.SIGINT)
+	}
+}
+
 func TestServeRefusesBadToken(t *testing.T) {
 	for _, variable := range []string{"WITT_API_TOKEN", "WITT_SYNC_TOKEN"} {
 		for _, token := range []string{"too short", "0123456789abcdef0123456789abcdef with spaces", "0123456789abcdef0123456789abcdéf"} {

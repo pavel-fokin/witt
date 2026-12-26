@@ -65,7 +65,7 @@ variables are for it:
 | `WITT_PUBLIC_HOST`    | The domain name it serves, such as `witt.example.com`   |
 | `WITT_LOGIN_USER`     | Optional: the username for the installation's user      |
 | `WITT_LOGIN_PASSWORD` | Optional: its password, at least 15 characters          |
-| `WITT_API_TOKEN`      | Optional: the token for programs, at least 32 printable ASCII characters without spaces |
+| `WITT_API_TOKEN`      | Optional: a token for programs, at least 32 printable ASCII characters without spaces |
 | `WITT_SYNC_TOKEN`     | Optional: the token for the exchange of events, by the same rules |
 
 `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` go together. They only give
@@ -82,33 +82,39 @@ A hosted server answers only requests whose `Host` is
 limit on attempts, is the last entry of `X-Forwarded-For`, which the
 proxy writes. Answers have `Cache-Control: no-store`.
 
-### The API token
+### API tokens
 
-A program sends the token in every request instead of a session:
+A program sends a token in every request instead of a session:
 
 ```
-Authorization: Bearer <WITT_API_TOKEN>
+Authorization: Bearer <token>
 ```
 
-Make the token random, such as with `openssl rand -hex 32`: wrong tokens
-are not counted, so only its length keeps it from being guessed. There
-is one API token, and it belongs to the user of the installation: a
-request with it acts as that user and sees only that user's notes. If
-`WITT_API_TOKEN` is not set, no API token works. It does not open
-`/api/events`.
+A request with it acts as the user of the token and sees only that user's
+notes. It does not open `/api/events`. There are two kinds:
+
+- Those that a person makes on the page, in Settings, one for each
+  program. Each has a name, the author of what is done with it, and works
+  until the person revokes it. See Tokens.
+- `WITT_API_TOKEN`, which belongs to the user of the installation and has
+  no name. Each start of the server sets it, or removes it when the
+  variable is not set, and leaves the others as they are. Make it random,
+  such as with `openssl rand -hex 32`: wrong tokens are not counted, so
+  only its length keeps it from being guessed.
 
 - A request with an `Authorization` header is judged by that header
   alone, even if it has a session cookie too. If the header is not
-  `Bearer` with the token, the answer is 401 with
+  `Bearer` with a token that works, the answer is 401 with
   `WWW-Authenticate: Bearer realm="witt"`.
 - A request with neither the header nor a session gets 401.
-- The token works only under `/api`, not for the page.
+- A token works only under `/api`, not for the page.
 - It cannot delete or restore a note, see Trash, cannot archive one or
-  change an archived one, see Archive, and has no views, see Views. A note or a revision that
-  it gets is recorded as read, see Reads.
-- Revisions made with the token have the source `api` and an agent
-  without a name as the author. Those made through the page have `web`
-  and the person.
+  change an archived one, see Archive, has no views, see Views, and cannot
+  manage tokens, see Tokens. A note or a revision that it gets is recorded
+  as read, see Reads.
+- Revisions made with a token have the source `api` and as the author an
+  agent with the name of the token, if it has one. Those made through the
+  page have `web` and the person.
 - A write request whose `Origin` or `Sec-Fetch-Site` header says it
   comes from another site gets 403. A program should send neither.
 
@@ -195,14 +201,15 @@ A summary in the trash has one more field, `"deletedAt":
   "number": 2,
   "reason": "why it changed",
   "source": "api",
+  "actor": {"type": "agent", "id": "claude"},
   "createdAt": "2026-12-16T10:15:30.000Z",
   "length": 120
 }
 ```
 
 `reason` is `""` if none was given. `source` is `cli`, `web`, `api`, or
-`""` for revisions made before it was recorded. `length` is that of the
-content, in characters.
+`""` for revisions made before it was recorded. `actor` is as in Events,
+but the person has no `id`. `length` is that of the content, in characters.
 
 `Revision` is a `RevisionSummary` with the note as it was in it:
 `title`, `tags` and `content`.
@@ -234,7 +241,7 @@ written in the content as `#tag`, and a body with them gets 400. Answers
 
 ### `GET /api/notes/{id}`
 
-Returns the `Note`. With the API token that is recorded as a read, see
+Returns the `Note`. With an API token that is recorded as a read, see
 Reads.
 
 ### `PUT /api/notes/{id}`
@@ -301,19 +308,19 @@ Returns an array of `RevisionSummary`, the newest first.
 ### `GET /api/notes/{id}/revisions/{number}`
 
 Returns the `Revision` with that number. To bring it back, `PUT` its
-content. With the API token that is recorded as a read, see Reads.
+content. With an API token that is recorded as a read, see Reads.
 
 ### `GET /api/user`
 
 Returns `{"username": "local", "signOut": false}`, the owner of the notes.
 `signOut` is true for a signed-in session, which `POST /logout` ends,
-and false with the API token and in the desktop app, which has no sign-in.
+and false with an API token and in the desktop app, which has no sign-in.
 
 ## Archive
 
 An archived note is one that the person has put away: it is not in the lists,
 but can be read and found by words. Only the person archives. These
-endpoints are for a signed-in session and the desktop app; with the API token
+endpoints are for a signed-in session and the desktop app; with an API token
 they are a 404. With the token `PUT` and `PATCH` of an archived note answer
 409 and change nothing: ask the person to unarchive it. The page can change
 it, and it stays archived.
@@ -358,13 +365,13 @@ id.
 ## Reads
 
 A read says who had which text of a note, and through what. It changes
-nothing of the note. It is recorded when the API token gets a note or a
+nothing of the note. It is recorded when an API token gets a note or a
 revision, when `witt read` prints one (see `cli.md`), and when the page
 says that the person has read one. A read that cannot be recorded within
 half a second is left out, and the note is given all the same.
 
 Like the trash, these endpoints are for a session and the desktop app.
-With the API token they are a 404.
+With an API token they are a 404.
 
 ### `POST /api/notes/{id}/reads`
 
@@ -402,7 +409,7 @@ witt has is not marked: nobody knows whether it was read.
 
 A view is a choice of tags with a name. The page shows in it the notes
 that have all of them. Like the trash, these endpoints are for a session
-and the desktop app. With the API token they are a 404.
+and the desktop app. With an API token they are a 404.
 
 ```json
 {"id": "0198f0c2-7d1e-7c3a-9a55-0f6f3c1b2a90", "name": "Work", "tags": ["witt", "idea"]}
@@ -435,11 +442,52 @@ Deletes a view. Its notes and their tags stay as they are. Answers 204
 with no body, also for one that is deleted already, or 404 if there never
 was one with the id.
 
+## Tokens
+
+The person makes and revokes API tokens on the page. Only a session has
+these: with an API token, and in the desktop app, they are not there (404).
+
+### `GET /api/tokens`
+
+Returns the tokens of the person, the newest first:
+
+```json
+{
+  "tokens": [
+    {
+      "id": "0193cf5a-7d3e-7c1a-9b61-2f6f1f0a4c11",
+      "name": "claude",
+      "hint": "M2KD",
+      "createdAt": "2026-12-16T10:15:30.000Z",
+      "usedAt": "2026-12-16T11:00:00.000Z"
+    }
+  ],
+  "server": false
+}
+```
+
+`hint` is the last characters of the token. `usedAt` is when it was last
+used, to the minute, and is left out if it never was. `server` is true if
+the person has `WITT_API_TOKEN` too, which is not in `tokens`.
+
+### `POST /api/tokens`
+
+Makes a token from `{"name": "claude"}`. A name has 1 to 64 lowercase
+letters, digits or hyphens, and two tokens may have the same, so that a new
+one can take the place of an old one without a break. Answers 201 with the
+token as in the list and `"token": "witt_..."`, the token itself. witt keeps
+only its hash, so no other answer has it.
+
+### `DELETE /api/tokens/{id}`
+
+Revokes the token: the next request with it gets 401. What was done with it
+keeps its name. Answers 204 with no body, or 404 for no such token.
+
 ## Events
 
 What the notes and the views are follows from a log of events (see `cli.md`). Another
 witt exchanges its events with the hosted server here. Only the sync
-token opens these endpoints, not the API token or a session, and only the
+token opens these endpoints, not an API token or a session, and only the
 hosted server has them.
 
 The server puts the events of a user in one order: each gets a number,
@@ -479,8 +527,8 @@ a view in the order of the server tells what it is. `source` is `cli`, `web`, `a
 | `actor`                                 | Who                             |
 | --------------------------------------- | ------------------------------- |
 | `{"type": "user", "id": "<uuid>"}`      | The person                      |
-| `{"type": "agent", "id": "<name>"}`     | An agent that ran the CLI       |
-| `{"type": "agent"}`                     | A program with the API token    |
+| `{"type": "agent", "id": "<name>"}`     | An agent that ran the CLI, or a program with a token of that name |
+| `{"type": "agent"}`                     | A program with `WITT_API_TOKEN` |
 | `{"type": "witt"}`                      | witt itself, for what sync makes |
 | `{"type": "unknown"}`                   | Not known                       |
 
