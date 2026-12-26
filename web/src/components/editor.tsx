@@ -170,7 +170,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
                 label="Done"
                 disabled={finishing}
                 onClick={() => finish()}
-                className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-accent text-bg transition-colors hover:bg-accent/85 disabled:opacity-50 pointer-fine:size-8"
+                className="flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-accent text-bg transition-colors hover:bg-accent/85 not-disabled:active:bg-accent/70 active:duration-0 disabled:opacity-50 pointer-fine:size-8"
               >
                 <Icon d={check} className="size-5 pointer-fine:size-4" />
               </IconButton>
