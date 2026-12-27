@@ -1,6 +1,6 @@
 /** The agents that do the tasks: the sets to choose from, and how each agent is run. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { globSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -14,14 +14,19 @@ const opus: Agent = { agent: "claude", model: "claude-opus-5-6", effort: "medium
  */
 export const sets: Record<string, Agent[]> = {
   default: [opus],
-  compare: [opus, { agent: "codex", model: "gpt-6.2-sol", effort: "medium" }],
+  compare: [
+    opus,
+    { agent: "codex", model: "gpt-6.2-sol", effort: "medium" },
+    { agent: "agy", model: "gemini-4-neon", effort: "medium" },
+  ],
 };
 
 type Event = Record<string, any>;
 type Command = {
   /** Has to leave out the person's instructions, plugins and memory: they can tell the agent about witt. */
   args: (prompt: string, model: string, effort: string) => string[];
-  env?: (work: string) => Record<string, string>;
+  /** `user` is an empty folder to use as HOME, for an agent whose options cannot leave out all that is the person's. */
+  env?: (user: string) => Record<string, string>;
   /**
    * Finds the result in the events that the agent has printed. `error` is a failure such as no login or no limit left.
    * Every turn sends the whole conversation again, and each time counts in `tokensIn`, cached or not.
@@ -56,13 +61,13 @@ const commands = {
       // It can write to the notes, as they are in the temporary folder.
       ...["--sandbox", "workspace-write", "--model", model, "--effort", effort],
     ],
-    env: (work) => {
+    env: (user) => {
       // The login is there, and what else is there no option leaves out.
       const CODEX_HOME = process.env.CODEX_HOME ?? join(homedir(), ".codex");
       const own = globSync(["AGENTS*.md", "skills/[!.]*"], { cwd: CODEX_HOME });
       if (own.length > 0) throw new Error(`codex would read ${own.join(", ")} of ${CODEX_HOME}, move them away for the test`);
       // Another HOME hides the skills of ~/.agents.
-      return { HOME: work, CODEX_HOME };
+      return { HOME: user, CODEX_HOME };
     },
     read: (events) => {
       const usage = events.find((event) => event.type === "turn.completed")?.usage;
@@ -74,6 +79,32 @@ const commands = {
       };
     },
   },
+  agy: {
+    // On a shared server the commands would not run in the environment of the test.
+    // Only commands are allowed, but it can still search the web, unlike the others.
+    args: (prompt, model, effort) => [
+      ...["--print", prompt, "--output-format", "stream-json", "--no-server", "--sandbox"],
+      ...["--settings", JSON.stringify({ permissions: { allow: ["command(*)"] } }), "--model", `${model}-${effort}`],
+    ],
+    env: (user) => {
+      // The login is in the keychain of the Mac. agy looks there only if `antigravity-unified-session` exists, even empty.
+      mkdirSync(join(user, "Library"));
+      symlinkSync(join(homedir(), "Library", "Keychains"), join(user, "Library", "Keychains"));
+      mkdirSync(join(user, ".gemini"));
+      writeFileSync(join(user, ".gemini", "antigravity-unified-session"), "");
+      return { HOME: user, AGY_CLI_DISABLE_AUTO_UPDATE: "true" };
+    },
+    read: (events) => {
+      const result = events.find((event) => event.event === "result")?.result;
+      if (!result) return {};
+      return {
+        answer: result.response,
+        error: result.status === "SUCCESS" ? undefined : result.error || result.status || "unknown error",
+        tokensIn: result.usage && result.usage.input_tokens + result.usage.cache_read_tokens,
+        tokensOut: result.usage?.output_tokens,
+      };
+    },
+  },
 } satisfies Record<string, Command>;
 
 const minutes = 5;
@@ -82,7 +113,7 @@ const minutes = 5;
 export function run(
   { agent, model, effort }: Agent,
   prompt: string,
-  { bin, home, work, log }: { bin: string; home: string; work: string; log: string },
+  { bin, home, user, work, log }: { bin: string; home: string; user: string; work: string; log: string },
 ) {
   const { args, env, read }: Command = commands[agent];
   const { HOME, USER, TMPDIR, PATH, LANG = "en_US.UTF-8" } = process.env;
@@ -91,7 +122,7 @@ export function run(
   const { stdout, stderr, error } = spawnSync(agent, args(prompt, model, effort), {
     cwd: work,
     // WITT_HOME keeps the person's notes safe if the agent finds another witt. ZDOTDIR keeps their .zshrc from putting it first.
-    env: { HOME, USER, TMPDIR, LANG, SHELL: "/bin/zsh", ZDOTDIR: work, PATH: `${bin}:${PATH}`, WITT_HOME: home, ...env?.(work) },
+    env: { HOME, USER, TMPDIR, LANG, SHELL: "/bin/zsh", ZDOTDIR: work, PATH: `${bin}:${PATH}`, WITT_HOME: home, ...env?.(user) },
     stdio: ["ignore", "pipe", "pipe"],
     encoding: "utf8",
     maxBuffer: Infinity,
