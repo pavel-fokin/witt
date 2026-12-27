@@ -4,11 +4,17 @@ import { createHash } from "node:crypto";
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 const root = join(import.meta.dirname, "..");
 const results = join(import.meta.dirname, "results");
 const minutes = 5;
+/** Fixed, so that the person's settings do not change the result. */
+const model = "claude-opus-5-6";
+const effort = "medium";
+/** How many times each task is done. */
+const runs = Number(process.env.AX_RUNS ?? 1);
+if (!Number.isInteger(runs) || runs < 1) throw new Error("the number of runs comes first, as in `just ax 5 change-line`");
 
 /** What the agent is told about witt, as a line in the instructions of a project would. */
 const purpose = "Заметки о проекте и личные заметки лежат в witt, это команда в терминале. Как ей пользоваться, покажет `witt help`.";
@@ -25,57 +31,60 @@ type World = {
 };
 
 /** Runs `check` as a test with the notes of `notes/`. A run is recorded whether or not it passes. */
-export const task = (name: string, check: (world: World) => void) =>
-  test(name, (t) => {
-    const temp = mkdtempSync(join(tmpdir(), "witt-ax-"));
-    t.after(() => rmSync(temp, { recursive: true, force: true }));
-    const saved = join(results, `${new Date().toISOString().replaceAll(":", "-")} ${name}`);
-    mkdirSync(saved, { recursive: true });
-    const [bin, home, work] = [join(temp, "bin"), join(temp, "home"), join(temp, "work")];
-    for (const folder of [bin, home, work]) mkdirSync(folder);
-    const real = join(temp, "witt");
-    // The same code gives the same binary, so its hash tells apart versions that are not committed.
-    execFileSync("go", ["build", "-trimpath", "-buildvcs=false", "-o", real, "./cmd/witt"], { cwd: root, stdio: "inherit" });
-    const commit = execFileSync("git", ["describe", "--always", "--dirty"], { cwd: root, encoding: "utf8" }).trim();
-    const build = createHash("sha256").update(readFileSync(real)).digest("hex").slice(0, 8);
-    // The agent can look into the wrapper, so nothing in it leads to this repository.
-    const [wrapper, calls] = [join(temp, "wrapper.ts"), join(temp, "calls.jsonl")];
-    copyFileSync(join(import.meta.dirname, "wrapper.ts"), wrapper);
-    writeFileSync(calls, "");
-    const wrapped = [process.execPath, wrapper, real, home, calls];
-    writeFileSync(join(bin, "witt"), `#!/bin/sh\nexec ${wrapped.map((part) => `'${part}'`).join(" ")} "$@"\n`, { mode: 0o755 });
+export function task(name: string, check: (world: World) => void) {
+  for (let i = 0; i < runs; i++) test(name, (t) => run(name, check, t));
+}
 
-    const witt = (args: string[], input?: string) =>
-      execFileSync(real, args, { env: { PATH: process.env.PATH, HOME: home, WITT_HOME: home }, input, encoding: "utf8" }).trim();
-    const names = new Map<string, string>();
-    for (const file of readdirSync(join(import.meta.dirname, "notes"))) {
-      names.set(witt(["create"], readFileSync(join(import.meta.dirname, "notes", file), "utf8")), basename(file, ".md"));
-    }
-    const notes = (): Notes =>
-      Object.fromEntries(
-        witt(["search"])
-          .split("\n")
-          .map((line) => line.split("\t")[0])
-          .map((id) => [names.get(id) ?? id, witt(["read", id]).replace(/^---\n.*?\n---\n\n/s, "")]),
-      );
+function run(name: string, check: (world: World) => void, t: TestContext) {
+  const temp = mkdtempSync(join(tmpdir(), "witt-ax-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const saved = join(results, `${new Date().toISOString().replaceAll(":", "-")} ${name}`);
+  mkdirSync(saved, { recursive: true });
+  const [bin, home, work] = [join(temp, "bin"), join(temp, "home"), join(temp, "work")];
+  for (const folder of [bin, home, work]) mkdirSync(folder);
+  const real = join(temp, "witt");
+  // The same code and built page give the same binary, so its hash tells apart versions that are not committed.
+  execFileSync("go", ["build", "-trimpath", "-buildvcs=false", "-o", real, "./cmd/witt"], { cwd: root, stdio: "inherit" });
+  const commit = execFileSync("git", ["describe", "--always", "--dirty"], { cwd: root, encoding: "utf8" }).trim();
+  const build = createHash("sha256").update(readFileSync(real)).digest("hex").slice(0, 8);
+  // The agent can look into the wrapper, so nothing in it leads to this repository.
+  const [wrapper, calls] = [join(temp, "wrapper.ts"), join(temp, "calls.jsonl")];
+  copyFileSync(join(import.meta.dirname, "wrapper.ts"), wrapper);
+  writeFileSync(calls, "");
+  const wrapped = [process.execPath, wrapper, real, home, calls];
+  writeFileSync(join(bin, "witt"), `#!/bin/sh\nexec ${wrapped.map((part) => `'${part}'`).join(" ")} "$@"\n`, { mode: 0o755 });
 
-    const before = notes();
-    let report: ReturnType<typeof claude> | undefined;
-    const ask = (request: string) => {
-      report = claude(`${purpose}\n\n${request}`, { bin, home, work, log: join(saved, "log.jsonl") });
-      if (report.timedOut) throw new Error(`the agent did not finish in ${minutes} minutes`);
-      if (!readFileSync(calls, "utf8")) throw new Error("the agent did not call the witt of the test");
-      return report.answer;
-    };
-    let passed = false;
-    try {
-      check({ before, notes, ask });
-      passed = true;
-    } finally {
-      copyFileSync(calls, join(saved, "calls.jsonl"));
-      if (report) record({ task: name, commit, build, passed }, report, saved, before, notes());
-    }
-  });
+  const witt = (args: string[], input?: string) =>
+    execFileSync(real, args, { env: { PATH: process.env.PATH, HOME: home, WITT_HOME: home }, input, encoding: "utf8" }).trim();
+  const names = new Map<string, string>();
+  for (const file of readdirSync(join(import.meta.dirname, "notes"))) {
+    names.set(witt(["create"], readFileSync(join(import.meta.dirname, "notes", file), "utf8")), basename(file, ".md"));
+  }
+  const notes = (): Notes =>
+    Object.fromEntries(
+      witt(["search"])
+        .split("\n")
+        .map((line) => line.split("\t")[0])
+        .map((id) => [names.get(id) ?? id, witt(["read", id]).replace(/^---\n.*?\n---\n\n/s, "")]),
+    );
+
+  const before = notes();
+  let report: ReturnType<typeof claude> | undefined;
+  const ask = (request: string) => {
+    report = claude(`${purpose}\n\n${request}`, { bin, home, work, log: join(saved, "log.jsonl") });
+    if (report.timedOut) throw new Error(`the agent did not finish in ${minutes} minutes`);
+    if (!readFileSync(calls, "utf8")) throw new Error("the agent did not call the witt of the test");
+    return report.answer;
+  };
+  let passed = false;
+  try {
+    check({ before, notes, ask });
+    passed = true;
+  } finally {
+    copyFileSync(calls, join(saved, "calls.jsonl"));
+    if (report) record({ task: name, commit, build, passed }, report, saved, before, notes());
+  }
+}
 
 /** Runs Claude Code without the person's instructions, plugins and memory. */
 function claude(prompt: string, { bin, home, work, log }: { bin: string; home: string; work: string; log: string }) {
@@ -85,6 +94,7 @@ function claude(prompt: string, { bin, home, work, log }: { bin: string; home: s
     [
       ...["-p", prompt, "--safe-mode", "--no-session-persistence", "--output-format", "stream-json", "--verbose"],
       ...["--permission-mode", "acceptEdits", "--allowedTools", "Bash", "--tools", "Bash,Read,Edit,Write"],
+      ...["--model", model, "--effort", effort],
     ],
     {
       cwd: work,
@@ -110,6 +120,7 @@ function claude(prompt: string, { bin, home, work, log }: { bin: string; home: s
     agent: "claude",
     agentVersion: init?.claude_code_version as string | undefined,
     model: init?.model as string | undefined,
+    effort,
     answer: (result?.result ?? "") as string,
     timedOut,
     // Every turn sends the whole conversation again, and each time counts.
@@ -118,6 +129,9 @@ function claude(prompt: string, { bin, home, work, log }: { bin: string; home: s
     seconds: result ? Math.round(result.duration_ms / 1000) : minutes * 60,
   };
 }
+
+/** A line of `runs.jsonl`. */
+export type Row = ReturnType<typeof record>;
 
 /** Adds the run to `runs.jsonl` and shows it. */
 function record(
@@ -146,7 +160,7 @@ function record(
   const changes = spawnSync("diff", ["-ruN", "before", "after"], { cwd: saved, encoding: "utf8" }).stdout;
   console.log(
     [
-      `\n${row.passed ? "✓" : "✗"} ${row.task} (${row.agent} ${row.agentVersion}, ${row.model}, witt ${row.commit} ${row.build})`,
+      `\n${row.passed ? "✓" : "✗"} ${row.task} (${row.agent} ${row.agentVersion}, ${row.model} ${row.effort}, witt ${row.commit} ${row.build})`,
       ...calls.map(({ args, status, bytes }) => `  ${status === 0 ? " " : "✗"} witt ${args.join(" ")}  ${bytes} B`),
       `  calls ${row.calls}, failed ${row.failed}, printed ${row.printed} B, tokens ${row.tokensIn} in ${row.tokensOut} out, ${row.seconds} s`,
       `\n${answer}`,
@@ -154,4 +168,5 @@ function record(
       `log: ${saved}`,
     ].join("\n"),
   );
+  return row;
 }
