@@ -54,3 +54,8 @@ test:
 # Checks the page in Chrome, which must be installed. Apart from `test`, as it is slower.
 test-web: web
     cd web && npm test
+
+# Gives Claude tasks with the CLI on notes that are thrown away, and shows its calls, changes and tokens. Apart from
+# `test`, as it uses the person's own limit of Claude. The runs are kept in ax/results.
+ax:
+    node --test ax/*.test.ts
