@@ -282,7 +282,8 @@ would change nothing. Leave `tags` out of the body.
 The edits follow the same rules as `witt patch` (see `cli.md`): they run
 in order, in one transaction. Each replace requires exactly one match.
 An invalid edit answers 400 with its number (starting at 1) and the
-reason; a patch that would leave an empty note also answers 400.
+reason, and an example of `edits` if they have the wrong form; a patch
+that would leave an empty note also answers 400.
 Nothing is saved if any edit fails.
 
 Answers 200 with the id, revision, content hash, whether the note

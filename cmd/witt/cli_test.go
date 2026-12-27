@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pavel-fokin/witt/internal/core"
 )
 
 // These tests check the witt command against docs/cli.md. They run it as a
@@ -209,6 +211,27 @@ func TestPatchRefusesInvalidEditsWithoutChangingNote(t *testing.T) {
 	contains(t, message, "not found")
 	equal(t, "note after failed patch", c.read(id), before)
 	equal(t, "history", len(strings.Split(strings.TrimSpace(c.witt("", "history", id)), "\n")), 1)
+}
+
+func TestPatchShowsTheFormOfTheEdits(t *testing.T) {
+	c := newCLI(t)
+	contains(t, c.witt("", "help"), core.EditsHint)
+	id := c.create("text that is in the note once\n")
+	for _, input := range []string{
+		"not JSON", "{}", "null", "[]",
+		`[{"old":"a","new":"b"}]`,
+		`[{"op":"change"}]`,
+		`[{"op":"replace","old_text":"a"}]`,
+		`[{"op":"append"}]`,
+	} {
+		contains(t, c.refuses(input, "patch", id), core.EditsHint)
+	}
+	// The form is right, the text is not.
+	lacks(t, c.refuses(`[{"op":"replace","old_text":"missing","new_text":"b"}]`, "patch", id), core.EditsHint)
+
+	_, example, _ := strings.Cut(core.EditsHint, "\n")
+	c.witt(example, "patch", id)
+	equal(t, "note", c.read(id), "---\nid: "+id+"\n---\n\na new first line\nits replacement\na new last line\n")
 }
 
 func TestPatchNoChangeAndDeletion(t *testing.T) {

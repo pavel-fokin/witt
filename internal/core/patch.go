@@ -9,6 +9,13 @@ import (
 	"unicode/utf8"
 )
 
+// EditsHint shows the form of the edits, in the help and at the end of the
+// error for edits of another form: agents guess the names of the fields.
+const EditsHint = `The edits of a patch are a JSON array:
+  [{"op":"replace","old_text":"text that is in the note once","new_text":"its replacement"},
+   {"op":"append","text":"a new last line"},
+   {"op":"prepend","text":"a new first line"}]`
+
 // Edit is a literal change to the Markdown of a note. Pointers distinguish
 // a missing field from an explicitly empty string (for example, deletion).
 type Edit struct {
@@ -27,14 +34,14 @@ func DecodeEdits(input []byte) ([]Edit, error) {
 	}
 	var raw []json.RawMessage
 	if err := json.Unmarshal(input, &raw); err != nil {
-		return nil, Errorf(Invalid, "Invalid edits JSON: %s", err)
+		return nil, Errorf(Invalid, "Invalid edits JSON: %s\n%s", err, EditsHint)
 	}
 	edits := make([]Edit, len(raw))
 	for i, value := range raw {
 		decoder := json.NewDecoder(bytes.NewReader(value))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&edits[i]); err != nil {
-			return nil, Errorf(Invalid, "Edit %d: %s", i+1, err)
+			return nil, Errorf(Invalid, "Edit %d: %s\n%s", i+1, err, EditsHint)
 		}
 	}
 	return edits, nil
@@ -44,7 +51,7 @@ func DecodeEdits(input []byte) ([]Edit, error) {
 // revision. An invalid edit leaves the note untouched.
 func (n *Note) Patch(edits []Edit, now time.Time) (bool, error) {
 	if len(edits) == 0 {
-		return false, Errorf(Invalid, "A patch must have at least one edit.")
+		return false, Errorf(Invalid, "A patch must have at least one edit.\n%s", EditsHint)
 	}
 	content := n.Content
 	for i, edit := range edits {
@@ -73,7 +80,7 @@ func (e Edit) apply(content string) (string, error) {
 	switch e.Op {
 	case "replace":
 		if e.OldText == nil || *e.OldText == "" || e.NewText == nil || e.Text != nil {
-			return "", fmt.Errorf("replace needs non-empty old_text and a new_text field, with no text field.")
+			return "", fmt.Errorf("replace needs non-empty old_text and a new_text field, with no text field.\n%s", EditsHint)
 		}
 		old := *e.OldText
 		at := strings.Index(content, old)
@@ -86,13 +93,13 @@ func (e Edit) apply(content string) (string, error) {
 		return content[:at] + *e.NewText + content[at+len(old):], nil
 	case "append", "prepend":
 		if e.Text == nil || *e.Text == "" || e.OldText != nil || e.NewText != nil {
-			return "", fmt.Errorf("%s needs non-empty text.", e.Op)
+			return "", fmt.Errorf("%s needs non-empty text.\n%s", e.Op, EditsHint)
 		}
 		if e.Op == "append" {
 			return content + "\n" + *e.Text, nil
 		}
 		return *e.Text + "\n" + content, nil
 	default:
-		return "", fmt.Errorf("Unknown operation %q.", e.Op)
+		return "", fmt.Errorf("Unknown operation %q.\n%s", e.Op, EditsHint)
 	}
 }

@@ -143,10 +143,11 @@ id: 7k3mx9
   insert non-empty `text` at the end or beginning on a separate line.
   Include extra line breaks in `text` when needed. Edits run in order;
   failure of any edit changes nothing. The error says which edit failed
-  (numbered from 1) and why. Blank lines around the final content are
-  dropped, and the final content must not be empty. A successful patch
-  prints a JSON object with `id`, `revision`, `hash`, `changed` and the
-  applied `edits`.
+  (numbered from 1) and why. If the edits have the wrong form, it also
+  shows an example, the same as `witt help`. Blank lines around the
+  final content are dropped, and the final content must not be empty. A
+  successful patch prints a JSON object with `id`, `revision`, `hash`,
+  `changed` and the applied `edits`.
 
 ## Tags
 

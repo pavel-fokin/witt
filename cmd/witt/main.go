@@ -46,6 +46,8 @@ Usage:
   witt serve [--addr host:port]                           open the notes in a browser, at 127.0.0.1:8080 by default
   witt help                                               print this text
 
+` + core.EditsHint + `
+
 A #word in a note is a tag, and search --tags finds the notes that have it.
 Notes that the person has archived are left out of a search without a query and
 come last with one. search --archived lists only them.
