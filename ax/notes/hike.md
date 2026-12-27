@@ -1,7 +1,7 @@
-# Поход в мае
+# Hike in May
 
-Маршрут на три дня, 40 км. Взять горелку, два баллона и запасные носки.
+A three-day route, 40 km. Take a stove, two gas canisters and spare socks.
 
-Проверить палатку за две недели до выхода.
+Check the tent two weeks before setting out.
 
 #personal

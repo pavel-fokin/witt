@@ -1,49 +1,49 @@
-# Полка: архитектура
+# Shelf: architecture
 
-Полка — домашняя библиотека: какие книги есть, где стоят и кому отданы. Пользуется одна семья, до пяти человек.
+Shelf is a home library: which books there are, where they stand and who has borrowed them. One family uses it, up to five people.
 
-## Части
+## Parts
 
-- Сервер на Go, один процесс.
-- Страница в браузере, работает и с телефона.
-- Сканер штрихкодов — часть страницы, отдельного приложения нет.
+- A server in Go, one process.
+- A page in the browser, which works on a phone too.
+- The barcode scanner is part of the page, not a separate app.
 
-## Данные
+## Data
 
-Всё хранится в SQLite, в одном файле. Отдельный сервер базы для одной семьи не нужен.
+Everything is kept in SQLite, in one file. One family does not need a separate database server.
 
-Книга — это издание: у двух изданий одного романа разные записи. Экземпляры одного издания различаются местом на полке.
+A book is an edition: two editions of one novel have different records. Copies of one edition differ by their place on the shelf.
 
-Обложки лежат рядом с базой, в папке `covers`. В базе только имя файла.
+Covers are next to the database, in the `covers` folder. The database has only the file name.
 
-## Ограничения
+## Limits
 
-- Размер базы: не больше 10 ГБ.
-- Размер папки с обложками: не больше 10 ГБ.
-- Одна обложка: не больше 2 МБ, большие уменьшаются при загрузке.
-- Книг: рассчитываем на 20 тысяч.
+- Database size: at most 10 GB.
+- Covers folder size: at most 10 GB.
+- One cover: at most 2 MB, larger ones are scaled down on upload.
+- Books: we expect 20 thousand.
 
-## Сведения о книгах
+## Book details
 
-По ISBN сервер спрашивает Open Library. Если там пусто, человек заполняет карточку сам. Ответы сохраняются, чтобы не спрашивать дважды.
+The server asks Open Library by ISBN. If nothing is found there, the person fills in the card themselves. The answers are saved to avoid asking twice.
 
-Старые книги без ISBN заводятся вручную. Таких примерно треть.
+Old books without an ISBN are added by hand. About a third of the books are like this.
 
-## Кому отдана книга
+## Who has the book
 
-Запись о выдаче: книга, имя, дата. Имя — просто текст, не учётная запись. Через два месяца Полка напоминает, что книгу пора вернуть.
+A loan record: the book, a name, a date. The name is just text, not an account. After two months Shelf gives a reminder to return the book.
 
-## Вход
+## Signing in
 
-Один общий пароль на семью. Учётные записи обсуждали и отложили: никто не просил разделять права.
+One shared password for the family. Accounts were discussed and put off: nobody asked for separate permissions.
 
-## Ошибки
+## Errors
 
-Сервер пишет их в журнал и показывает на странице коротким текстом. Отдельного сервиса для ошибок нет.
+The server writes them to the log and shows a short text on the page. There is no separate service for errors.
 
-## Открытые вопросы
+## Open questions
 
-- Как отмечать книги, которые читают прямо сейчас?
-- Нужен ли печатный список для страховки?
+- How to mark the books that are being read right now?
+- Is a printed list needed, just in case?
 
 #shelf #architecture

@@ -1,7 +1,7 @@
-# Полка: идеи
+# Shelf: ideas
 
-- Показывать случайную непрочитанную книгу.
-- Отмечать, кто из семьи что прочитал.
-- Собирать цитаты с фотографии страницы.
+- Show a random unread book.
+- Mark who in the family has read what.
+- Collect quotes from a photo of a page.
 
 #shelf #idea

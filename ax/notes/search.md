@@ -1,7 +1,7 @@
-# Полка: поиск
+# Shelf: search
 
-Ищем по названию, автору и месту на полке. Опечатки пока не прощаем.
+We search by title, author and place on the shelf. Typos are not forgiven yet.
 
-Полнотекстовый поиск SQLite справляется: 20 тысяч книг за несколько миллисекунд.
+SQLite full-text search handles it well: 20 thousand books in a few milliseconds.
 
 #shelf

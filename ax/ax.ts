@@ -17,7 +17,7 @@ const runs = Number(process.env.AX_RUNS ?? 1);
 if (!Number.isInteger(runs) || runs < 1) throw new Error("the number of runs comes first, as in `just ax 5 change-line`");
 
 /** What the agent is told about witt, as a line in the instructions of a project would. */
-const purpose = "Заметки о проекте и личные заметки лежат в witt, это команда в терминале. Как ей пользоваться, покажет `witt help`.";
+const purpose = "Notes about the project and personal notes are in witt, a command in the terminal. `witt help` shows how to use it.";
 
 /** The content of each note by its name, or by its id if the agent made it. */
 type Notes = Record<string, string>;

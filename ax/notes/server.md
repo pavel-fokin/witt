@@ -1,9 +1,9 @@
-# Полка: домашний сервер
+# Shelf: home server
 
-Полка работает на мини-компьютере в шкафу, под systemd.
+Shelf runs on a mini computer in the closet, under systemd.
 
-- Обновление: собрать на ноутбуке, скопировать файл, перезапустить службу.
-- Бэкап снимается каждую ночь в три часа и уходит на диск у родителей. Каждый живёт 35 дней, потом удаляется.
-- Снаружи дома Полка доступна только через VPN.
+- Update: build on the laptop, copy the file, restart the service.
+- A backup is taken every night at three and goes to a disk at our parents' place. Each one lives for 35 days, then it is deleted.
+- From outside the home, Shelf is available only over VPN.
 
 #shelf #ops
