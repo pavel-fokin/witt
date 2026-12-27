@@ -55,7 +55,12 @@ test:
 test-web: web
     cd web && npm test
 
-# Gives Claude tasks with the CLI on notes that are thrown away, and shows its calls, changes and tokens. Apart from
-# `test`, as it uses the person's own limit of Claude. The runs are kept in ax/results.
-ax:
-    node --test ax/*.test.ts
+# To repeat one task: `just ax 5 change-line`. The runs are kept in ax/results. Apart from `test`, as it uses the person's
+# own limit of Claude.
+# Gives Claude tasks with the CLI on notes that are thrown away, and shows its calls, changes and tokens.
+ax runs="1" task="*":
+    AX_RUNS={{runs}} node --test ax/{{task}}.test.ts
+
+# Compares the recorded runs between builds of witt.
+ax-summary:
+    node ax/summary.ts
