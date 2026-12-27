@@ -41,8 +41,8 @@ function attempt(name: string, agent: Agent, check: (world: World) => void, t: T
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const saved = join(results, `${new Date().toISOString().replaceAll(":", "-")} ${t.name}`);
   mkdirSync(saved, { recursive: true });
-  const [bin, home, work] = [join(temp, "bin"), join(temp, "home"), join(temp, "work")];
-  for (const folder of [bin, home, work]) mkdirSync(folder);
+  const [bin, home, user, work] = ["bin", "home", "user", "work"].map((folder) => join(temp, folder));
+  for (const folder of [bin, home, user, work]) mkdirSync(folder);
   const real = join(temp, "witt");
   // The same code and built page give the same binary, so its hash tells apart versions that are not committed.
   execFileSync("go", ["build", "-trimpath", "-buildvcs=false", "-o", real, "./cmd/witt"], { cwd: root, stdio: "inherit" });
@@ -72,7 +72,7 @@ function attempt(name: string, agent: Agent, check: (world: World) => void, t: T
   const before = notes();
   let report: ReturnType<typeof run> | undefined;
   const ask = (request: string) => {
-    report = run(agent, `${purpose}\n\n${request}`, { bin, home, work, log: join(saved, "log.jsonl") });
+    report = run(agent, `${purpose}\n\n${request}`, { bin, home, user, work, log: join(saved, "log.jsonl") });
     if (report.timedOut) throw new Error(`the agent did not finish in ${report.seconds} seconds`);
     if (!readFileSync(calls, "utf8")) throw new Error("the agent did not call the witt of the test");
     return report.answer;
