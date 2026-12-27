@@ -55,12 +55,15 @@ test:
 test-web: web
     cd web && npm test
 
-# To repeat one task: `just ax 5 change-line`. The runs are kept in ax/results. Apart from `test`, as it uses the person's
-# own limit of Claude.
-# Gives Claude tasks with the CLI on notes that are thrown away, and shows its calls, changes and tokens.
-ax runs="1" task="*":
-    AX_RUNS={{runs}} node --test ax/{{task}}.test.ts
+# A set of agents from ax/agents.ts.
+agents := "default"
 
-# Compares the recorded runs between builds of witt.
+# To repeat one task: `just ax 5 change-line`, and with other agents: `just agents=compare ax 5 change-line`. The runs are
+# kept in ax/results. Apart from `test`, as it uses the person's own limits.
+# Gives agents tasks with the CLI on notes that are thrown away, and shows their calls, changes and tokens.
+ax runs="1" task="*":
+    AX_AGENTS={{quote(agents)}} AX_RUNS={{runs}} node --test ax/{{task}}.test.ts
+
+# Compares the recorded runs between agents and builds of witt.
 ax-summary:
     node ax/summary.ts
