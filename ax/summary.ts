@@ -1,5 +1,5 @@
 /**
- * Shows the runs of `runs.jsonl` by task and build of witt: the median, and the least and the most. It does not know when
+ * Shows the runs of `runs.jsonl` by task, agent and build of witt: the median, and the least and the most. It does not know when
  * a task or its notes changed: remove `runs.jsonl` then.
  */
 import { readFileSync } from "node:fs";
