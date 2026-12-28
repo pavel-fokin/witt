@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useNavigate } from "react-router";
 import type { Note } from "../api";
 import type { Caret } from "../caret";
 import { tagLine } from "../drafts";
@@ -36,7 +37,8 @@ type EditorProps = {
  * was saved. In markdown that is `caret`, where the person was reading before.
  */
 export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
-  const { text, tags, unsaved, id, saved, problem, change, save } = saving;
+  const { text, tags, unsaved, id, saved, problem, change, drop, save, remove } = saving;
+  const navigate = useNavigate();
   const [finishing, setFinishing] = useState(false);
   const [linking, setLinking] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -71,6 +73,26 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
     lockText(false);
     setFinishing(false);
     if (result.ok) onDone(markdown ? caret : caretInText(), result.note ?? saved);
+  };
+
+  const deleteEmpty = async () => {
+    // What is typed meanwhile, or while the list loads, would go with the note.
+    setFinishing(true);
+    lockText(true);
+    if (await remove()) {
+      // The person may have left for another page.
+      if (root.current) navigate("/");
+      return;
+    }
+
+    lockText(false);
+    setFinishing(false);
+  };
+
+  /** Leaves the edit for the note as it is saved. */
+  const restore = () => {
+    drop();
+    onDone(caret, saved);
   };
 
   const onFinish = useEffectEvent(() => finish());
@@ -203,7 +225,19 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
                 </div>
               </>
             ) : (
-              <p className="font-medium text-accent">{problem.message}</p>
+              <>
+                <p className="flex-1 basis-60 font-medium text-accent">{problem.message}</p>
+                {problem.empty && (
+                  <div className="flex flex-wrap gap-1">
+                    <Button variant="ghost" disabled={finishing} onClick={restore}>
+                      Restore text
+                    </Button>
+                    <Button variant="secondary" disabled={finishing} onClick={deleteEmpty}>
+                      Delete note
+                    </Button>
+                  </div>
+                )}
+              </>
             )}
             {/* Done leads nowhere now, and the header of a phone has no way back. The text waits in the draft. */}
             <div className="-ml-3 flex basis-full md:hidden">

@@ -249,7 +249,7 @@ test("a tag chosen during an edit that cannot be saved changes nothing", async (
   await moreTags().click();
   await tag("refused").click();
 
-  await page.getByRole("alert").filter({ hasText: "A note cannot be empty." }).waitFor();
+  await page.getByRole("alert").filter({ hasText: "This note is empty. Delete it?" }).waitFor();
   assert.equal(page.url(), `${site}/notes/${id}`);
   assert.equal(await tag("All notes").getAttribute("aria-current"), "true");
   assert.equal(await tag("refused").getAttribute("aria-current"), null);

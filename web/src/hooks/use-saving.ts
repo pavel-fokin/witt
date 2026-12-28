@@ -1,12 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useBlocker } from "react-router";
-import { createNote, getNote, HttpError, updateNote, type Note } from "../api";
+import { createNote, deleteNote, getNote, HttpError, sayWhy, updateNote, type Note } from "../api";
 import { isChanged, readDraft, removeDraft, tagLine, writeDraft, type Draft } from "../drafts";
 import { keepLoaded } from "../loaders";
 import { markSeen } from "../seen";
 
-/** Why the last save failed. After a conflict the person has to choose. */
-export type Problem = { conflict: true } | { conflict: false; message: string };
+/** Why the last save failed. After a conflict, or with no text left, the person has to choose. */
+export type Problem = { conflict: true } | { conflict: false; message: string; empty?: boolean };
 
 const draftOf = (note?: Note, tags?: string[]): Draft => readDraft(note) ?? { text: { content: note?.content ?? tagLine(tags) }, base: note, tags };
 
@@ -74,7 +74,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     }
 
     if (text.content.trim() === "") {
-      setProblem({ conflict: false, message: "A note cannot be empty." });
+      setProblem({ conflict: false, message: "This note is empty. Delete it?", empty: true });
       return { ok: false };
     }
 
@@ -113,6 +113,22 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     return result;
   };
 
+  /** Moves the note to the trash as it was last saved, and gives whether it is there. */
+  const remove = async () => {
+    try {
+      await deleteNote(live.current.base!.id);
+    } catch (error) {
+      // Deleted already, as in another tab.
+      if (!(error instanceof HttpError && error.status === 404)) {
+        setProblem({ conflict: false, message: sayWhy(error, "Nothing was deleted."), empty: true });
+        return false;
+      }
+    }
+
+    drop();
+    return true;
+  };
+
   // A failed save holds the person once, to show why. They can still leave: the draft waits for them.
   const blocker = useBlocker(() => isChanged(live.current) && !problem);
   const saveAndGo = useEffectEvent(async () => {
@@ -141,7 +157,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     };
   }, []);
 
-  return { text: draft.text, base: draft.base, tags: draft.tags, unsaved: isChanged(draft), id: draft.base?.id, saved, problem, start, tick, drop, change, save };
+  return { text: draft.text, base: draft.base, tags: draft.tags, unsaved: isChanged(draft), id: draft.base?.id, saved, problem, start, tick, drop, change, save, remove };
 }
 
 export type Saving = ReturnType<typeof useSaving>;
