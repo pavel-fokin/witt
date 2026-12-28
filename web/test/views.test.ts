@@ -257,6 +257,30 @@ test("a view is renamed and deleted from its menu, and Undo brings it back to it
   }
 });
 
+test("on a phone the search stays in place as tags are chosen, and only the dialog of a new view says what a view is", async () => {
+  fill([[2, "steady calm"]]);
+  await make(["Steady", "steady"]);
+  await phone();
+  await page.goto(site);
+  await heading("All notes").waitFor();
+  const search = page.locator("main header").getByRole("button", { name: "Search" });
+  const before = await boxOf(search);
+  const told = page.getByRole("dialog").getByText("A view shows all notes with these tags, new ones too.");
+
+  await button().click();
+  await view("Steady").click();
+  await act("Rename view");
+  await nameDialog("Rename view").waitFor();
+  assert.equal(await told.count(), 0);
+  await press("Escape");
+
+  await chip("calm").click();
+  await saveButton().click();
+  await told.waitFor();
+  await press("Escape");
+  assert.deepEqual(await boxOf(search), before);
+});
+
 test("a view without notes stays, and one deleted elsewhere leaves the choice", async () => {
   const ids = fill([[2, "leaving"]]);
   await make(["Leaving", "leaving"]);

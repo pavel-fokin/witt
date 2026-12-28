@@ -84,8 +84,11 @@ const viewLook =
 /** What the dialog asks a name for: a new view of the tags, or with an id one that is there. */
 type Asked = Omit<SavedView, "id"> & { attempt: number; id?: string };
 
-/** Beside the button for a new note: a way to save the chosen tags as a view or, in a view, what can be done to it. */
-export function ViewActions() {
+/**
+ * A way to save the chosen tags as a view or, in a view, what can be done to it. The children, and the button for a new
+ * note, are right of the way to save, so that they stay in place as it comes and goes.
+ */
+export function ViewActions({ children }: { children: React.ReactNode }) {
   const { chosen } = useFilter();
   const { current } = useViews();
   const revalidator = useRevalidator();
@@ -141,6 +144,7 @@ export function ViewActions() {
           Save view
         </Button>
       )}
+      {children}
       <NewNoteLink tags={chosen} />
       {current && (
         <>
@@ -222,6 +226,7 @@ function NameForm({ asked: { id, tags, name: first } }: { asked: Asked }) {
   return (
     <form onSubmit={save}>
       <h1 className="text-lg font-semibold">{id ? "Rename view" : "Save view"}</h1>
+      {!id && <p className="mt-2 text-sm">A view shows all notes with these tags, new ones too.</p>}
       <p className="mt-2 text-sm wrap-anywhere text-muted">
         {tags.map((tag) => `#${tag}`).join(" ")} · {countNotes(withTags(notes, tags).length)}
       </p>
