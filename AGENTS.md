@@ -7,6 +7,16 @@
 - Propose the smallest change that solves the problem. Mention
   extensions only as "if needed later", with what would call for them.
 
+## Project knowledge
+
+The reasons behind witt are kept in witt, not in this repository. Before
+discussing a change to how witt works, read them with the CLI:
+
+- [witt: project](witt://notes/phybad) -- what witt is, its principles and where the rest is
+
+A bug fix or a small change does not need this. If the notes cannot be
+read, say so and go on.
+
 ## Workflow
 
 Work goes in two stages. First discuss: what the problem is, what
