@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Outlet, ScrollRestoration, useRouteError } from "react-router";
+import { KeyboardField } from "./components/keyboard-field";
 import { LoadError } from "./components/load-error";
 import { SearchProvider } from "./components/search";
 import { ChoiceOnArrival, FilterProvider } from "./components/tag-filter";
@@ -21,6 +22,7 @@ export default function App() {
         {/* The list is at one place however the person comes back to it. */}
         <ScrollRestoration getKey={({ pathname, key }) => (pathname === "/" ? pathname : key)} />
         <ChoiceOnArrival />
+        <KeyboardField />
       </FilterProvider>
     </SearchProvider>
   );

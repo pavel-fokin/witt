@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import { compose, Icon } from "../components/icon";
+import { openKeyboard } from "../components/keyboard-field";
 import { NoteList } from "../components/note-list";
 import { column, listColumn, PageHeader, PageTitle } from "../components/page-header";
 import { PanelContext } from "../components/panel";
@@ -51,7 +52,7 @@ export function Home() {
       ) : (
         <div className={`flex flex-1 flex-col items-start gap-4 ${desktop ? column : "px-4 pt-3"}`}>
           <PageTitle>{all.length > 0 ? "All notes are archived" : "No notes yet"}</PageTitle>
-          <Link to="/new" state={{ tags: chosen } satisfies NewNoteState} className={buttonClass("primary")}>
+          <Link to="/new" state={{ tags: chosen } satisfies NewNoteState} onClick={openKeyboard} className={buttonClass("primary")}>
             <Icon d={compose} />
             New note
           </Link>

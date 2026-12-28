@@ -5,6 +5,7 @@ import { useCameFrom, type NewNoteState } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
 import { linkText } from "../note-links";
 import { chevron, compose, Icon } from "./icon";
+import { openKeyboard } from "./keyboard-field";
 import { PanelButton, PanelContext } from "./panel";
 import { isSearchKept } from "./search";
 import { useListName } from "./tag-filter";
@@ -118,7 +119,7 @@ export function WayBack({ short }: { short?: boolean }) {
 /** The new note opens with `tags`, those chosen in the list. */
 export function NewNoteLink({ tags }: NewNoteState) {
   return (
-    <IconButton to="/new" state={{ tags } satisfies NewNoteState} label="New note" className={headerIconClass}>
+    <IconButton to="/new" state={{ tags } satisfies NewNoteState} label="New note" onClick={openKeyboard} className={headerIconClass}>
       <Icon d={compose} />
     </IconButton>
   );
