@@ -1,14 +1,12 @@
 import { NoteRow } from "../components/note-list";
 import { column, PageHeader } from "../components/page-header";
 import { PlaceHeading } from "../components/page-heading";
-import { useDesktop } from "../hooks/use-desktop";
 import { useRoot } from "../loaders";
 import { useChangedSinceRead } from "../seen";
 
 /** The archived notes, the most recently archived first. */
 export function Archive() {
   const { archived } = useRoot();
-  const desktop = useDesktop();
   const isChanged = useChangedSinceRead();
 
   return (
@@ -21,7 +19,7 @@ export function Archive() {
         ) : (
           <ul className="-mx-3">
             {archived.map((note) => (
-              <NoteRow key={note.id} note={note} changed={isChanged(note)} large={!desktop} state={{ archive: true }} />
+              <NoteRow key={note.id} note={note} changed={isChanged(note)} state={{ archive: true }} />
             ))}
           </ul>
         )}

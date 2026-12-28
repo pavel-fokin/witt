@@ -12,11 +12,14 @@
   /* The fonts are Tailwind's system ones: sans for all text, mono for code. No serif, as each browser has another one. */
 
   /*
-   * Sizes are Tailwind's own steps, by role. On touch what is pressed and read most is a step larger than with a mouse.
+   * Sizes are Tailwind's own steps, by role. On touch what is pressed and read most is a step larger than with a mouse,
+   * except the notes in the list: there they are as large as the text of a note on both.
    *
    *   role                                                mouse       touch
-   *   main: rows, buttons, menus, fields                  text-sm     text-base
-   *   second: tags to narrow by, headings of groups       text-xs     text-sm
+   *   notes in the list and the archive, as in a note     text-base   text-base
+   *   headings of the groups of that list                 text-sm     text-sm
+   *   main: other rows, buttons, menus, fields            text-sm     text-base
+   *   second: tags to narrow by, headings of versions     text-xs     text-sm
    *   labels: counts in a chip, dates                     text-xs     text-xs
    *   the name of the list in the header                  text-xl     text-xl
    *   an icon in a row or a button                        size-4      size-5

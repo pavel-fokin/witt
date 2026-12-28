@@ -42,7 +42,7 @@ export function Home() {
           aria-label="Notes"
           className={`flex-1 px-1 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] md:pb-16 ${listColumn} ${tagsRoom} ${docked ? "" : unsyncedRoom}`}
         >
-          <NoteList large={!desktop} />
+          <NoteList />
         </nav>
       ) : (
         <div className={`flex flex-1 flex-col items-start gap-4 ${desktop ? column : "px-4 pt-3"}`}>
