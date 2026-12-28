@@ -62,7 +62,7 @@ test("a tap on a tag opens its list, and two taps beside it still edit", async (
 
   await read(id);
   await links().tap();
-  await page.waitForURL(`${site}/`);
+  await page.waitForURL(`${site}/?tags=tapped`);
   await chip("Remove tapped").waitFor();
 });
 

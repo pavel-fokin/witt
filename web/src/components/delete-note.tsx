@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { useNavigate } from "react-router";
 import { deleteNote, HttpError } from "../api";
+import { useListAddress } from "./tag-filter";
 import { Button, buttonClass } from "./ui/button";
 import { dialogClass } from "./ui/dialog";
 
@@ -8,6 +9,7 @@ import { dialogClass } from "./ui/dialog";
 export function DeleteDialog({ id, onDeleted, ref: dialog }: { id: string; onDeleted: () => void; ref: React.RefObject<HTMLDialogElement | null> }) {
   const titleId = useId();
   const navigate = useNavigate();
+  const list = useListAddress();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -19,7 +21,7 @@ export function DeleteDialog({ id, onDeleted, ref: dialog }: { id: string; onDel
       await deleteNote(id);
       onDeleted();
       dialog.current?.close();
-      navigate("/");
+      navigate(list);
     } catch (failure) {
       setError(failure instanceof HttpError ? failure.message : "Cannot reach the server. Nothing was deleted.");
     } finally {

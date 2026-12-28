@@ -1,26 +1,23 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { useLocation } from "react-router";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useNavigationType, useRevalidator } from "react-router";
 import type { NoteSummary } from "../api";
-import { useArrival } from "../hooks/use-handover";
+import { useArrival, type Handover } from "../hooks/use-handover";
+import { addressOf, keepList, listBefore, tagsIn, untagged } from "../lists";
 import { useRoot } from "../loaders";
 import { placeAmong } from "../views";
 import { cross, Icon } from "./icon";
 import { focusHeading, Heading } from "./page-heading";
 
-/** Stands among the chosen tags for "has no tags". No tag is empty. */
-export const untagged = "";
-
 /**
  * The tags chosen, as they were pressed, and the order in which the row offers tags, which the first chosen one fixes.
- * `made` counts the choices made anew.
+ * `made` counts the choices made anew, and `entry` is the one in the history that this is the choice of.
  */
-type Choice = { chosen: string[]; order: string[]; made: number };
+type Choice = { chosen: string[]; order: string[]; made: number; entry?: string };
 
-type FilterState = Choice & {
-  /** Shows the notes with these tags alone, or without any all notes. */
+type FilterState = Omit<Choice, "entry"> & {
+  /** Goes to the list of the notes with these tags alone, or without any of all notes. */
   choose: (tags: string[]) => void;
-  /** Adds a tag to the chosen ones, or removes it. */
+  /** Adds a tag to the chosen ones, or removes it. It is no step to come back from. */
   toggle: (tag: string) => void;
 };
 
@@ -28,50 +25,83 @@ const Filter = createContext<FilterState>(null!);
 
 export const useFilter = () => useContext(Filter);
 
-/** Keeps the chosen tags while the person goes from note to note. A reload forgets them, so that no note looks lost the next day. */
+const isSame = (one: string[], other: string[]) => one.length === other.length && one.every((tag, place) => tag === other[place]);
+
+/** The chosen tags are those in the address of the list. On any other page they are those of the list that it was opened from. */
 export function FilterProvider({ children }: { children: React.ReactNode }) {
   const { notes } = useRoot();
+  const { pathname, search, hash, key } = useLocation();
+  const stepped = useNavigationType() === "POP";
+  const { choice: how } = useArrival();
+  const navigate = useNavigate();
+  const revalidator = useRevalidator();
   const [choice, setChoice] = useState<Choice>({ chosen: [], order: [], made: 0 });
+  const { chosen, order, made } = choice;
+  const inList = pathname === "/";
+  // The page that a tab starts with has no key of its own, and neither has a place in a note that a footnote leads to.
+  const entry = key === "default" ? pathname + search + hash : key;
+  const loading = useRef(false);
 
-  // A tag that comes to share notes after the choice goes to the end of the row, and nothing else moves.
-  const added = orderFrom(notes, choice.chosen).filter((tag) => !choice.order.includes(tag));
-  if (added.length > 0) setChoice({ ...choice, order: [...choice.order, ...added] });
+  if (choice.entry !== entry) {
+    const next = inList ? tagsIn(search) : stepped ? (listBefore(entry) ?? chosen) : chosen;
 
-  const change = (chosen: string[], order = orderFrom(notes, chosen), made = choice.made) => {
-    setChoice({ chosen, order, made });
-    window.scrollTo(0, 0);
+    if (how === "by chip" || (!how && isSame(next, chosen))) {
+      setChoice({ chosen: next, order: next[0] === chosen[0] ? order : orderFrom(notes, next), made, entry });
+    } else {
+      // The tags of a view stand together at the start of the row, whatever they share.
+      setChoice({ chosen: next, order: [...new Set([...next, ...orderFrom(notes, next)])], made: made + 1, entry });
+    }
+  } else {
+    // A tag that comes to share notes after the choice goes to the end of the row, and nothing else moves.
+    const added = orderFrom(notes, chosen).filter((tag) => !order.includes(tag));
+    if (added.length > 0) setChoice({ ...choice, order: [...order, ...added] });
+  }
+
+  useEffect(() => {
+    if (!inList) keepList(entry, chosen);
+    // The move from list to list has cut short what was loading, as after a view was saved.
+    else if (loading.current) revalidator.revalidate();
+  }, [entry]);
+
+  useEffect(() => {
+    loading.current = inList && revalidator.state === "loading";
+  });
+
+  const go = (tags: string[], how: Handover["choice"], replace: boolean) => {
+    // At once: from list to list nothing is loaded.
+    navigate(addressOf(tags), { replace, state: { choice: how } satisfies Handover, flushSync: true, defaultShouldRevalidate: false });
   };
 
-  // The tags of a view stand together at the start of the row, whatever they share.
-  const choose = (tags: string[]) => change(tags, [...new Set([...tags, ...orderFrom(notes, tags)])], choice.made + 1);
+  // The list that is there already is no step.
+  const choose = (tags: string[]) => go(tags, "anew", inList && isSame(tags, chosen));
+  const toggle = (tag: string) => go(chosen.includes(tag) ? chosen.filter((t) => t !== tag) : [...chosen, tag], "by chip", true);
 
-  const toggle = (tag: string) => {
-    const { chosen, order } = choice;
-    const next = chosen.includes(tag) ? chosen.filter((t) => t !== tag) : [...chosen, tag];
-    change(next, next[0] === chosen[0] ? order : undefined);
-  };
-
-  return <Filter value={{ ...choice, choose, toggle }}>{children}</Filter>;
+  return <Filter value={{ chosen, order, made, choose, toggle }}>{children}</Filter>;
 }
 
 /**
- * Makes a choice that was made on another page. It comes after ScrollRestoration, so the top it goes to wins over the place the list was left at. A step back
- * or a reload makes no choice again.
+ * Shows the list of a new choice from its top. It comes after ScrollRestoration, so the top wins over the place where the list was left before. A step back
+ * or a reload is no choice.
  */
 export function ChoiceOnArrival() {
-  const { choose } = useFilter();
-  const { choose: arrived } = useArrival();
-  const { key } = useLocation();
+  const { choice } = useArrival();
+  const { key, pathname } = useLocation();
+  const before = useRef(pathname);
 
   useLayoutEffect(() => {
-    if (arrived === undefined) return;
+    const fromList = before.current === "/";
+    before.current = pathname;
+    if (!choice) return;
 
-    choose(arrived);
-    focusHeading();
+    window.scrollTo(0, 0);
+    if (!fromList) focusHeading();
   }, [key]);
 
   return null;
 }
+
+/** The address of the list that the person is in, or came from. */
+export const useListAddress = () => addressOf(useFilter().chosen);
 
 /** The first chosen tag, then the tags of its notes, by how many notes share them. A chosen one is in it even if none does. */
 function orderFrom(notes: NoteSummary[], chosen: string[]): string[] {
@@ -177,7 +207,7 @@ export function TagRow() {
     // A row that has just come, as after a visit to a note, shows the last chosen tag, clear of the fade.
     if (seen.current !== row.current) {
       seen.current = row.current;
-      const last = row.current.querySelector(`[data-tag="${chosen.at(-1)}"]`);
+      const last = row.current.querySelector(`[data-tag="${CSS.escape(chosen.at(-1)!)}"]`);
       if (last) row.current.scrollLeft += Math.max(0, last.getBoundingClientRect().right - row.current.getBoundingClientRect().right + 48);
     }
     measure();
@@ -191,7 +221,7 @@ export function TagRow() {
   const most = countTags(withTags(notes, chosen.slice(0, 1)));
 
   const press = (tag: string, button: HTMLButtonElement) => {
-    flushSync(() => toggle(tag));
+    toggle(tag);
     // A tag that is gone would take the focus with it.
     if (!button.isConnected) focusHeading();
   };

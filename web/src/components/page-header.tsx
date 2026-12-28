@@ -8,7 +8,7 @@ import { chevron, compose, Icon } from "./icon";
 import { openKeyboard } from "./keyboard-field";
 import { PanelButton, PanelContext } from "./panel";
 import { isSearchKept } from "./search";
-import { useListName } from "./tag-filter";
+import { useListAddress, useListName } from "./tag-filter";
 import { buttonClass } from "./ui/button";
 import { IconButton, headerIconClass } from "./ui/icon-button";
 
@@ -89,6 +89,7 @@ export function WayBack({ short }: { short?: boolean }) {
   const navigate = useNavigate();
   const { state } = useNavigation();
   const listName = useListName() ?? "Notes";
+  const list = useListAddress();
   const source = all.find((note) => note.id === from);
   const title = source && (linkText(source.title) || "Untitled");
 
@@ -108,7 +109,7 @@ export function WayBack({ short }: { short?: boolean }) {
   ) : archive ? (
     <Back to="/archive" label="Archive" name="Back to archive" short={short} onClick={stepBack} />
   ) : (
-    <Back to="/" label={listName} name={`Back to ${listName}`} short={short} />
+    <Back to={list} label={listName} name={`Back to ${listName}`} short={short} />
   );
   if (short) return link;
 

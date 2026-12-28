@@ -1,13 +1,14 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useRevalidator } from "react-router";
 import { createView, deleteView, sayWhy, updateView, type SavedView } from "../api";
 import { moveFocus } from "../focus";
+import { untagged } from "../lists";
 import { useRoot } from "../loaders";
 import { ellipsis, Icon } from "./icon";
 import { listColumn, NewNoteLink } from "./page-header";
 import { focusHeading } from "./page-heading";
-import { countNotes, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
+import { countNotes, NoteCount, useFilter, useListAddress, useViews, withTags } from "./tag-filter";
 import { Toast, type Notice } from "./toast";
 import { Button, buttonClass } from "./ui/button";
 import { dialogClass } from "./ui/dialog";
@@ -100,6 +101,10 @@ export function ViewActions({ children }: { children: React.ReactNode }) {
   // Tells one dialog, and one notice, from the next.
   const attempt = useRef(0);
   const [notice, setNotice] = useState<Notice>();
+  const list = useListAddress();
+
+  // A step back has changed the list under the dialog.
+  useEffect(() => dialog.current?.close(), [list]);
 
   // The dialog opens in the same press, or iOS shows no keyboard for the field. It gives the focus back to what has it
   // now, which is the button only if told so: Safari does not focus one by a press.

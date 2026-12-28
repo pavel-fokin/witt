@@ -1,17 +1,18 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router";
+import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { firstShown, scrollToPlace } from "../caret";
 import { moveFocus } from "../focus";
 import { useDesktop } from "../hooks/use-desktop";
 import type { Handover } from "../hooks/use-handover";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
+import { untagged } from "../lists";
 import { useRoot } from "../loaders";
 import { cross, Icon, panel, search } from "./icon";
 import { focusHeading } from "./page-heading";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
-import { countTags, nameOf, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
+import { countTags, nameOf, NoteCount, useFilter, useViews, withTags } from "./tag-filter";
 import { IconButton, headerIconClass } from "./ui/icon-button";
 import { row, UserMenu } from "./user-menu";
 
@@ -27,7 +28,7 @@ const picked = "picked";
  */
 export function usePanelState() {
   const desktop = useDesktop();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [kept, setKept] = useState(readShown);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -37,7 +38,7 @@ export function usePanelState() {
   const close = () => dialog.current?.close();
 
   // The page or its layout under the dialog has changed.
-  useEffect(() => close(), [desktop, pathname]);
+  useEffect(() => close(), [desktop, pathname, search]);
 
   /** The text changes its width with the dock, and the line being read stays where it is, at every step of the way. */
   const keepLine = (reading: Line) => {
@@ -165,8 +166,6 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   const { chosen, choose } = useFilter();
   const { top, parent, current } = useViews();
   const { dialog, docked, close } = useContext(PanelContext);
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
   const openSearch = useContext(OpenSearch);
   const [all, setAll] = useState(false);
   const tagList = useRef<HTMLUListElement>(null);
@@ -201,15 +200,12 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   };
 
   const pick = (tags: string[]) => {
-    // From another page the choice is made on arrival at the list, as an edit may keep the person where they are.
-    if (pathname !== "/") {
-      // Closed first, or the heading of the list could not take the focus.
-      dialog.current?.close(picked);
-      return navigate("/", { state: { choose: tags } });
-    }
-
-    flushSync(() => choose(tags));
-    leaveDialog(focusHeading);
+    const inDialog = dialog.current?.open;
+    // Closed first: a list that changes closes the dialog too, but as one without a choice.
+    dialog.current?.close(picked);
+    choose(tags);
+    // From another page the heading of the list takes the focus on arrival.
+    if (inDialog) focusHeading();
   };
 
   // Below md the search takes the place of the dialog, in the same press, or iOS shows no keyboard for the field. The

@@ -19,8 +19,8 @@ export default function App() {
     <SearchProvider>
       <FilterProvider>
         <Outlet />
-        {/* The list is at one place however the person comes back to it. */}
-        <ScrollRestoration getKey={({ pathname, key }) => (pathname === "/" ? pathname : key)} />
+        {/* A list is at one place however the person comes back to it. */}
+        <ScrollRestoration getKey={({ pathname, search, key }) => (pathname === "/" ? pathname + search : key)} />
         <ChoiceOnArrival />
         <KeyboardField />
       </FilterProvider>

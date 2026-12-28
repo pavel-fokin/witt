@@ -19,6 +19,7 @@ import { check, Icon } from "./icon";
 import { LinkDialog } from "./link-dialog";
 import { LinkRow } from "./link-row";
 import { column, PageHeader, WayBack } from "./page-header";
+import { useListAddress } from "./tag-filter";
 import { TypingMenu } from "./typing-menu";
 import { Button, buttonClass } from "./ui/button";
 import { IconButton } from "./ui/icon-button";
@@ -39,6 +40,7 @@ type EditorProps = {
 export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
   const { text, tags, unsaved, id, saved, problem, change, drop, save, remove } = saving;
   const navigate = useNavigate();
+  const list = useListAddress();
   const [finishing, setFinishing] = useState(false);
   const [linking, setLinking] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -81,7 +83,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
     lockText(true);
     if (await remove()) {
       // The person may have left for another page.
-      if (root.current) navigate("/");
+      if (root.current) navigate(list);
       return;
     }
 

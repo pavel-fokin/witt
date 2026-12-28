@@ -1,17 +1,18 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
-import { Link, useNavigate, useParams, type LinkProps } from "react-router";
+import { Link, useParams, type LinkProps } from "react-router";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { remarkChanges } from "../changes";
-import { useCameFrom, type Handover, type LinkState } from "../hooks/use-handover";
+import { useCameFrom, type LinkState } from "../hooks/use-handover";
 import type { Node, Place } from "../agent-changes";
 import { pageOf } from "../note-links";
 import { remarkReview } from "../review";
 import { colorTags, nameIn, rehypeTags, tagElement } from "../tags";
 import { rehypeTasks } from "../tasks";
+import { useFilter } from "./tag-filter";
 
 /** A link to another note. It marks the page it opens with the note it stands in, for the way back. */
 function NoteLink({ to, ...props }: LinkProps) {
@@ -23,13 +24,10 @@ function NoteLink({ to, ...props }: LinkProps) {
   return <Link to={to} state={state} {...props} />;
 }
 
-/**
- * A tag that leads to the list of its notes. It is no `a`, as the choice of tags has no address: there is nothing to open in a new tab,
- * or to come along when the text is copied.
- */
+/** A tag that leads to the list of its notes. It is no `a`, which would come along when the text is copied. */
 function TagLink({ children }: { children: string }) {
-  const navigate = useNavigate();
-  const go = () => navigate("/", { state: { choose: [nameIn(children)] } satisfies Handover });
+  const { choose } = useFilter();
+  const go = () => choose([nameIn(children)]);
 
   return (
     <span

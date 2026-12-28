@@ -43,8 +43,9 @@ export function loadRoot({ request }: LoaderFunctionArgs) {
   });
 }
 
-/** A note's list changes with every save, so the root reloads on every move. */
-export const alwaysRevalidate: ShouldRevalidateFunction = () => true;
+/** The list changes with every save, so the root reloads on every move, but for one from list to list, which so takes no time. Polls go on. */
+export const revalidateRoot: ShouldRevalidateFunction = ({ currentUrl, nextUrl, defaultShouldRevalidate }) =>
+  currentUrl.pathname !== "/" || nextUrl.pathname !== "/" || (currentUrl.search === nextUrl.search && defaultShouldRevalidate);
 
 export function useRoot() {
   return useRouteLoaderData<Awaited<ReturnType<typeof loadRoot>>>(rootId)!;

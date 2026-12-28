@@ -6,8 +6,8 @@ export type Handover = {
   /** Where the person was in the text. */
   place?: Caret;
   fromHistory?: boolean;
-  /** The tags chosen on the way to the list, none for all notes. */
-  choose?: string[];
+  /** How the tags of the list were chosen: other ones, or by a chip over it. A way back to the list is no choice. */
+  choice?: "anew" | "by chip";
   /** What a search has shown of the note. */
   found?: Passage;
   /** Chosen in the panel. */

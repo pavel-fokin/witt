@@ -1,9 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import App, { RootError } from "./app";
 import { NotesLayout } from "./components/layout";
-import { alwaysRevalidate, historyId, loadHistory, loadNote, loadRevision, loadRoot, loadTokens, rootId } from "./loaders";
+import { historyId, loadHistory, loadNote, loadRevision, loadRoot, loadTokens, revalidateRoot, rootId } from "./loaders";
 import { Access } from "./pages/access";
 import { Archive } from "./pages/archive";
 import { History, HistoryLayout } from "./pages/history";
@@ -22,7 +23,7 @@ const router = createBrowserRouter([
     Component: App,
     ErrorBoundary: RootError,
     loader: loadRoot,
-    shouldRevalidate: alwaysRevalidate,
+    shouldRevalidate: revalidateRoot,
     HydrateFallback: () => null,
     // A page that fails shows its error inside its layout.
     children: [

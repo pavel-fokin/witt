@@ -74,8 +74,9 @@ test("a chosen tag is saved as a view, with its name offered, and the view opens
   await chip("Remove skill").waitFor();
 
   await page.reload();
-  await heading("All notes").waitFor();
+  await heading("Навыки").waitFor();
   assert.deepEqual(await names(inPanel()), ["Навыки"]);
+  assert.deepEqual(await marked(), ["Навыки"]);
 });
 
 test("a view needs a name that no other has, and the focus goes back after Cancel and Escape", async () => {
