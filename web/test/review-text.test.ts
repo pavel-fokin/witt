@@ -98,7 +98,7 @@ test("an old link definition does not take the place of a new one", async () => 
 });
 
 test("a way of writing that looks the same is not a change", async () => {
-  await changed("Note\n\nan _old_ word\n\n- a\n- b\n\n***", "Note\n\nan *old*\nword\n\n* a\n* b\n\n---");
+  await changed("Note\n\nan _old_ word\n\n- a c\n- b\n\n***", "Note\n\nan *old* word\n\n* a\n  c\n* b\n\n---");
   assert.equal(await count(), "");
 });
 
@@ -246,7 +246,7 @@ test("a change that no word shows has the block whole", async () => {
   for (const [before, after] of [
     ["Pay x / y now", "Pay x/y now"],
     ["about 100 % done", "about 100% done"],
-    ["one two\\\nthree four", "one two\nthree four"],
+    ["one two three four", "one two\nthree four"],
     [image("first"), image("second")],
   ]) {
     await changed(`Note\n\n${before}`, `Note\n\n${after}`);

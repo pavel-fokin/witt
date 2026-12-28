@@ -19,7 +19,7 @@ test("Copy as Markdown gives the note as written, and Copy text without the mark
   const content = "# Title\n\nSome **bold**, *soft* and `code` with \\*stars\\*\nin one paragraph\n\n#idea #witt";
   await read(create(content));
   assert.equal(await copied("Copy as Markdown", "Markdown copied"), content);
-  assert.equal(await copied("Copy text", "Text copied"), "Title\n\nSome bold, soft and code with *stars* in one paragraph");
+  assert.equal(await copied("Copy text", "Text copied"), "Title\n\nSome bold, soft and code with *stars*\nin one paragraph");
 });
 
 test("links keep their addresses in the text, but not those to notes", async () => {
@@ -51,13 +51,13 @@ test("lists, quotes, code and tables stay readable in the text", async () => {
 test("only the lines of nothing but tags are left out of the text", async () => {
   assert.equal(
     await textOf("Tags\n\nabout #witt today\n#idea\nand on  \n#one #two  \nthe end\n\n`#code`\n\n- #item\n- last\n#under"),
-    "Tags\n\nabout #witt today and on\nthe end\n\n#code\n\n- #item\n- last",
+    "Tags\n\nabout #witt today\nand on\nthe end\n\n#code\n\n- #item\n- last",
   );
   assert.equal(await textOf("#only #tags"), "#only #tags");
 });
 
 test("the text loses nothing to line ends, prices or a quote of tags", async () => {
-  assert.equal(await textOf("Windows\r\nlines\r\n#tag\r\nend\r\n\r\n> a\r\n> b\r\n>\r\n> c"), "Windows lines end\n\n> a b\n>\n> c");
+  assert.equal(await textOf("Windows\r\nlines\r\n#tag\r\nend\r\n\r\n> a\r\n> b\r\n>\r\n> c"), "Windows\nlines\nend\n\n> a b\n>\n> c");
   assert.equal(await textOf("Costs $5 and $10\n\nrun `git commit\n--amend` now\n\n> #idea"), "Costs $5 and $10\n\nrun git commit --amend now");
   assert.equal(await textOf("> #idea"), "> #idea");
 });

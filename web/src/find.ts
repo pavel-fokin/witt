@@ -67,9 +67,14 @@ export type Passage = { excerpt: string; matched: string[] };
 
 /** Where the words of the passage are in the text of a note, `root`. If the passage is not there as it was, the first of the words. */
 export function findPassage(root: Element, { excerpt, matched }: Passage): Range[] {
-  const title = root.querySelector(".note-text")?.firstElementChild;
-  // A passage is under the title, but one in the same block as the title is better than none.
-  const first = (ranges: Range[]) => ranges.find((range) => !title?.contains(range.startContainer)) ?? ranges[0];
+  // The first line, which can have others under it in its block.
+  const title = new Range();
+  const block = root.querySelector(".note-text")?.firstElementChild;
+  if (block) title.selectNodeContents(block);
+  const lineEnd = block?.querySelector("br");
+  if (lineEnd) title.setEndBefore(lineEnd);
+  // A passage is under the title, but one in it is better than none.
+  const first = (ranges: Range[]) => ranges.find((range) => !title.isPointInRange(range.startContainer, range.startOffset)) ?? ranges[0];
 
   const words = findPattern(root, wordsPattern(matched));
   // By its words alone: the server adds dots at the ends and between the cells of a table.

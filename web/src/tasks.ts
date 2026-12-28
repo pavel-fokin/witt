@@ -5,7 +5,7 @@ export type Element = {
   value?: string;
   children?: Element[];
   properties?: Record<string, unknown>;
-  position?: { start: { offset?: number } };
+  position?: { start: { offset?: number }; end?: { offset?: number } };
 };
 
 /** The words of a to-do, without those of the lists inside it. */

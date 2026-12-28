@@ -295,29 +295,39 @@ textarea,
   caret-color: var(--color-accent);
 }
 
-/* The text of a note, the same when it is read and when it is edited, so a press on it moves nothing. */
+/*
+ * The text of a note, the same when it is read and when it is edited, so a press on it moves nothing. The rules of its
+ * typography, to keep when something changes:
+ *
+ * - Sizes, lines and spaces are multiples of 4px. Only code has 14px.
+ * - A line is about 1.5 times as high as its letters: 16/24 for text, 20/28, 24/32 and 32/40 for headings.
+ * - Each level is larger than the next by a fifth or more.
+ * - A new line has no space above it, and a blank line is as high as any other: 24px.
+ * - A heading is nearer to its own text, 8 or 16px, than to the text before it. There it has more than a blank line: 32, 40 or 48px.
+ * - The column is 40rem wide, for 70 to 80 letters in a line.
+ */
 @layer components {
   .note-text {
     /* The color of the text around a list, for what is inside a to-do that is done. */
     --around: var(--color-text);
-    @apply min-w-0 leading-7 wrap-break-word;
+    @apply min-w-0 text-base leading-6 wrap-break-word;
 
     h1 {
-      @apply mt-10 mb-4 font-serif text-[2.125rem] leading-tight font-semibold;
+      @apply mt-12 mb-4 font-serif text-[2rem] leading-10 font-semibold;
     }
 
     h2 {
-      @apply mt-8 mb-2 font-serif text-[1.4375rem] leading-tight font-semibold;
+      @apply mt-10 mb-2 font-serif text-2xl leading-8 font-semibold;
     }
 
     h3 {
-      @apply mt-6 mb-2 text-lg leading-snug font-semibold;
+      @apply mt-8 mb-2 text-xl leading-7 font-semibold;
     }
 
     h4,
     h5,
     h6 {
-      @apply mt-6 mb-2 font-semibold;
+      @apply mt-8 mb-2 font-semibold;
     }
 
     h6 {
@@ -326,6 +336,19 @@ textarea,
 
     p {
       @apply mb-4;
+    }
+
+    /* A blank line parts two paragraphs. One more is an element of its own. */
+    > :where(p, [data-change]:has(> p)) + :where(p, [data-change]:has(> p)) {
+      @apply mt-6;
+    }
+
+    > .blank:not(:first-child) {
+      @apply mb-0;
+
+      + :where(p, [data-change]:has(> p)) {
+        @apply mt-0;
+      }
     }
 
     ul {
@@ -351,11 +374,11 @@ textarea,
     }
 
     input[type="checkbox"] {
-      @apply absolute top-1.5 -left-6 size-4 appearance-none rounded border-[1.5px] border-done enabled:cursor-pointer;
+      @apply absolute top-1 -left-6 size-4 appearance-none rounded border-[1.5px] border-done enabled:cursor-pointer;
 
       /* What a press can hit: up to the text, and up to the boxes above and below. */
       &::before {
-        @apply absolute -inset-y-2.5 -right-2 -left-4;
+        @apply absolute -inset-y-2 -right-2 -left-4;
         content: "";
       }
 
@@ -620,6 +643,11 @@ textarea,
         @apply overflow-hidden;
       }
     }
+  }
+
+  /* What ProseMirror puts between two line breaks would be a place for the caret too. */
+  br + .ProseMirror-separator {
+    display: none !important;
   }
 
   /* Over the first line, so that it takes no place. The break is there only in an empty line: tags may be the first one. */

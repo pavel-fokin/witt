@@ -83,7 +83,7 @@ test("[[ says that no note is found, and takes no Enter", async () => {
   assert.equal(await page.getByText("No notes found").count(), 0);
   assert.ok(await text().isVisible());
   await done();
-  assert.equal(contentOf(id), "None\n\nsee [[nosuchnote\n\nnext [[nosuchnote");
+  assert.equal(contentOf(id), "None\n\nsee [[nosuchnote\nnext [[nosuchnote");
 });
 
 test("an address pasted over words makes a link of them, in one undo step", async () => {

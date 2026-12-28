@@ -8,6 +8,7 @@ import "katex/dist/katex.min.css";
 import { remarkChanges } from "../changes";
 import { useCameFrom, type LinkState } from "../hooks/use-handover";
 import type { Node, Place } from "../agent-changes";
+import { rehypeBlankLines, remarkLines } from "../lines";
 import { pageOf } from "../note-links";
 import { remarkReview } from "../review";
 import { colorTags, nameIn, rehypeTags, tagElement } from "../tags";
@@ -65,7 +66,7 @@ const components: Components & Record<typeof tagElement, typeof TagLink> = {
 };
 
 /** How the text is written, the same in every view. */
-const syntax = [remarkGfm, remarkMath];
+const syntax = [remarkGfm, remarkMath, remarkLines];
 
 let processor: { parse(text: string): unknown };
 // Takes the parser that renders the notes: the changes of a note are counted before it is shown with them.
@@ -97,7 +98,7 @@ export const Markdown = memo(function Markdown({ text, previous, places, tickabl
     <div ref={root} className="note-text">
       <ReactMarkdown
         remarkPlugins={previous !== undefined ? [...syntax, [remarkChanges, previous]] : places ? [...syntax, [remarkReview, places]] : syntax}
-        rehypePlugins={[...(tickable ? [rehypeTasks] : []), ...(tagLinks ? [rehypeTags] : []), rehypeKatex]}
+        rehypePlugins={[rehypeBlankLines, ...(tickable ? [rehypeTasks] : []), ...(tagLinks ? [rehypeTags] : []), rehypeKatex]}
         components={components}
         urlTransform={urlTransform}
       >

@@ -1,6 +1,7 @@
 /** A note as plain text, for a message or a letter: what the page shows, without the markdown. */
 import { resolveReferences, type Node } from "./agent-changes";
 import { parse } from "./components/markdown";
+import { moreBlankLines } from "./lines";
 import { linksItself, pageOf, saysAddress } from "./note-links";
 import { shownSource } from "./source";
 import { tag } from "./tags";
@@ -8,7 +9,20 @@ import { tag } from "./tags";
 const isTags = (line: string) => line.trim() !== "" && line.replace(tag, "").trim() === "";
 
 /** Without the lines that have only tags: they are for finding the note here. A note of nothing else stays as it is. */
-export const plainText = (content: string) => blocks(resolveReferences(parse(shownSource(content)))) || content;
+export function plainText(content: string): string {
+  const source = shownSource(content);
+  let text = "";
+  let end = 0;
+  for (const node of resolveReferences(parse(source)).children!) {
+    const { start, end: next } = node.position!;
+    const shown = block(node);
+    if (!shown) continue;
+
+    text += (text && "\n".repeat(2 + moreBlankLines(source, end, start.offset!).length)) + shown;
+    end = next.offset!;
+  }
+  return text || content;
+}
 
 const blocks = (node: Node) => node.children!.map(block).filter(Boolean).join("\n\n");
 
@@ -58,7 +72,7 @@ function paragraph({ children = [] }: Node, keepFirst = false): string {
       const whole = (index > 0 || ends(children[at - 1])) && (index < lines.length - 1 || ends(children[at + 1]));
       return !whole || !isTags(line);
     });
-    // The page shows these lines as one.
+    // Those of a list or a quote, which the page shows as one.
     return kept.join(" ");
   });
   // A dropped line leaves the breaks around it.

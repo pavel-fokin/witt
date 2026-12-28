@@ -13,7 +13,8 @@ type Change = "added" | "removed";
 
 /**
  * A remark plugin that marks what the text has and `previous` did not, and puts back what it no longer has, marked as
- * removed. The unit is a block, such as a paragraph or a table, and in a list an item.
+ * removed. The unit is a block, such as a paragraph or a table, in a list an item, and in a paragraph with some lines that
+ * stayed, a line.
  */
 export function remarkChanges(this: { parse(text: string): unknown }, previous: string) {
   return (tree: Node, file: { toString(): string }) => {
@@ -44,13 +45,14 @@ function compare(old: Side, now: Side) {
   if (now.node.ordered) after.forEach((item, index) => (item.data = { hProperties: { value: (now.node.start ?? 1) + index } }));
 
   for (const [keptBefore, keptAfter] of [...common(sources(before, old.text), sources(after, now.text)), [before.length, after.length]]) {
-    // Between two blocks that stayed, a list in both is the same list with other items.
+    // Between two blocks that stayed, a list in both is the same list with other items, and a paragraph the same with other lines.
     for (let next = j; next < keptAfter; next++) {
-      const same = before.findIndex((node, index) => index >= i && index < keptBefore && isSameList(node, after[next]));
+      const same = before.findIndex((node, index) => index >= i && index < keptBefore && (isSameList(node, after[next]) || shareLine(node, after[next])));
       if (same === -1) continue;
 
       replace(same, next);
-      compare({ ...old, node: before[same] }, { ...now, node: after[next] });
+      if (after[next].type === "paragraph") compareLines(before[same], after[next]);
+      else compare({ ...old, node: before[same] }, { ...now, node: after[next] });
       result.push(after[next]);
     }
 
@@ -59,6 +61,60 @@ function compare(old: Side, now: Side) {
   }
 
   now.node.children = result;
+}
+
+/** The lines of a paragraph. One that is not a block of the text itself has no breaks but those written as such. */
+function linesOf({ children }: Node): Node[] {
+  const lines: Node[] = [{ type: "line", children: [] }];
+  for (const node of children!) {
+    if (node.type === "break") lines.push({ type: "line", children: [] });
+    else lines.at(-1)!.children!.push(node);
+  }
+  return lines;
+}
+
+/** Kept, as each paragraph is compared with many. */
+const looks = new WeakMap<Node, Set<string>>();
+
+function looksOf(paragraph: Node): Set<string> {
+  const known = looks.get(paragraph) ?? new Set(linesOf(paragraph).map(look));
+  looks.set(paragraph, known);
+  return known;
+}
+
+const shareLine = (a: Node, b: Node) => a.type === "paragraph" && b.type === "paragraph" && [...looksOf(a)].some((line) => looksOf(b).has(line));
+
+/** Marks the lines that only the new paragraph has, and adds those that only the old one has. */
+function compareLines(old: Node, now: Node) {
+  const before = linesOf(old);
+  const after = linesOf(now);
+  const result: Node[] = [];
+  let i = 0;
+  let j = 0;
+  for (const [a, b] of [...common(before.map(look), after.map(look)), [before.length, after.length]]) {
+    result.push(...before.slice(i, a).map((line) => changed(line.children!, "removed")), ...after.slice(j, b).map((line) => changed(line.children!, "added")));
+    if (b < after.length) {
+      // What is marked stands on a line of its own anyway.
+      if (result.length && result.at(-1)!.type !== "change") result.push({ type: "break" });
+      result.push(...after[b].children!);
+    }
+    i = a + 1;
+    j = b + 1;
+  }
+  now.children = result;
+}
+
+/**
+ * The tree as it is seen. How the markdown was written does not count: the numbers, bullets and indents of a list, the
+ * marks around emphasis, and a line break that is seen as a space. The editor writes all of these its own way.
+ */
+export function look(node: Node): string {
+  return JSON.stringify(node, function (this: Node, key, value) {
+    if (key === "position" || key === "data" || key === "spread" || key === "start" || key === "referenceType") return undefined;
+    if (key === "value" && this.type === "text") return value.replace(/\s+/g, " ");
+    // In one order, however the node was made.
+    return value?.constructor === Object ? Object.fromEntries(Object.entries(value).sort()) : value;
+  });
 }
 
 export const isDefinition = ({ type }: Node) => type === "definition" || type === "footnoteDefinition";
@@ -100,5 +156,11 @@ function mark(node: Node, change: Change): Node {
   if (node.type === "listItem") return { ...node, data: { hProperties: { ...node.data?.hProperties, dataChange: change } } };
   if (isDefinition(node)) return { ...node, children: node.children?.map((child) => mark(child, change)) };
 
-  return { type: "change", children: [node], data: { hName: change === "added" ? "ins" : "del", hProperties: { dataChange: change } } };
+  return changed([node], change);
 }
+
+const changed = (children: Node[], change: Change): Node => ({
+  type: "change",
+  children,
+  data: { hName: change === "added" ? "ins" : "del", hProperties: { dataChange: change } },
+});

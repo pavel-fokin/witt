@@ -217,7 +217,7 @@ test("all of a selection become items of one list, and plain text again, each in
   await select("alpha", "omega");
   await pick("List");
   await done();
-  assert.equal(contentOf(id), "Many\n\nalpha\n\nbeta\n\ngamma\n\ndelta\n\nomega");
+  assert.equal(contentOf(id), "Many\n\nalpha\nbeta\ngamma\ndelta\nomega");
 });
 
 test("taking back a list keeps what was typed before it", async () => {
@@ -243,7 +243,7 @@ test("all of a selection become to-dos, and plain text again", async () => {
   await select("alpha", "delta");
   await pick("To-do list");
   await done();
-  assert.equal(contentOf(id), "Many\n\nalpha\n\nbeta\n\ngamma\n\ndelta");
+  assert.equal(contentOf(id), "Many\n\nalpha\nbeta\ngamma\ndelta");
 });
 
 test("Enter after a done task starts one that is not done, and in an empty one leaves the list", async () => {
@@ -506,10 +506,10 @@ test("code becomes plain text with its lines kept, and not markdown", async () =
   await text().locator("pre").click();
   await pick("Code block");
   await done();
-  assert.equal(contentOf(id), "Back\n\n\\- one\n\n&#x20; two\n\n\\# three\n\n\\<b> \\*four*");
+  assert.equal(contentOf(id), "Back\n\n\\- one\n&#x20; two\n\n\\# three\n\\<b> \\*four*");
 
   await edit(id);
-  assert.deepEqual(await text().locator("p").allTextContents(), ["Back", "- one", "  two", "# three", "<b> *four*"]);
+  assert.deepEqual(await text().locator("p").allInnerTexts(), ["Back", "- one\n  two", "# three\n<b> *four*"]);
 });
 
 test("the other items do nothing in code", async () => {

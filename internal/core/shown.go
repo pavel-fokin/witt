@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"strings"
 	"unicode"
 
@@ -12,7 +13,8 @@ import (
 // shownText is a markdown text as a page shows it, without the markup.
 type shownText struct {
 	// text has each block, and each line of code, on a line of its own. The
-	// cells of a row share a line. Within a line there are only single spaces.
+	// cells of a row share a line. Within a line there are only single spaces,
+	// and a lineBreak where a paragraph is seen to go on in a new line.
 	text  string
 	links []shownLink
 }
@@ -26,17 +28,21 @@ type shownLink struct {
 // between stands between the cells of a row. web/src/find.ts knows it.
 const between = " · "
 
+// lineBreak parts the lines of a paragraph. Those in a list or a quote are seen
+// as one line.
+const lineBreak = "\v"
+
 // show returns the text that a page shows for the markdown, with its code. Raw
 // HTML is shown as it is, and images are left out.
 func show(content string) shownText {
 	source := []byte(content)
 	var out shownText
-	var b strings.Builder
+	var b bytes.Buffer
 	last := byte('\n')
 	write := func(piece string) {
 		for _, r := range piece {
 			if unicode.IsSpace(r) {
-				if last == ' ' || last == '\n' {
+				if last == ' ' || last == '\n' || last == lineBreak[0] {
 					continue
 				}
 				r = ' '
@@ -51,6 +57,13 @@ func show(content string) shownText {
 			last = '\n'
 		}
 	}
+	breakLine := func() {
+		if last == ' ' {
+			b.Truncate(b.Len() - 1)
+		}
+		b.WriteString(lineBreak)
+		last = lineBreak[0]
+	}
 	writeLines := func(lines *text.Segments) {
 		for i := range lines.Len() {
 			newLine()
@@ -59,6 +72,8 @@ func show(content string) shownText {
 		}
 	}
 
+	// Only a paragraph of the text itself is seen with its lines.
+	hasLines := false
 	linkStart := 0 // no link is inside of another
 	// The walker returns no error of its own.
 	_ = ast.Walk(markdown.Parse(text.NewReader(source)), func(node ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -74,6 +89,7 @@ func show(content string) shownText {
 			return ast.WalkContinue, nil
 		}
 		if node.Type() == ast.TypeBlock {
+			hasLines = node.Kind() == ast.KindParagraph && node.Parent().Kind() == ast.KindDocument
 			if node.Kind() == extast.KindTableCell && node.PreviousSibling() != nil {
 				write(between)
 			} else {
@@ -83,7 +99,14 @@ func show(content string) shownText {
 		switch node := node.(type) {
 		case *ast.Text:
 			if startsText(node) {
-				write(wholeText(node, source))
+				for i, line := range strings.Split(wholeText(node, source), "\n") {
+					if i > 0 && hasLines {
+						breakLine()
+					} else if i > 0 {
+						write("\n")
+					}
+					write(line)
+				}
 			}
 		case *ast.String:
 			write(string(node.Value))

@@ -28,7 +28,7 @@ test("a note made from the list has the chosen tags in its last line, and is the
     await press("Enter");
     await type("and text");
     await done();
-    assert.equal(contentOf(idOf()), "Title\n\nand text\n\n#work #plan");
+    assert.equal(contentOf(idOf()), "Title\nand text\n\n#work #plan");
     await page.getByRole("link", { name: /^Back to/ }).click();
     await page.getByRole("link", { name: /^Title/ }).first().waitFor();
     await chip("Remove plan").waitFor();

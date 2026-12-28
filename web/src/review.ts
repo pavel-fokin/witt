@@ -1,6 +1,6 @@
 /** Shows old and new together in the text of a note: what was there, struck through, and what is there now, marked. */
-import { containers, isText, look, resolveReferences, unitsOf, type Node, type Place, type Unit } from "./agent-changes";
-import { common, isDefinition } from "./changes";
+import { containers, isText, resolveReferences, unitsOf, type Node, type Place, type Unit } from "./agent-changes";
+import { common, isDefinition, look } from "./changes";
 
 type Props = Record<string, string | number>;
 
@@ -54,7 +54,7 @@ function tokensOf(node: Node, format = ""): Token[] {
       node: { type: "text", value: text },
     }));
   }
-  if (node.type === "break") return [{ key: "", text: " ", space: true, word: false, node: { type: "text", value: " " } }];
+  if (node.type === "break") return [{ key: "", text: " ", space: true, word: false, node: { type: "break" } }];
   if (wrappers.includes(node.type)) {
     const inner = `${format}/${node.type}${node.url ?? ""}${node.title ?? ""}`;
     return node.children!.flatMap((child) => tokensOf(child, inner));

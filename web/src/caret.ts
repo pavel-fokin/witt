@@ -22,7 +22,7 @@ export function caretAt(root: HTMLElement, x: number, y: number): Caret | undefi
 /** The place of the first line on screen, under the page header, in the text as the page shows it. */
 export function firstShown(root: HTMLElement): Caret | undefined {
   const { left, top } = root.getBoundingClientRect();
-  return caretAt(root, left + 1, Math.max(top + 14, 80));
+  return caretAt(root, left + 1, Math.max(top + 12, 80));
 }
 
 /** The same place in the text of the note, to go to on another page. */

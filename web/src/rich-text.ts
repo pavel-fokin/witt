@@ -4,6 +4,7 @@ import {
   Editor,
   editorViewCtx,
   editorViewOptionsCtx,
+  inputRulesCtx,
   keymapCtx,
   markdownSourceKey,
   preserveSourceCtx,
@@ -18,6 +19,10 @@ import {
   commonmark,
   emphasisStarInputRule,
   emphasisUnderscoreInputRule,
+  hardbreakSchema,
+  inlineCodeInputRule,
+  inlineCodeSchema,
+  inlineNodesCursorPlugin,
   linkSchema,
   paragraphSchema,
   remarkPreserveEmptyLinePlugin,
@@ -26,20 +31,25 @@ import {
   syncHeadingIdPlugin,
 } from "@milkdown/kit/preset/commonmark";
 import { gfm, remarkGFMPlugin, strikethroughInputRule, taskCheckboxPlugin } from "@milkdown/kit/preset/gfm";
-import { getMarkRange } from "@milkdown/kit/prose";
-import { setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
+import { getMarkRange, markRule } from "@milkdown/kit/prose";
+import { chainCommands, setBlockType, toggleMark } from "@milkdown/kit/prose/commands";
 import { closeHistory, undo, undoDepth } from "@milkdown/kit/prose/history";
-import type { MarkType, Node } from "@milkdown/kit/prose/model";
+import type { Fragment, MarkType, Node } from "@milkdown/kit/prose/model";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { EditorState, Selection, TextSelection, type Command, type Transaction } from "@milkdown/kit/prose/state";
 import { canJoin } from "@milkdown/kit/prose/transform";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
-import { replaceAll } from "@milkdown/kit/utils";
+import { $inputRule, $remark, $view, replaceAll } from "@milkdown/kit/utils";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
+import { moreBlankLines } from "./lines";
 import { addressIn, addressInLink, addressOf, idIn, nameOf, pageOf, saysAddress, unfinishedLink } from "./note-links";
 import { colorTags, unfinishedTag } from "./tags";
+import { breakLine, copied, follow, hasText, inLines, isBreak, joinAsLines, joinLineAfter, joinLineBefore, lineAt, linesFrom, paragraphsOf, pasted, stateOf, takeLines } from "./typed-lines";
 
-/** A paragraph that wrote nothing gets an empty list of children, not none. Without one, an empty task cannot be saved. */
+/**
+ * A paragraph that wrote nothing gets an empty list of children, not none. Without one, an empty task cannot be saved. In
+ * the text itself a paragraph of the editor can have blank lines, and is then written as several.
+ */
 const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
   const schema = prev(ctx);
   const { match, runner } = schema.toMarkdown;
@@ -49,9 +59,13 @@ const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
     toMarkdown: {
       match,
       runner: (state, node) => {
-        runner(state, node);
-        const written = state.top()?.children?.at(-1);
-        if (written) written.children ??= [];
+        const write = (content: Fragment) => {
+          runner(state, node.copy(content));
+          const written = state.top()?.children?.at(-1);
+          if (written) written.children ??= [];
+        };
+        if (state.top()?.type === "root") paragraphsOf(node).forEach(write);
+        else write(node.content);
       },
     },
   };
@@ -84,6 +98,35 @@ const linkToNote = linkSchema.extendSchema((prev) => (ctx) => {
   };
 });
 
+/** A line break of the markdown is a new line among the lines of a text, and a space in a list or a quote. */
+const breakView = $view(hardbreakSchema.node, () => (node, view, getPos) => {
+  const isLine = !node.attrs.isInline || inLines(view.state.doc.resolve(getPos()!));
+  const dom = document.createElement(isLine ? "br" : "span");
+  if (!isLine) dom.textContent = " ";
+  return { dom };
+});
+
+/** Two backticks make code only on one line. In the text for the rules each line break is this character. */
+const codeRule = $inputRule((ctx) => markRule(/`([^`\ufffc]+)`$/, inlineCodeSchema.type(ctx)));
+
+/** Blank lines that markdown leaves out get a paragraph each, between the blocks. */
+const blankLines = $remark("blankLines", () => () => (tree, file) => {
+  const text = String(file);
+  let end: number | undefined;
+  tree.children = tree.children.flatMap((node) => {
+    const [from, to] = [node.position?.start.offset, node.position?.end.offset];
+    if (from === undefined || to === undefined) return node;
+
+    const places = end === undefined ? [] : moreBlankLines(text, end, from);
+    end = to;
+    const blank = (offset: number) => {
+      const point = { line: 0, column: 0, offset };
+      return { type: "paragraph" as const, children: [], position: { start: point, end: point } };
+    };
+    return [...places.map(blank), node];
+  });
+});
+
 // An empty paragraph would be saved as <br />, and the id of a heading is of no use here. The rules for typed marks eat the
 // characters of 2 * 3 * 4 and of user_name.
 const unused = new Set(
@@ -94,6 +137,8 @@ const unused = new Set(
     emphasisUnderscoreInputRule,
     strongInputRule,
     strikethroughInputRule,
+    inlineCodeInputRule,
+    inlineNodesCursorPlugin,
   ].flat(),
 );
 
@@ -130,6 +175,8 @@ const editor = await Editor.make()
       ...options,
       bullet: "-" as const,
       rule: "-" as const,
+      // An empty paragraph in the text itself is one blank line.
+      join: [(left, _, parent) => (parent.type === "root" && left.type === "paragraph" && left.children.length === 0 ? 0 : undefined)],
       handlers: {
         ...options.handlers,
         // A # right before a letter is never a heading, and a line of tags would be escaped and cleaned after every key.
@@ -140,6 +187,8 @@ const editor = await Editor.make()
       attributes: { class: "note-text", "aria-label": "Note", "aria-multiline": "true", spellcheck: "false" },
       // As it is seen, and not as markdown.
       clipboardTextSerializer: () => getSelection()!.toString(),
+      transformCopied: copied,
+      transformPasted: (slice, view) => pasted(slice, view.state),
       // The header stands over the top of the page.
       scrollThreshold: { top: 60, right: 0, bottom: 0, left: 0 },
       scrollMargin: { top: 70, right: 5, bottom: 5, left: 5 },
@@ -147,7 +196,28 @@ const editor = await Editor.make()
         const taken = onKey?.(event) ?? false;
         // Or Escape would also finish the edit.
         if (taken) event.stopPropagation();
+        // Such as ``` and Enter.
+        else if (event.key === "Enter") startBlock("\n");
         return taken;
+      },
+      handleDOMEvents: {
+        /**
+         * Between two line breaks ProseMirror puts an element that is not seen. Before an arrow key moves the caret, it takes
+         * the caret past such elements, and so over the blank lines too. So next to a line break it does not get the key.
+         */
+        keydown: ({ state }, { key }) => {
+          const { $head } = state.selection;
+          const beside = { ArrowUp: "nodeBefore", ArrowLeft: "nodeBefore", ArrowDown: "nodeAfter", ArrowRight: "nodeAfter" } as const;
+          return !typed && key in beside && inLines($head) && isBreak($head[beside[key as keyof typeof beside]]);
+        },
+      },
+      handleTextInput: (view, from, to, text) => {
+        if (from !== to || !startBlock(text)) return false;
+
+        const at = view.state.selection.from;
+        const rest = () => view.state.tr.insertText(text, at);
+        if (!view.someProp("handleTextInput", (handle) => handle(view, at, at, text, rest))) view.dispatch(rest());
+        return true;
       },
       handleClick: (view, _, event) => {
         const link = (event.target as Element).closest("a");
@@ -182,8 +252,21 @@ const editor = await Editor.make()
   })
   .use([...commonmark, ...gfm].filter((plugin) => !unused.has(plugin)))
   // Before the keys of the lists, but after the rules for what is typed, as ``` and Enter.
-  .config((ctx) => void ctx.get(keymapCtx).add({ key: "Enter", priority: 60, onRun: () => splitItem }))
+  .config((ctx) => {
+    const keys = { Enter: chainCommands(splitItem, breakLine), "Shift-Enter": breakLine, Backspace: joinLineBefore, "Shift-Backspace": joinLineBefore, Delete: joinLineAfter };
+    for (const [key, command] of Object.entries(keys)) ctx.get(keymapCtx).add({ key, priority: 60, onRun: () => command });
+    // The keys of the editor that make headings, lists, quotes and code act on a whole paragraph, so they get one of the line.
+    const takeFirst: Command = (state, dispatch) => {
+      const taken = takeLines(state, true);
+      if (taken.docChanged) dispatch?.(taken);
+      return false;
+    };
+    for (const key of [..."12345678c"].map((end) => `Mod-Alt-${end}`).concat("Mod-Shift-b")) ctx.get(keymapCtx).add({ key, priority: 60, onRun: () => takeFirst });
+  })
   .use(emptyParagraph)
+  .use(breakView)
+  .use(codeRule)
+  .use(blankLines)
   .use(linkToNote)
   .use([taskCheckboxPlugin, clipboard, history, trailing].flat())
   .create();
@@ -192,8 +275,8 @@ const view = editor.ctx.get(editorViewCtx);
 
 /**
  * Code ends where it ends: what is typed after it is plain text. So the editor forgets after one letter that code was
- * switched on. This keeps it on, until it is switched off, the caret moves or a new paragraph starts. Not while an
- * input method composes a word, which this would cut short.
+ * switched on. This keeps it on, until it is switched off, the caret moves or a new line starts. Not while an input
+ * method composes a word, which this would cut short.
  */
 function keepCoding(tr: Transaction, { schema, selection, storedMarks }: EditorState) {
   if (!tr.docChanged || tr.storedMarksSet || !storedMarks || !schema.marks.inlineCode.isInSet(storedMarks)) return;
@@ -217,6 +300,28 @@ function splitItem(state: EditorState, dispatch?: (tr: Transaction) => void, vie
   return split(state, dispatch && uncheck, view);
 }
 
+/**
+ * What is typed at the start of a line can make a block of it, such as "- " or "# ". The editor does that only at the start
+ * of a paragraph and to all of it. So the line becomes a paragraph of its own first. Returns whether it did.
+ */
+function startBlock(typed: string): boolean {
+  const { selection } = view.state;
+  if (!selection.empty || !inLines(selection.$from) || !selection.$from.parent.children.some(isBreak)) return false;
+
+  const taken = takeLines(view.state, true);
+  const state = stateOf(taken);
+  const { $from, from } = state.selection;
+  const before = $from.parent.textBetween(0, $from.parentOffset, null, "\ufffc") + typed;
+  // The types leave out what a rule is made of.
+  const rules = editor.ctx.get(inputRulesCtx) as unknown as { match: RegExp; handler: (state: EditorState, match: RegExpExecArray, from: number, to: number, typed: string) => unknown }[];
+  const applies = rules.some(({ match, handler }) => {
+    const found = match.source.startsWith("^") && match.exec(before);
+    return found && handler(state, found, from - (found[0].length - typed.length), from, typed);
+  });
+  if (applies) view.dispatch(taken);
+  return applies;
+}
+
 /** The innermost list item around a place, and where it starts. */
 function itemAt(doc: Node, place: number) {
   const $place = doc.resolve(place);
@@ -229,8 +334,7 @@ function itemAt(doc: Node, place: number) {
 type Block = { start: number; node: Node };
 
 /** The blocks of text at the caret or in the selection, which in a table can be of several cells. */
-function textBlocks(): Block[] {
-  const { doc, selection } = view.state;
+function textBlocks({ doc, selection }: EditorState): Block[] {
   const blocks: Block[] = [];
   for (const { $from, $to } of selection.ranges) {
     doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
@@ -245,9 +349,9 @@ function textBlocks(): Block[] {
 }
 
 /** Where the text starts of the blocks that are or can be in a list. */
-function blocksHere(): number[] {
-  const { doc, schema } = view.state;
-  const blocks = textBlocks().filter(({ node }) => !node.type.spec.code);
+function blocksHere(state: EditorState): number[] {
+  const { doc, schema } = state;
+  const blocks = textBlocks(state).filter(({ node }) => !node.type.spec.code);
   const listable = ({ start }: Block) => {
     const $start = doc.resolve(start);
     // There is no list in a cell of a table.
@@ -261,10 +365,10 @@ function blocksHere(): number[] {
 }
 
 /** Whether there are blocks and all are in tasks, or all in plain items of a list. */
-const allIn = (kind: "task" | "item", blocks: number[]) =>
+const allIn = (kind: "task" | "item", blocks: number[], doc: Node) =>
   blocks.length > 0 &&
   blocks.every((start) => {
-    const item = itemAt(view.state.doc, start);
+    const item = itemAt(doc, start);
     return !!item && (item.node.attrs.checked != null) === (kind === "task");
   });
 
@@ -309,18 +413,19 @@ function startWithText(tr: Transaction, item: number) {
 }
 
 /**
- * Makes tasks, or plain items, of the blocks at the caret or in the selection, in one step. If they all are that already,
- * their items leave their lists: a nested one goes one level out, and is a plain item there.
+ * Makes tasks, or plain items, of the lines at the caret or in the selection, in one step. If they all are that already,
+ * their items leave their lists: a nested one goes one level out, and is a plain item there. The others are lines again.
  */
 function toggleItems(kind: "task" | "item") {
   view.focus();
-  const { doc } = view.state;
-  const blocks = blocksHere();
+  const taken = takeLines(view.state, true);
+  const state = stateOf(taken);
+  const { doc, tr } = state;
+  const blocks = blocksHere(state);
   if (blocks.length === 0) return;
 
-  const tr = view.state.tr;
   const items = [...new Set(blocks.flatMap((start) => itemAt(doc, start)?.at ?? []))];
-  if (allIn(kind, blocks)) {
+  if (allIn(kind, blocks, doc)) {
     // From the end, so that a nested item leaves before the one around it.
     for (const item of items.reverse()) {
       // Inside its first paragraph.
@@ -328,6 +433,8 @@ function toggleItems(kind: "task" | "item") {
       tr.setNodeAttribute(itemAt(tr.doc, place)!.at, "checked", null);
       liftItem(tr, place);
     }
+    // In a list with room between its items they had blank lines there.
+    for (const start of blocks.slice(1).reverse()) if (!itemAt(doc, start)!.node.attrs.spread) joinAsLines(tr, tr.mapping.map(start));
   } else {
     const checked = kind === "task" ? false : null;
     // From the end, so that the items before stay at their places.
@@ -337,24 +444,26 @@ function toggleItems(kind: "task" | "item") {
     }
     for (const start of blocks.filter((start) => !itemAt(doc, start)).reverse()) wrapInItem(tr, tr.mapping.map(start), checked);
   }
-  if (tr.docChanged) view.dispatch(closeHistory(tr).scrollIntoView());
+  if (tr.docChanged) view.dispatch(closeHistory(follow(taken, tr)).scrollIntoView());
 }
 
-/** Makes one code block of the blocks at the caret or in the selection, or plain text again of code. */
+/** Makes one code block of the lines at the caret or in the selection, or plain text again of code. */
 function toggleCodeBlock() {
   view.focus();
-  const blocks = textBlocks();
+  const taken = takeLines(view.state, false);
+  const state = stateOf(taken);
+  const blocks = textBlocks(state);
   // Empty lines at the end are not part of what was selected, such as the one the editor adds.
   while (blocks.length > 1 && blocks.at(-1)!.node.content.size === 0) blocks.pop();
   if (blocks.length === 0) return;
 
-  const tr = blocks.every(({ node }) => node.type.spec.code) ? fromCode(blocks) : toCode(blocks);
-  if (tr) view.dispatch(closeHistory(tr).scrollIntoView());
+  const tr = blocks.every(({ node }) => node.type.spec.code) ? fromCode(state, blocks) : toCode(state, blocks);
+  if (tr) view.dispatch(closeHistory(follow(taken, tr)).scrollIntoView());
 }
 
 /** One code block with a line or more for each block. Nothing, if that would lose something of what is selected. */
-function toCode(blocks: Block[]): Transaction | undefined {
-  const { schema, selection, tr } = view.state;
+function toCode(state: EditorState, blocks: Block[]): Transaction | undefined {
+  const { schema, selection, tr } = state;
   const { code_block, hardbreak } = schema.nodes;
 
   // The text stays at its places when its item leaves a list, all the way out. The last first, as for tasks.
@@ -373,30 +482,47 @@ function toCode(blocks: Block[]): Transaction | undefined {
   const isText = (block: Node) => block.isTextblock && block.children.every((inline) => inline.isText || inline.type === hardbreak);
   if (!container.children.slice(from, to).every(isText) || !container.canReplaceWith(from, to, code_block)) return;
 
-  /** The text of the blocks up to a place, as it is in the code. */
-  const textTo = (place: number) => doc.textBetween(first.pos, place, "\n", "\n");
-  const text = textTo(last.end());
+  const inItem = ({ start }: Block) => !!itemAt(state.doc, start);
+  /** The text of the blocks up to a place of the old text, as it is in the code. */
+  const textTo = (place: number) =>
+    blocks.reduce((text, block, index) => {
+      if (block.start > place) return text;
+
+      const before = blocks[index - 1];
+      // There is a blank line between two paragraphs, but not between two items, and an empty paragraph is a blank line itself.
+      const isParted = before?.node.type === block.node.type && hasText(before.node) && !(inItem(before) && inItem(block));
+      return text + (isParted ? "\n\n" : before ? "\n" : "") + block.node.textBetween(0, Math.min(place - block.start, block.node.content.size), "\n", "\n");
+    }, "");
+  const text = textTo(Infinity);
   const at = first.before();
-  const [anchor, head] = [selection.anchor, selection.head].map((place) => at + 1 + Math.min(textTo(tr.mapping.map(place)).length, text.length));
+  const [anchor, head] = [selection.anchor, selection.head].map((place) => at + 1 + textTo(place).length);
 
   tr.replaceWith(at, last.after(), code_block.create(null, text ? schema.text(text) : null));
   // What is left of a split list is one list again. Lists that were apart stay so: the place between them was in none.
   const next = tr.doc.resolve(at + tr.doc.nodeAt(at)!.nodeSize);
   if (next.nodeAfter) {
     const seam = next.pos + next.nodeAfter.nodeSize;
-    if (view.state.doc.resolve(tr.mapping.invert().map(seam)).depth > first.depth - 1) joinLists(tr, seam);
+    if (state.doc.resolve(tr.mapping.invert().map(seam)).depth > first.depth - 1) joinLists(tr, seam);
   }
   return tr.setSelection(TextSelection.create(tr.doc, anchor, head));
 }
 
-/** A paragraph for every line of code that is not empty. */
-function fromCode(blocks: Block[]): Transaction {
-  const { schema, selection, tr } = view.state;
+/** A paragraph for every line of code that is not empty. In the text itself they are lines of one paragraph, with the empty ones. */
+function fromCode(state: EditorState, blocks: Block[]): Transaction {
+  const { schema, selection, tr } = state;
   const { paragraph } = schema.nodes;
   const { head } = selection;
   let caret = blocks[0].start;
   for (const { start, node } of blocks) {
     const at = tr.mapping.map(start - 1);
+    if (state.doc.resolve(start).depth === 1) {
+      const text = node.textContent;
+      const from = text.length - text.trimStart().length;
+      const lines = linesFrom(schema, text.trim());
+      if (head >= start && head <= start + text.length) caret = at + 1 + Math.max(0, Math.min(head - start - from, lines.size));
+      tr.replaceWith(at, at + node.nodeSize, paragraph.create(null, lines));
+      continue;
+    }
     const paragraphs: Node[] = [];
     let size = 0;
     let lineStart = start;
@@ -415,20 +541,21 @@ function fromCode(blocks: Block[]): Transaction {
   return tr.setSelection(TextSelection.near(tr.doc.resolve(caret)));
 }
 
-/** Makes plain text of the selection, or of the whole block at the caret: no marks and no headings. Links and lists stay. What is typed next is plain. */
+/** Makes plain text of the selection, or of the whole line at the caret: no marks and no headings. Links and lists stay. What is typed next is plain. */
 function clearFormats() {
   view.focus();
   const { schema, selection } = view.state;
   const { $from, empty, ranges } = selection;
+  const line = inLines($from) ? lineAt($from) : { from: $from.start(), to: $from.end() };
   const { emphasis, strong, strike_through, inlineCode } = schema.marks;
   const cleared = [emphasis, strong, strike_through, inlineCode];
   const tr = view.state.tr;
   for (const range of ranges) {
-    const [from, to] = empty ? [$from.start(), $from.end()] : [range.$from.pos, range.$to.pos];
+    const [from, to] = empty ? [line.from, line.to] : [range.$from.pos, range.$to.pos];
     for (const mark of cleared) tr.removeMark(from, to, mark);
   }
   // From the end, so that the headings before stay at their places.
-  for (const { start, node } of textBlocks().reverse()) if (node.type === schema.nodes.heading) dropHeading(tr, start);
+  for (const { start, node } of textBlocks(view.state).reverse()) if (node.type === schema.nodes.heading) dropHeading(tr, start);
   tr.setStoredMarks(tr.selection.$from.marks().filter((mark) => !cleared.includes(mark.type)));
   view.dispatch(closeHistory(tr));
 }
@@ -539,27 +666,51 @@ export function lockText(lock: boolean) {
   locked = lock;
 }
 
+/** The last button that took lines out of their paragraph, with the text before and after. */
+let pressedLast: { name: string; before: Node; after: EditorState } | undefined;
+
+/** Does what a button does. A second press right after it puts back the lines, which would stay apart from the others. */
+function toggle(name: string, act: () => void) {
+  // Nothing changes then, and the undo below would not end.
+  if (locked) return;
+
+  const { doc, selection } = view.state;
+  const last = pressedLast;
+  pressedLast = undefined;
+  if (last?.name === name && last.after.doc === doc && last.after.selection.eq(selection)) {
+    view.focus();
+    while (!view.state.doc.eq(last.before) && undo(view.state, view.dispatch));
+    return;
+  }
+
+  const takes = takeLines(view.state, true).docChanged;
+  act();
+  if (takes) pressedLast = { name, before: doc, after: view.state };
+}
+
 /** What the buttons do to the text at the caret. A second press takes it back. */
 export const format = {
   bold: () => run(toggleMark(view.state.schema.marks.strong)),
   code: () => run(toggleMark(view.state.schema.marks.inlineCode)),
   italic: () => run(toggleMark(view.state.schema.marks.emphasis)),
   strike: () => run(toggleMark(view.state.schema.marks.strike_through)),
-  todo: () => toggleItems("task"),
-  codeBlock: toggleCodeBlock,
+  todo: () => toggle("todo", () => toggleItems("task")),
+  codeBlock: () => toggle("code", toggleCodeBlock),
   clear: clearFormats,
   undo: () => {
     view.focus();
     undo(view.state, view.dispatch);
   },
-  heading: (level: number) => {
+  heading: (level: number) => toggle(`heading ${level}`, () => {
     const { heading, list_item, paragraph } = view.state.schema.nodes;
     const { parent } = view.state.selection.$from;
     const same = parent.type === heading && parent.attrs.level === level;
     // A list item cannot be a heading, so it leaves the list first.
+    const taken = takeLines(view.state, true);
+    if (taken.docChanged) view.dispatch(closeHistory(taken));
     run(liftListItem(list_item), setBlockType(same ? paragraph : heading, { level }));
-  },
-  list: () => toggleItems("item"),
+  }),
+  list: () => toggle("list", () => toggleItems("item")),
 };
 
 /** Calls back after every change of the text or the caret. Returns what stops it. */
@@ -627,12 +778,13 @@ function withLink(from: number, to: number, href: string, words: string): Transa
   return tr.setSelection(TextSelection.create(tr.doc, from + words.length));
 }
 
-/** A link with bold words is several elements in the editor. Marks all but the last, as the link has one arrow, at its end. */
+/** A link with bold words is several elements in the editor. Marks all but the last, as the link has one arrow, at its end. Marks blank lines too. */
 function markPieces(doc: Node) {
   const pieces: Decoration[] = [];
   doc.descendants((node, place, parent, index) => {
     const link = doc.type.schema.marks.link.isInSet(node.marks);
     const next = parent?.maybeChild(index + 1);
+    if (parent === doc && node.type.name === "paragraph" && !hasText(node)) pieces.push(Decoration.node(place, place + node.nodeSize, { class: "blank" }));
     if (link && next && link.isInSet(next.marks)) pieces.push(Decoration.inline(place, place + node.nodeSize, { class: "link-goes-on" }));
   });
   return DecorationSet.create(doc, pieces);
@@ -750,20 +902,20 @@ export const takeEscape = (close: () => void) =>
 export function formatsHere(): string {
   const { doc, schema, selection, storedMarks } = view.state;
   const { $from, empty, ranges } = selection;
-  const blocks = blocksHere();
-  const inText = textBlocks();
+  const blocks = blocksHere(view.state);
+  const inText = textBlocks(view.state);
   const { strong, emphasis, strike_through, inlineCode } = schema.marks;
   const has = (mark: MarkType) => (empty ? mark.isInSet(storedMarks ?? $from.marks()) : ranges.some((range) => doc.rangeHasMark(range.$from.pos, range.$to.pos, mark)));
 
   return [
     $from.parent.type.name === "heading" && `heading${$from.parent.attrs.level}`,
-    allIn("item", blocks) && "list",
+    allIn("item", blocks, doc) && "list",
     linkHere() && "link",
     has(strong) && "bold",
     has(inlineCode) && "code",
     has(emphasis) && "italic",
     has(strike_through) && "strike",
-    allIn("task", blocks) && "todo",
+    allIn("task", blocks, doc) && "todo",
     inText.length > 0 && inText.every(({ node }) => node.type.spec.code) && "codeblock",
   ]
     .filter(Boolean)

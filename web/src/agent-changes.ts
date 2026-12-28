@@ -1,6 +1,6 @@
 /** What agents changed in a note since the person saw it: the places, each with how it was before. */
 import type { RevisionSummary } from "./api";
-import { common, isDefinition, type Node as Block } from "./changes";
+import { common, isDefinition, look, type Node as Block } from "./changes";
 
 /** A node of the markdown tree, with what a comparison by word needs too. */
 export type Node = Omit<Block, "children"> & {
@@ -55,19 +55,6 @@ export function resolveReferences(root: Node): Node {
   });
 
   return root;
-}
-
-/**
- * The tree as it is seen. How the markdown was written does not count: the numbers, bullets and indents of a list, the
- * marks around emphasis, and where the lines of a paragraph break. The editor writes all of these its own way.
- */
-export function look(node: Node): string {
-  return JSON.stringify(node, function (this: Node, key, value) {
-    if (key === "position" || key === "data" || key === "spread" || key === "start" || key === "referenceType") return undefined;
-    if (key === "value" && this.type === "text") return value.replace(/\s+/g, " ");
-    // In one order, however the node was made.
-    return value?.constructor === Object ? Object.fromEntries(Object.entries(value).sort()) : value;
-  });
 }
 
 /** The blocks that are looked into. All others but text are whole. */

@@ -261,7 +261,8 @@ func (q query) match(note Note) Found {
 		}
 		found.rank = isLinking
 		// A link can have no words, as one of an image.
-		if words := strings.TrimSpace(shown.text[link.start:link.end]); words != "" {
+		words := strings.ReplaceAll(shown.text[link.start:link.end], lineBreak, " ")
+		if words = strings.TrimSpace(words); words != "" {
 			found.Matched = []string{words}
 			if link.start >= underTitle {
 				found.Excerpt = excerpt(shown.text, link.start, link.end)
@@ -274,6 +275,8 @@ func (q query) match(note Note) Found {
 	}
 
 	text, origin := foldWithPlaces(shown.withoutAddresses())
+	// The words of a phrase can be on two lines of a paragraph.
+	text = strings.ReplaceAll(text, lineBreak, " ")
 	var spans []span
 	for i, term := range q.terms {
 		words := term.find(text, i)
@@ -346,7 +349,7 @@ func (q query) inTitle(title string) bool {
 	})
 }
 
-// passage returns the words, close to each other and in one line under the
+// passage returns the words, close to each other and in one block under the
 // title, that answer the query best: the phrase or the most terms, first as they
 // were typed. The spans are in the order of the text.
 func (q query) passage(text string, spans []span, underTitle, phraseAt int) []span {
@@ -386,15 +389,19 @@ func (q query) passage(text string, spans []span, underTitle, phraseAt int) []sp
 }
 
 // excerpt returns the piece of a line of the text around a place, cut between
-// words.
+// words. If the place goes over some lines of a paragraph, they are as one.
 func excerpt(text string, start, end int) string {
 	const before, length = 24, 160 // characters
-	lineStart := strings.LastIndexByte(text[:start], '\n') + 1
+	lineStart := strings.LastIndexAny(text[:start], "\n"+lineBreak) + 1
 	line := text[lineStart:]
 	if lineEnd := strings.IndexByte(line, '\n'); lineEnd >= 0 {
 		line = line[:lineEnd]
 	}
 	start, end = start-lineStart, min(end-lineStart, len(line))
+	if lineEnd := strings.Index(line[end:], lineBreak); lineEnd >= 0 {
+		line = line[:end+lineEnd]
+	}
+	line = strings.ReplaceAll(line, lineBreak, " ")
 
 	from := start
 	for range before {
