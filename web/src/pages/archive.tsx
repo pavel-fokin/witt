@@ -1,5 +1,6 @@
 import { NoteRow } from "../components/note-list";
-import { column, PageHeader, PageTitle } from "../components/page-header";
+import { column, PageHeader } from "../components/page-header";
+import { PlaceHeading } from "../components/page-heading";
 import { useDesktop } from "../hooks/use-desktop";
 import { useRoot } from "../loaders";
 import { useChangedSinceRead } from "../seen";
@@ -12,9 +13,8 @@ export function Archive() {
 
   return (
     <>
-      <PageHeader title="Archive" />
+      <PageHeader title="Archive" heading={<PlaceHeading>Archive</PlaceHeading>} />
       <div className={`${column} flex flex-col gap-3`}>
-        <PageTitle>Archive</PageTitle>
         <p className="text-sm text-faint">Archived notes are not in the lists. Search finds them, after the others.</p>
         {archived.length === 0 ? (
           <p className="text-muted">No archived notes.</p>

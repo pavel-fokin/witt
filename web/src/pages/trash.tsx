@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useRevalidator } from "react-router";
 import { HttpError, restoreNote } from "../api";
 import { ArchivedMark } from "../components/archived";
-import { column, PageHeader, PageTitle } from "../components/page-header";
+import { column, PageHeader } from "../components/page-header";
+import { PlaceHeading } from "../components/page-heading";
 import { Button } from "../components/ui/button";
 import { useRoot } from "../loaders";
 import { formatDateTime } from "../time";
@@ -30,9 +31,8 @@ export function Trash() {
 
   return (
     <>
-      <PageHeader title="Recently deleted" />
+      <PageHeader title="Recently deleted" heading={<PlaceHeading>Recently deleted</PlaceHeading>} />
       <div className={`${column} flex flex-col gap-3`}>
-        <PageTitle>Recently deleted</PageTitle>
         <p className="text-sm text-faint">Deleted notes stay here for 30 days. After that they leave this list, but are not erased.</p>
         {error && (
           <p role="alert" className="text-sm text-accent">

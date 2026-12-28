@@ -437,7 +437,7 @@ test("in the trash only Recently deleted is marked as current", async () => {
   await page.getByRole("heading", { name: "Recently deleted" }).waitFor();
   assert.equal(await places().locator("[aria-current]").count(), 1);
   assert.equal(await page.getByRole("link", { name: "Recently deleted" }).getAttribute("aria-current"), "page");
-  await back("Notes").click();
+  await page.goBack();
   await chip("Remove binned").waitFor();
 });
 

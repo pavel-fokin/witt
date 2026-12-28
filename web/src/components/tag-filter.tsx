@@ -2,11 +2,11 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 import { flushSync } from "react-dom";
 import { useLocation } from "react-router";
 import type { NoteSummary } from "../api";
-import { moveFocus } from "../focus";
 import { useArrival } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
 import { placeAmong } from "../views";
 import { cross, Icon } from "./icon";
+import { focusHeading, Heading } from "./page-heading";
 
 /** Stands among the chosen tags for "has no tags". No tag is empty. */
 export const untagged = "";
@@ -131,10 +131,6 @@ export const NoteCount = ({ count }: { count: number }) => (
   </>
 );
 
-const headingId = "list-heading";
-
-export const focusHeading = () => moveFocus(document.getElementById(headingId));
-
 /** The name of the view, how many notes the list has, or that it has them all. The focus goes here after a choice. */
 export function ListHeading() {
   const { current } = useViews();
@@ -144,9 +140,7 @@ export function ListHeading() {
 
   return (
     <>
-      <h1 id={headingId} tabIndex={-1} className="min-w-0 truncate rounded-md px-1 text-xl font-semibold tracking-tight">
-        {name ?? count}
-      </h1>
+      <Heading>{name ?? count}</Heading>
       {current && (
         <span aria-hidden className="flex-none text-sm text-faint tabular-nums">
           {found}

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, contentOf, create, page, press, read, site, text, toEnd, type } from "./helpers.ts";
-import { boxOf, button, desktop, dialog, focusIs, heading, phone, scrolled, back as backTo } from "./list-helpers.ts";
+import { boxOf, button, desktop, dialog, focused, focusIs, heading, phone, scrolled, back as backTo } from "./list-helpers.ts";
 import { agent, changed, close, count, open, paragraphs, unread } from "./review-helpers.ts";
 
 const linkTo = (id: string, name: string) => `[${name}](witt://notes/${id})`;
@@ -133,11 +133,8 @@ test("on a phone the way back is in the corner and the panel beside it, and in a
   const first = () => page.locator("main header").evaluate((header) => [...header.querySelectorAll("a, button")].slice(0, 2).map((control) => [control.getAttribute("aria-label"), control.getBoundingClientRect().x]));
 
   await phone();
-  for (const path of [`/notes/${id}`, "/archive", "/trash"]) {
-    await page.goto(site + path);
-    await backTo().waitFor();
-    assert.deepEqual(await first(), [["Back to All notes", 8], ["Panel", 56]], path);
-  }
+  await read(id);
+  assert.deepEqual(await first(), [["Back to All notes", 8], ["Panel", 56]]);
   await backTo().tap();
   await heading("All notes").waitFor();
   assert.deepEqual((await first())[0], ["Panel", 8]);
@@ -146,6 +143,47 @@ test("on a phone the way back is in the corner and the panel beside it, and in a
   await desktop(600);
   await read(id);
   assert.deepEqual((await first()).map(([name]) => name), ["Panel", "Back to All notes"]);
+});
+
+test("the pages that the panel leads to have their heading where the list has it, and no way back", async () => {
+  const look = (name: string) =>
+    page.locator("main header").getByRole("heading", { name, exact: true }).evaluate((h1) => {
+      const { x, y, height } = h1.getBoundingClientRect();
+      return { x, y, height, font: getComputedStyle(h1).font };
+    });
+  const places = [["Archive", "/archive"], ["Recently deleted", "/trash"], ["Settings", "/settings/access"]];
+
+  for (const device of [phone, desktop]) {
+    await device();
+    await page.goto(site);
+    const list = await look("All notes");
+    for (const [name, path] of places) {
+      await page.goto(site + path);
+      assert.deepEqual(await look(name), list, name);
+      assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1, name);
+      assert.equal(await page.getByRole("link", { name: /^Back to/ }).count(), 0, name);
+    }
+  }
+
+  // From the dialog of the panel the focus goes to the heading.
+  await page.request.put(`${site}/api/notes/${create("In a place")}/archive`);
+  await page.request.delete(`${site}/api/notes/${create("In the trash")}`);
+  await phone();
+  await page.goto(site);
+  for (const [name] of places) {
+    await button().tap();
+    if (name === "Settings") await dialog().getByRole("button", { name: "tester" }).tap();
+    await dialog().getByRole("link", { name }).tap();
+    await heading(name).waitFor();
+    await focusIs(name);
+  }
+  // A link on the page itself leaves it where it is, and so does a step back.
+  await page.getByRole("link", { name: "Access" }).press("Enter");
+  await page.waitForFunction(() => !history.state.usr);
+  assert.equal(await focused(), "Access");
+  await page.goBack();
+  await heading("Recently deleted").waitFor();
+  assert.notEqual(await focused(), "Recently deleted");
 });
 
 test("a text that is read fades out under the header, which takes no press there, and not while it is edited, searched or reviewed", async () => {

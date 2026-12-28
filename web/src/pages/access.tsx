@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { NavLink, useLoaderData, useRevalidator } from "react-router";
 import { createToken, revokeToken, sayWhy, type NewToken, type Token } from "../api";
-import { column, PageHeader, PageTitle } from "../components/page-header";
+import { column, PageHeader } from "../components/page-header";
+import { PlaceHeading } from "../components/page-heading";
 import { Button } from "../components/ui/button";
 import { dialogClass } from "../components/ui/dialog";
 import { copyText } from "../copy";
@@ -50,9 +51,8 @@ export function Access() {
 
   return (
     <>
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" heading={<PlaceHeading>Settings</PlaceHeading>} />
       <div className={`${column} flex flex-col gap-5`}>
-        <PageTitle>Settings</PageTitle>
         <nav aria-label="Settings" className="flex gap-5 border-b border-border">
           <NavLink to="/settings/access" className="-mb-px border-b-2 border-transparent py-2 text-muted hover:text-text aria-[current=page]:border-text aria-[current=page]:text-text pointer-fine:text-sm">
             Access

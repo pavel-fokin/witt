@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router";
+import type { Handover } from "../hooks/use-handover";
 import { check, chevron, Icon, user } from "./icon";
 
 const themes = { dark: "Dark", light: "Light" } as const;
@@ -58,7 +59,7 @@ export function UserMenu({ username, signOut }: { username: string; signOut: boo
         ))}
         {signOut && (
           <div className="mt-1 border-t border-border pt-1">
-            <Link to="/settings/access" onClick={() => menu.current!.hidePopover()} className={row}>
+            <Link to="/settings/access" state={{ fromPanel: true } satisfies Handover} onClick={() => menu.current!.hidePopover()} className={row}>
               Settings
             </Link>
             <form method="post" action="/logout">

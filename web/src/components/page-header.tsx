@@ -17,7 +17,7 @@ type Props = {
   title: string;
   /** On the left, after the button for the panel, and on a phone before it. Below md there is none beside the tools. */
   back?: React.ReactNode;
-  /** What the home page, from which nothing leads back, shows in place of the way back. */
+  /** What a page that the panel leads to shows in place of the way back. */
   heading?: React.ReactNode;
   actions?: React.ReactNode;
   /** What can be done to the text. Over the text from md up, and as wide as the header lets it below. */
@@ -131,7 +131,7 @@ export const column = "mx-auto w-full max-w-[43rem] px-6 pt-3 pb-16";
 /** The same column for the list of notes from md up: with the padding of a row, its text starts where that of a note does. */
 export const listColumn = "w-full md:mx-auto md:max-w-[43rem] md:px-3";
 
-/** The heading of a page that shows no note. */
+/** The large heading in the content of a page, where there is no note to show. */
 export function PageTitle({ children }: { children: React.ReactNode }) {
   return <h1 className="text-2xl font-semibold tracking-tight">{children}</h1>;
 }

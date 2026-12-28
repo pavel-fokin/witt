@@ -10,6 +10,8 @@ export type Handover = {
   choose?: string[];
   /** What a search has shown of the note. */
   found?: Passage;
+  /** Chosen in the panel. */
+  fromPanel?: boolean;
 };
 
 /** What the page before left for this one. After a reload or a step back there is nothing: the browser returns to the place itself. */

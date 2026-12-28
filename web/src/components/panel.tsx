@@ -4,12 +4,14 @@ import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router"
 import { firstShown, scrollToPlace } from "../caret";
 import { moveFocus } from "../focus";
 import { useDesktop } from "../hooks/use-desktop";
+import type { Handover } from "../hooks/use-handover";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { cross, Icon, panel, search } from "./icon";
+import { focusHeading } from "./page-heading";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
-import { countTags, focusHeading, nameOf, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
+import { countTags, nameOf, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
 import { IconButton, headerIconClass } from "./ui/icon-button";
 import { row, UserMenu } from "./user-menu";
 
@@ -226,7 +228,7 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   /** A place with a page of its own. Without notes it is there only while the person is on that page. */
   const placeLink = (to: string, label: string, count: number, current: boolean) =>
     (count > 0 || current) && (
-      <NavLink to={to} end className={`${placeRowLook} ${quiet}`}>
+      <NavLink to={to} end state={{ fromPanel: true } satisfies Handover} className={`${placeRowLook} ${quiet}`}>
         <PlaceLabel label={label} count={count} />
       </NavLink>
     );
