@@ -176,12 +176,12 @@ export function placeInSource(source: string, tree: Block, char: number): number
   const footnotes = new Map<string, number>();
 
   /** What is read of a node with no others in it. */
-  const textOf = ({ type, value = "", identifier = "" }: Block) => {
+  const textOf = ({ type, value = "", identifier = "", position }: Block) => {
     if (type === "footnoteReference") {
       footnotes.set(identifier, (footnotes.get(identifier) ?? 0) + 1);
       return `${[...footnotes.keys()].indexOf(identifier) + 1}`;
     }
-    return type === "math" || type === "inlineMath" ? writtenFormula(source.slice(at), value) : value;
+    return type === "math" || type === "inlineMath" ? writtenFormula(source.slice(at, position?.end.offset), value, type === "math") : value;
   };
 
   /** Looks for the letters of the node in the source, one after the other. Returns whether it came to the place. */

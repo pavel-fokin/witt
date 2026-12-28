@@ -65,8 +65,8 @@ const markBreaks = (nodes: Node[]) =>
     return node.mark(node.marks.filter(goesOn));
   });
 
-/** The paragraphs that markdown has for one of the editor: those between its blank lines, and an empty one for each blank line more. */
-export function paragraphsOf(paragraph: Node): Fragment[] {
+/** The paragraphs that markdown has for one of the editor: those between its blank lines, and an empty one for each blank line more. `blocksIn` finds the blocks of the text that have blank lines of their own. */
+export function paragraphsOf(paragraph: Node, blocksIn: (text: string) => { from: number; to: number }[]): Fragment[] {
   const lines: { before?: Node; nodes: Node[] }[] = [{ nodes: [] }];
   for (const node of paragraph.children) {
     if (isBreak(node)) lines.push({ before: node, nodes: [] });
@@ -74,14 +74,19 @@ export function paragraphsOf(paragraph: Node): Fragment[] {
   }
   if (lines.length === 1) return [paragraph.content];
 
+  // Dollars in code or in bold do not start one.
+  const blocks = blocksIn(paragraph.children.map((node) => (isBreak(node) ? "\n" : node.marks.length === 0 && node.text ? node.text : "\ufffc".repeat(node.nodeSize))).join(""));
   const result: Node[][] = [];
   let afterText = false;
+  let start = 0;
   for (const { before, nodes } of lines) {
     const line = trimmed(nodes);
-    if (line.length && afterText) result.at(-1)!.push(before!, ...line);
+    const inBlock = blocks.some(({ from, to }) => from < start && start <= to);
+    start += nodes.reduce((size, node) => size + node.nodeSize, 1);
+        if (inBlock || (line.length && afterText)) result.at(-1)!.push(before!, ...line);
     // The first blank line after a text only ends it.
     else if (line.length || !afterText) result.push(line);
-    afterText = line.length > 0;
+    afterText = inBlock || line.length > 0;
   }
   // At the end every blank line counts, as the text ends anyway.
   if (!afterText && result.some((line) => line.length)) result.push([]);

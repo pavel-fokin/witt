@@ -40,7 +40,9 @@ import { EditorState, Selection, TextSelection, type Command, type Transaction }
 import { canJoin } from "@milkdown/kit/prose/transform";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/kit/prose/view";
 import { $inputRule, $remark, $view, replaceAll } from "@milkdown/kit/utils";
+import remarkMath from "remark-math";
 import { caretOf, pointOf, scrollToPlace, type Caret } from "./caret";
+import { formulaBlocksIn, formulasAsText, keepFormulas, parseFormulas, type Markdown } from "./formulas";
 import { moreBlankLines } from "./lines";
 import { addressIn, addressInLink, addressOf, idIn, nameOf, pageOf, saysAddress, unfinishedLink } from "./note-links";
 import { colorTags, unfinishedTag } from "./tags";
@@ -64,7 +66,7 @@ const emptyParagraph = paragraphSchema.extendSchema((prev) => (ctx) => {
           const written = state.top()?.children?.at(-1);
           if (written) written.children ??= [];
         };
-        if (state.top()?.type === "root") paragraphsOf(node).forEach(write);
+        if (state.top()?.type === "root") paragraphsOf(node, (text) => formulaBlocksIn(text, parse)).forEach(write);
         else write(node.content);
       },
     },
@@ -108,6 +110,14 @@ const breakView = $view(hardbreakSchema.node, () => (node, view, getPos) => {
 
 /** Two backticks make code only on one line. In the text for the rules each line break is this character. */
 const codeRule = $inputRule((ctx) => markRule(/`([^`\ufffc]+)`$/, inlineCodeSchema.type(ctx)));
+
+/** The editor shows the formulas as they are written. It reads them as the page does, but has its own way to write them, below. */
+const formulas = $remark("formulas", () => function () {
+  remarkMath.call(this);
+  // It would put a backslash before every dollar.
+  this.data().toMarkdownExtensions!.pop();
+  return formulasAsText((markdown) => this.parse(markdown));
+});
 
 /** Blank lines that markdown leaves out get a paragraph each, between the blocks. */
 const blankLines = $remark("blankLines", () => () => (tree, file) => {
@@ -180,7 +190,7 @@ const editor = await Editor.make()
       handlers: {
         ...options.handlers,
         // A # right before a letter is never a heading, and a line of tags would be escaped and cleaned after every key.
-        text: (...args) => options.handlers!.text!(...args).replace(/^\\#(?=[\p{L}\p{N}])/gmu, "#"),
+        text: keepFormulas((...args) => options.handlers!.text!(...args).replace(/^\\#(?=[\p{L}\p{N}])/gmu, "#"), (markdown) => parse(markdown)),
       },
     }));
     ctx.set(editorViewOptionsCtx, {
@@ -250,6 +260,8 @@ const editor = await Editor.make()
       },
     });
   })
+  // Before a new line in a text becomes a line break.
+  .use(formulas)
   .use([...commonmark, ...gfm].filter((plugin) => !unused.has(plugin)))
   // Before the keys of the lists, but after the rules for what is typed, as ``` and Enter.
   .config((ctx) => {
@@ -563,13 +575,13 @@ function clearFormats() {
 /** The markdown of the text. */
 const readText = () => dropEscapes(editor.ctx.get(documentSerializerCtx)(view.state.doc, markdownSourceKey.getState(view.state)));
 
-const parse = (markdown: string) => editor.ctx.get(remarkCtx).parse(markdown);
+const parse = (markdown: string) => parseFormulas(markdown, (text) => editor.ctx.get(remarkCtx).parse(text));
 
 /** What the markdown says, to compare two ways to write it. */
 const meaning = (markdown: string, tree = parse(markdown)) => JSON.stringify(tree, (key, value) => (key === "position" ? undefined : value));
 
 /** Where the blocks of a parsed markdown start and end. */
-const blocksOf = (tree: ReturnType<typeof parse>) => tree.children.map(({ position }) => [position!.start.offset!, position!.end.offset!] as const);
+const blocksOf = (tree: Markdown) => tree.children!.map(({ position }) => [position!.start.offset!, position!.end.offset!] as const);
 
 const escape = /\\([!-/:-@[-`{-~])/g;
 
@@ -595,17 +607,26 @@ function dropEscapes(markdown: string): string {
 }
 
 function dropFromBlock(block: string): string {
-  const escapes = [...block.matchAll(escape)];
+  const tree = parse(block);
+  const formulas: [from: number, to: number][] = [];
+  const find = ({ type, position, children }: Markdown) => {
+    if (type === "math" || type === "inlineMath") formulas.push([position!.start.offset!, position!.end.offset!]);
+    children?.forEach(find);
+  };
+  find(tree);
+  // A formula is written as it is.
+  const escapes = [...block.matchAll(escape)].filter(({ index }) => !formulas.some(([from, to]) => from <= index && index < to));
   if (escapes.length === 0) return block;
 
-  const same = meaning(block);
-  const bare = block.replace(escape, "$1");
+  const same = meaning(block, tree);
+  const without = (text: string, { index }: { index: number }) => text.slice(0, index) + text.slice(index + 1);
+  // From the end, so that the places before stay right.
+  const bare = escapes.reduceRight(without, block);
   if (meaning(bare) === same) return bare;
 
-  // From the end, so that the places before stay right.
-  return escapes.reduceRight((text, { index }) => {
-    const without = text.slice(0, index) + text.slice(index + 1);
-    return meaning(without) === same ? without : text;
+  return escapes.reduceRight((text, place) => {
+    const shorter = without(text, place);
+    return meaning(shorter) === same ? shorter : text;
   }, block);
 }
 
