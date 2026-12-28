@@ -624,12 +624,12 @@ test("the markdown says that the note was changed meanwhile", async () => {
   assert.equal(contentOf(id), "Meanwhile\n\ntext mine");
 });
 
-test("the page scrolls and not the box, and reading goes on where it was", async () => {
+test("the page scrolls and not the box, and stays where it was from reading to editing and back", async () => {
   const id = create(`Long\n\n${Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n\n")}`);
   await read(id);
   await page.evaluate(() => window.scrollTo(0, 1500));
   await openSource();
-  assert.equal(await page.evaluate(() => window.scrollY), 0);
+  assert.ok((await page.evaluate(() => window.scrollY)) > 1000);
   assert.ok(await source().evaluate((box) => box.scrollHeight <= box.clientHeight && box.clientHeight > innerHeight));
 
   await done();

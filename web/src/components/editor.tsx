@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { flushSync } from "react-dom";
 import { useNavigate } from "react-router";
 import type { Note } from "../api";
-import type { Caret } from "../caret";
+import { placeInSource, topInBox, type Caret } from "../caret";
 import { tagLine } from "../drafts";
 import { showMatch } from "../find";
 import { isTouch } from "../hooks/use-desktop";
@@ -18,6 +18,7 @@ import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
 import { LinkDialog } from "./link-dialog";
 import { LinkRow } from "./link-row";
+import { parse } from "./markdown";
 import { column, PageHeader, WayBack } from "./page-header";
 import { useListAddress } from "./tag-filter";
 import { TypingMenu } from "./typing-menu";
@@ -104,9 +105,12 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
   // Before the paint, so the text does not jump.
   const open = useEffectEvent(() => {
     if (markdown) {
-      source.current!.setSelectionRange(0, 0);
-      source.current!.focus({ preventScroll: true });
-      window.scrollTo(0, 0);
+      const box = source.current!;
+      const at = caret?.char ? placeInSource(box.value, parse(box.value), caret.char) : 0;
+      box.setSelectionRange(at, at);
+      box.focus({ preventScroll: true });
+      if (at) window.scrollBy(0, topInBox(box, at) - caret!.top!);
+      else window.scrollTo(0, 0);
       return;
     }
 

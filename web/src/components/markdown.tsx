@@ -1,13 +1,13 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import { Link, useParams, type LinkProps } from "react-router";
-import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { remarkChanges } from "../changes";
 import { useCameFrom, type LinkState } from "../hooks/use-handover";
 import type { Node, Place } from "../agent-changes";
+import { rehypeFormulas } from "../formulas";
 import { rehypeBlankLines, remarkLines } from "../lines";
 import { pageOf } from "../note-links";
 import { remarkReview } from "../review";
@@ -98,7 +98,7 @@ export const Markdown = memo(function Markdown({ text, previous, places, tickabl
     <div ref={root} className="note-text">
       <ReactMarkdown
         remarkPlugins={previous !== undefined ? [...syntax, [remarkChanges, previous]] : places ? [...syntax, [remarkReview, places]] : syntax}
-        rehypePlugins={[rehypeBlankLines, ...(tickable ? [rehypeTasks] : []), ...(tagLinks ? [rehypeTags] : []), rehypeKatex]}
+        rehypePlugins={[rehypeBlankLines, ...(tickable ? [rehypeTasks] : []), ...(tagLinks ? [rehypeTags] : []), rehypeFormulas]}
         components={components}
         urlTransform={urlTransform}
       >
