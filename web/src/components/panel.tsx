@@ -1,13 +1,12 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Link, useLocation, useMatch, useNavigate } from "react-router";
+import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router";
 import { firstShown, scrollToPlace } from "../caret";
 import { moveFocus } from "../focus";
 import { useDesktop } from "../hooks/use-desktop";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { cross, Icon, panel, search } from "./icon";
-import { PlaceLinks } from "./place-links";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
 import { countTags, focusHeading, nameOf, NoteCount, untagged, useFilter, useViews, withTags } from "./tag-filter";
@@ -160,7 +159,7 @@ export function PanelDialog() {
 
 /** `dock` is the panel beside the page, not the one in the dialog. */
 function PanelContent({ dock = false }: { dock?: boolean }) {
-  const { notes, username, signOut } = useRoot();
+  const { notes, archived, deleted, username, signOut } = useRoot();
   const { chosen, choose } = useFilter();
   const { top, parent, current } = useViews();
   const { dialog, docked, close } = useContext(PanelContext);
@@ -220,12 +219,17 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
 
   const placeRow = (label: React.ReactNode, count: number, current: boolean, onClick: () => void, look = "") => (
     <button type="button" aria-current={current || undefined} onClick={onClick} className={`${placeRowLook} ${look}`}>
-      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-      <span className="font-normal text-faint tabular-nums">
-        <NoteCount count={count} />
-      </span>
+      <PlaceLabel label={label} count={count} />
     </button>
   );
+
+  /** A place with a page of its own. Without notes it is there only while the person is on that page. */
+  const placeLink = (to: string, label: string, count: number, current: boolean) =>
+    (count > 0 || current) && (
+      <NavLink to={to} end className={`${placeRowLook} ${quiet}`}>
+        <PlaceLabel label={label} count={count} />
+      </NavLink>
+    );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -272,6 +276,8 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
             ))}
           </ul>
         )}
+        {placeLink("/archive", "Archive", archived.length, !!inArchive)}
+        {placeLink("/trash", "Recently deleted", deleted.length, !!inTrash)}
         {uses.size > 0 && <hr className="mx-3 my-2 border-border" />}
         {tags.length > 0 && (
           <ul ref={tagList} aria-label="Tags">
@@ -304,18 +310,26 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
       {/* Without the dock it is said over the list, also while the panel closes. */}
       {docked && <SyncStatus className="px-5" />}
       <div className="flex-none border-t border-border px-2 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
-        <PlaceLinks />
         <UserMenu username={username} signOut={signOut} />
       </div>
     </div>
   );
 }
 
-// The focus ring is inside the row: the list clips what is outside it.
-const placeRowLook = `${row} -outline-offset-2! aria-[current=true]:bg-selected aria-[current=true]:font-medium aria-[current=true]:forced-colors:border aria-[current=true]:forced-colors:border-current`;
+const PlaceLabel = ({ label, count }: { label: React.ReactNode; count: number }) => (
+  <>
+    <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+    <span className="font-normal text-faint tabular-nums">
+      <NoteCount count={count} />
+    </span>
+  </>
+);
 
-/** Tags are quieter than the places above them. */
-const quiet = "text-muted hover:text-text aria-[current=true]:text-text";
+// The focus ring is inside the row: the list clips what is outside it.
+const placeRowLook = `${row} -outline-offset-2! aria-[current]:bg-selected aria-[current]:font-medium aria-[current]:forced-colors:border aria-[current]:forced-colors:border-current`;
+
+/** The archive, the trash and the tags are quieter than the lists above them. */
+const quiet = "text-muted hover:text-text aria-[current]:text-text";
 
 /** This many tags, the most used, are in the short list. */
 const often = 8;

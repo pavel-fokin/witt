@@ -62,7 +62,7 @@ test("on a phone the panel is a dialog that a choice, Escape, its button and a p
   await phone();
   await page.goto(site);
   await heading("All notes").waitFor();
-  assert.equal(await page.getByRole("link", { name: "Recently deleted" }).count(), 0);
+  assert.equal(await tag("All notes").count(), 0);
 
   await button().click();
   await dialog().waitFor();
@@ -393,14 +393,49 @@ test("the panel button is in the panel while it is shown, and at the left of the
   }
 });
 
+test("the archive and the trash are in the panel while they have notes, or while the person is there", async () => {
+  await desktop();
+  for (const [name, path, act] of [
+    ["Archive", "archive", "Archive"],
+    ["Recently deleted", "trash", "Delete"],
+  ]) {
+    const link = places().getByRole("link", { name });
+    const id = create(`Goes to ${path}`);
+    await read(id);
+    await places().waitFor();
+    assert.equal(await link.count(), 0);
+
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("button", { name: act, exact: true }).click();
+    if (act === "Delete") await page.getByRole("dialog").getByRole("button", { name: act }).click();
+    await link.waitFor();
+    assert.match((await link.textContent())!, /1 note$/);
+
+    await link.click();
+    await heading(name).waitFor();
+    if (act === "Delete") await page.getByRole("button", { name: `Restore Goes to ${path}` }).click();
+    else {
+      await page.request.delete(`${site}/api/notes/${id}/archive`);
+      await page.reload();
+    }
+    await page.getByText(/^No (archived|deleted) notes\.$/).waitFor();
+    assert.match((await link.textContent())!, /0 notes$/);
+
+    await tag("All notes").click();
+    await heading("All notes").waitFor();
+    assert.equal(await link.count(), 0);
+  }
+});
+
 test("in the trash only Recently deleted is marked as current", async () => {
-  fill([[1, "binned"]]);
+  const [, id] = fill([[2, "binned"]]);
+  await page.request.delete(`${site}/api/notes/${id}`);
   await desktop();
   await page.goto(site);
   await tag("binned").click();
   await page.getByRole("link", { name: "Recently deleted" }).click();
   await page.getByRole("heading", { name: "Recently deleted" }).waitFor();
-  assert.equal(await places().locator("[aria-current]").count(), 0);
+  assert.equal(await places().locator("[aria-current]").count(), 1);
   assert.equal(await page.getByRole("link", { name: "Recently deleted" }).getAttribute("aria-current"), "page");
   await back("Notes").click();
   await chip("Remove binned").waitFor();

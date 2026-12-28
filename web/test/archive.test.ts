@@ -30,8 +30,8 @@ test("an archived note leaves the list and the tags, and is in the archive", asy
   assert.equal(await inMain("Put away").count(), 0);
   assert.equal(await page.getByRole("button", { name: /lonelytag/ }).count(), 0);
 
-  await page.getByRole("link", { name: "Archive", exact: true }).click();
-  await page.getByRole("heading", { name: "Archive" }).waitFor();
+  await page.getByRole("link", { name: /^Archive/ }).click();
+  await page.getByRole("heading", { name: "Archive", exact: true }).waitFor();
   // Nothing of the list is chosen there.
   assert.equal(await page.getByRole("navigation", { name: "Places and tags" }).locator("[aria-current=true]").count(), 0);
   await inMain("Put away").click();

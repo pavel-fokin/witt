@@ -30,15 +30,16 @@ const loadPage = <T>(loader: string, request: Request, fetch: () => Promise<T>) 
 export function loadRoot({ request }: LoaderFunctionArgs) {
   // The same path for every address: once loaded, the layout never fails because of the server, and an open editor keeps its text.
   return load("root", "", async () => {
-    const [user, notes, archived, views] = await Promise.all([
+    const [user, notes, archived, deleted, views] = await Promise.all([
       getUser(request.signal),
       getNotes({}, request.signal),
       getNotes({ archived: true }, request.signal),
+      getTrash(request.signal),
       getViews(request.signal),
     ]);
 
     // `notes` are what the lists have. A link can lead to any of `all`.
-    return { ...user, notes, archived, all: [...notes, ...archived], views };
+    return { ...user, notes, archived, deleted, all: [...notes, ...archived], views };
   });
 }
 
@@ -50,8 +51,6 @@ export function useRoot() {
 }
 
 export const loadNote = ({ request, params }: LoaderFunctionArgs) => loadPage("note", request, () => getNote(params.id!, request.signal));
-
-export const loadTrash = ({ request }: LoaderFunctionArgs) => loadPage("trash", request, () => getTrash(request.signal));
 
 export const loadTokens = ({ request }: LoaderFunctionArgs) => loadPage("tokens", request, () => getTokens(request.signal));
 

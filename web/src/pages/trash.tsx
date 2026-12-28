@@ -1,15 +1,15 @@
 import { useState } from "react";
-import { useLoaderData, useRevalidator } from "react-router";
+import { useRevalidator } from "react-router";
 import { HttpError, restoreNote } from "../api";
 import { ArchivedMark } from "../components/archived";
 import { column, PageHeader, PageTitle } from "../components/page-header";
 import { Button } from "../components/ui/button";
-import type { loadTrash } from "../loaders";
+import { useRoot } from "../loaders";
 import { formatDateTime } from "../time";
 
 /** The notes deleted in the last 30 days, each with the time it was deleted and a way to restore it. */
 export function Trash() {
-  const notes = useLoaderData<Awaited<ReturnType<typeof loadTrash>>>();
+  const { deleted: notes } = useRoot();
   const revalidator = useRevalidator();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<string>();
