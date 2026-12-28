@@ -9,7 +9,7 @@
 @theme {
   --color-*: initial;
 
-  /* The fonts are Tailwind's system ones. Serif is for a note's title and its two top levels of headings, mono for code. */
+  /* The fonts are Tailwind's system ones: sans for all text, mono for code. No serif, as each browser has another one. */
 
   /*
    * Sizes are Tailwind's own steps, by role. On touch what is pressed and read most is a step larger than with a mouse.
@@ -34,6 +34,9 @@
   /* Roles: text is content and what is active; muted is secondary content; faint is metadata and labels. Faint text is never smaller than text-xs. */
   --color-muted: var(--graphite-300);
   --color-faint: var(--graphite-400);
+  /* The text of a note, and what is quieter in it, such as a quote. On black each is a step darker than text and muted: long reading does not glare, and headings stand out. */
+  --color-prose: var(--graphite-300);
+  --color-prose-muted: var(--graphite-400);
   /* Draws attention, so it is never decoration: the caret, the focus ring, the way out of an edit, a note or a part of it changed meanwhile. */
   --color-accent: var(--ink-400);
   /* Behind the change that a review is at. Behind its other changes is the color of what is selected. */
@@ -53,6 +56,8 @@
   --color-text: var(--graphite-950);
   --color-muted: var(--graphite-700);
   --color-faint: var(--graphite-600);
+  --color-prose: var(--color-text);
+  --color-prose-muted: var(--color-muted);
   --color-accent: var(--ink-600);
   --color-now: var(--ink-150);
   --color-tag: var(--ink-700);
@@ -299,7 +304,7 @@ textarea,
  * The text of a note, the same when it is read and when it is edited, so a press on it moves nothing. The rules of its
  * typography, to keep when something changes:
  *
- * - Sizes, lines and spaces are multiples of 4px. Only code has 14px.
+ * - Sizes, lines and spaces are multiples of 4px. Only code is an eighth smaller than the text it is in: 14px in a paragraph.
  * - A line is about 1.5 times as high as its letters: 16/24 for text, 20/28, 24/32 and 32/40 for headings.
  * - Each level is larger than the next by a fifth or more.
  * - A new line has no space above it, and a blank line is as high as any other: 24px.
@@ -309,15 +314,15 @@ textarea,
 @layer components {
   .note-text {
     /* The color of the text around a list, for what is inside a to-do that is done. */
-    --around: var(--color-text);
-    @apply min-w-0 text-base leading-6 wrap-break-word;
+    --around: var(--color-prose);
+    @apply min-w-0 text-base leading-6 wrap-break-word text-prose;
 
     h1 {
-      @apply mt-12 mb-4 font-serif text-[2rem] leading-10 font-semibold;
+      @apply mt-12 mb-4 text-[2rem] leading-10 font-semibold;
     }
 
     h2 {
-      @apply mt-10 mb-2 font-serif text-2xl leading-8 font-semibold;
+      @apply mt-10 mb-2 text-2xl leading-8 font-semibold;
     }
 
     h3 {
@@ -331,7 +336,12 @@ textarea,
     }
 
     h6 {
-      @apply text-muted;
+      @apply text-prose-muted;
+    }
+
+    /* Where the text around it has a color of its own, a heading has that one. */
+    :is(h1, h2, h3, h4, h5):not(blockquote *, li *, [data-old], [data-old] *, [data-change="removed"] *) {
+      @apply text-text;
     }
 
     p {
@@ -360,7 +370,7 @@ textarea,
     }
 
     li {
-      @apply mb-2 marker:text-muted;
+      @apply mb-2 marker:text-prose-muted;
     }
 
     :is(ul, ol) :is(ul, ol) {
@@ -403,7 +413,7 @@ textarea,
     }
 
     a {
-      @apply underline underline-offset-4 hover:text-muted;
+      @apply underline underline-offset-4 hover:text-prose-muted;
 
       /* It leads out of witt. The arrow is on the same line as the last word, and in the padding, where nothing is underlined. */
       &[href^="http" i]::after {
@@ -424,20 +434,16 @@ textarea,
     }
 
     blockquote {
-      --around: var(--color-muted);
-      @apply mb-4 border-l-2 border-border pl-3 text-muted;
+      --around: var(--color-prose-muted);
+      @apply mb-4 border-l-2 border-border pl-3 text-prose-muted;
     }
 
-    code {
-      @apply rounded bg-surface px-1 py-0.5 font-mono text-sm;
+    code:not(pre > code) {
+      @apply rounded bg-surface px-1 py-0.5 font-mono text-[0.875em] leading-none;
     }
 
     pre {
       @apply mb-4 overflow-x-auto rounded-lg bg-surface px-4 py-3 font-mono text-sm;
-    }
-
-    pre > code {
-      @apply rounded-none bg-transparent p-0;
     }
 
     hr {
@@ -458,7 +464,7 @@ textarea,
     }
 
     th {
-      @apply border-b border-border py-2 pr-4 text-left align-top font-semibold text-muted;
+      @apply border-b border-border py-2 pr-4 text-left align-top font-semibold text-prose-muted;
     }
 
     td {
@@ -625,7 +631,7 @@ textarea,
 
   /* The source of a note. It grows with its text, so the page scrolls and not the box. */
   .markdown-box {
-    @apply grid min-h-[60dvh] shrink-0 grow font-mono text-sm leading-7 whitespace-pre-wrap wrap-break-word pointer-coarse:text-base;
+    @apply grid min-h-[60dvh] shrink-0 grow font-mono text-sm leading-7 text-prose whitespace-pre-wrap wrap-break-word pointer-coarse:text-base;
 
     > textarea {
       @apply min-w-0 resize-none bg-transparent outline-none [grid-area:1/1];

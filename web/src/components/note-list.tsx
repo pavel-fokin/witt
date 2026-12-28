@@ -42,7 +42,7 @@ const largeRow = "flex min-h-11 items-center rounded-md px-3 py-2.5 text-base ac
 
 /** 16px on touch. */
 const row =
-  "flex min-h-11 items-center rounded-md px-3 py-2.5 text-base text-muted hover:bg-selected/60 hover:text-text pointer-fine:min-h-8 pointer-fine:py-1.5 pointer-fine:text-sm";
+  "flex min-h-11 items-center rounded-md px-3 py-2.5 text-base hover:bg-selected/60 pointer-fine:min-h-8 pointer-fine:py-1.5 pointer-fine:text-sm";
 
 const ChangedDot = () => (
   <span title="New changes" className="ml-2 size-1.5 flex-none rounded-full bg-accent forced-colors:bg-[CanvasText]">
