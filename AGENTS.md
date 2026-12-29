@@ -30,6 +30,10 @@ person and why, in plain words, not internal shorthand. The go-ahead is
 the person picking items ("do 1-3"). After a clarification, show the
 updated list instead of asking again whether to start.
 
+If the work makes a witt note incorrect or includes an important
+decision, follow [Maintain witt project documentation](witt://notes/k00ayd)
+and make the note update an item of the plan.
+
 If the work needs a choice the plan did not cover (a behaviour, a flag,
 an interface), stop and name it before making it, not in the final
 report.
