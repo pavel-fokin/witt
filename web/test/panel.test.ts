@@ -393,38 +393,28 @@ test("the panel button is in the panel while it is shown, and at the left of the
   }
 });
 
-test("the archive and the trash are in the panel while they have notes, or while the person is there", async () => {
+test("the trash is in the panel while it has notes, or while the person is there", async () => {
   await desktop();
-  for (const [name, path, act] of [
-    ["Archive", "archive", "Archive"],
-    ["Recently deleted", "trash", "Delete"],
-  ]) {
-    const link = places().getByRole("link", { name });
-    const id = create(`Goes to ${path}`);
-    await read(id);
-    await places().waitFor();
-    assert.equal(await link.count(), 0);
+  const link = places().getByRole("link", { name: "Recently deleted" });
+  await read(create("Goes to trash"));
+  await places().waitFor();
+  assert.equal(await link.count(), 0);
 
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("button", { name: act, exact: true }).click();
-    if (act === "Delete") await page.getByRole("dialog").getByRole("button", { name: act }).click();
-    await link.waitFor();
-    assert.match((await link.textContent())!, /1 note$/);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await link.waitFor();
+  assert.match((await link.textContent())!, /1 note$/);
 
-    await link.click();
-    await heading(name).waitFor();
-    if (act === "Delete") await page.getByRole("button", { name: `Restore Goes to ${path}` }).click();
-    else {
-      await page.request.delete(`${site}/api/notes/${id}/archive`);
-      await page.reload();
-    }
-    await page.getByText(/^No (archived|deleted) notes\.$/).waitFor();
-    assert.match((await link.textContent())!, /0 notes$/);
+  await link.click();
+  await heading("Recently deleted").waitFor();
+  await page.getByRole("button", { name: "Restore Goes to trash" }).click();
+  await page.getByText("No deleted notes.").waitFor();
+  assert.match((await link.textContent())!, /0 notes$/);
 
-    await tag("All notes").click();
-    await heading("All notes").waitFor();
-    assert.equal(await link.count(), 0);
-  }
+  await tag("All notes").click();
+  await heading("All notes").waitFor();
+  assert.equal(await link.count(), 0);
 });
 
 test("in the trash only Recently deleted is marked as current", async () => {

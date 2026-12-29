@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 11
+const schemaVersion = 12
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -79,6 +79,7 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 		{from: 8, to: 9, change: func(s store) error { return s.addOrder(ctx, path) }},
 		{from: 9, to: 10, change: func(s store) error { return s.addArchive(ctx, path) }},
 		{from: 10, to: 11, change: func(s store) error { return s.addTokenNames(ctx, path) }},
+		{from: 11, to: 12, change: func(s store) error { return s.dropArchive(ctx, path) }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err
@@ -306,7 +307,7 @@ func (s store) moveToEvents(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.exec(ctx, "DROP TABLE revisions; DROP TABLE notes;"+eventsChange+archiveChange); err != nil {
+	if err := s.exec(ctx, "DROP TABLE revisions; DROP TABLE notes;"+eventsChange); err != nil {
 		return err
 	}
 	for _, old := range notes {
@@ -315,8 +316,7 @@ func (s store) moveToEvents(ctx context.Context, path string) error {
 			return fmt.Errorf("note %s (%s): %w", old.ShortID, old.ID, err)
 		}
 	}
-	// The columns are only there for Record. They come with version 10.
-	return s.exec(ctx, "ALTER TABLE notes DROP COLUMN archived_at; ALTER TABLE notes DROP COLUMN archive_event_id")
+	return nil
 }
 
 // eventsChange has the tables of version 8, as schema.sql had them then. The
@@ -459,7 +459,7 @@ ALTER TABLE installation ADD COLUMN resets INTEGER NOT NULL DEFAULT 0;
 UPDATE installation SET sync = 'old' WHERE EXISTS (SELECT 1 FROM notes);
 `
 
-// addArchive is for version 10, where a note can be archived. A copy of the
+// addArchive is for version 10, where a note could be archived. A copy of the
 // database as it was is left next to it.
 func (s store) addArchive(ctx context.Context, path string) error {
 	// The transaction keeps the others from writing until the copy is made.
@@ -492,6 +492,17 @@ ALTER TABLE tokens ADD COLUMN name TEXT;
 ALTER TABLE tokens ADD COLUMN hint TEXT;
 ALTER TABLE tokens ADD COLUMN used_at TEXT;
 `
+
+// dropArchive is for version 12, where a note cannot be archived: those that
+// were are among the others again. A copy of the database as it was is left
+// next to it.
+func (s store) dropArchive(ctx context.Context, path string) error {
+	// The transaction keeps the others from writing until the copy is made.
+	if err := copyTo(ctx, path, path+".v11"); err != nil {
+		return fmt.Errorf("copy the database before changing it: %w", err)
+	}
+	return s.exec(ctx, "ALTER TABLE notes DROP COLUMN archived_at; ALTER TABLE notes DROP COLUMN archive_event_id")
+}
 
 // copyTo copies the database in a file to another file, replacing it. The copy
 // gets its name only when it is whole.

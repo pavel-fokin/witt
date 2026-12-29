@@ -151,7 +151,7 @@ test("the pages that the panel leads to have their heading where the list has it
       const { x, y, height } = h1.getBoundingClientRect();
       return { x, y, height, font: getComputedStyle(h1).font };
     });
-  const places = [["Archive", "/archive"], ["Recently deleted", "/trash"], ["Settings", "/settings/access"]];
+  const places = [["Recently deleted", "/trash"], ["Settings", "/settings/access"]];
 
   for (const device of [phone, desktop]) {
     await device();
@@ -166,7 +166,6 @@ test("the pages that the panel leads to have their heading where the list has it
   }
 
   // From the dialog of the panel the focus goes to the heading.
-  await page.request.put(`${site}/api/notes/${create("In a place")}/archive`);
   await page.request.delete(`${site}/api/notes/${create("In the trash")}`);
   await phone();
   await page.goto(site);

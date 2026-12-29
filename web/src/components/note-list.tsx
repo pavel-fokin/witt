@@ -1,6 +1,4 @@
 import { Link } from "react-router";
-import type { NoteSummary } from "../api";
-import type { LinkState } from "../hooks/use-handover";
 import { useChangedSinceRead } from "../seen";
 import { groupByTime } from "../time";
 import { useFilteredNotes } from "./tag-filter";
@@ -18,23 +16,17 @@ export function NoteList() {
           <h2 className="px-3 pb-1.5 text-sm font-medium text-faint">{label}</h2>
           <ul>
             {items.map((note) => (
-              <NoteRow key={note.id} note={note} changed={isChanged(note)} />
+              <li key={note.id}>
+                <Link to={`/notes/${note.id}`} title={note.title} className={row}>
+                  <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere">{note.title}</span>
+                  {isChanged(note) && <ChangedDot />}
+                </Link>
+              </li>
             ))}
           </ul>
         </section>
       ))}
     </>
-  );
-}
-
-export function NoteRow({ note, changed, state }: { note: NoteSummary; changed: boolean; state?: LinkState }) {
-  return (
-    <li>
-      <Link to={`/notes/${note.id}`} state={state} title={note.title} className={row}>
-        <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere">{note.title}</span>
-        {changed && <ChangedDot />}
-      </Link>
-    </li>
   );
 }
 

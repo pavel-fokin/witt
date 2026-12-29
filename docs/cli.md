@@ -12,7 +12,7 @@ witt read <id> [--rev n]                                # prints the note
 witt history <id>                                       # revision, time, reason
 witt write <id> [-m reason] < content                  # prints the id
 witt patch <id> [-m reason] < edits.json                # prints the patch result
-witt search [--tags a,b] [--archived] [query]           # id, title, tags
+witt search [--tags a,b] [query]                        # id, title, tags
 witt export <file.zip>                                  # saves the notes to a file
 witt import <file.zip>                                  # adds the notes of the file
 witt serve [--addr host:port]                           # notes in a browser
@@ -61,10 +61,13 @@ arguments are errors. So is `witt` alone, which shows the usage.
   leaves the database as it was in `witt.db.v8`. A database that has
   notes by then does not sync, see "A database from before the exchange
   of events" under Remote.
-- From version 9, the first command also gives the notes a place for the
-  archive, and leaves the database as it was in `witt.db.v9`.
+- From version 9, the first command also leaves the database as it was in
+  `witt.db.v9`.
 - From version 10, the first command also gives the API tokens names, and
   leaves the database as it was in `witt.db.v10`.
+- From version 11, where notes could be archived, the first command also
+  brings those that were back among the others, and leaves the database as
+  it was in `witt.db.v11`.
 - If the error is `note 7k3mx9 (<id>): revision 2: the text is not UTF-8`,
   copy `witt.db` to a safe place and correct that text with `sqlite3`. Take
   the long `<id>` from the error, as another user may have a note `7k3mx9`:
@@ -102,18 +105,6 @@ id: 7k3mx9
 - The title is the first non-blank line of the content as the page shows it,
   without its leading `#`s and other markup, such as `**`. If nothing of it
   shows as text, as with an image alone, the line is given as written.
-- An archived note has one more line in the frontmatter, `archived: true`.
-
-## Archive
-
-- The person archives a note, and takes it out, on its page. There is no
-  command for it. Its text, revisions and time of update stay as they are.
-- `read` and `history` work as for any note. `write` and `patch` refuse to
-  change it, whoever runs them: only the person can, on the page.
-- If a note was archived elsewhere before a `write` or `patch` here, but this
-  computer did not know it yet, the change is kept and the note stays
-  archived. The sync after it says so on stderr.
-- See Search for where archived notes are listed.
 
 ## Content
 
@@ -184,11 +175,6 @@ id: 7k3mx9
 - `--tags` takes a comma-separated list, without `#`, and keeps the notes
   that have all of the tags. Case does not matter. Something that cannot
   be a tag is an error.
-- Archived notes are left out when there is no query, also with `--tags`.
-  With one they come after all the others, but the note that has the id asked
-  for is always first. Their lines have a fourth column, `archived`.
-- `--archived` keeps only the archived notes. Without a query the most
-  recently archived come first.
 - Finding nothing is not an error.
 
 ## Revisions
@@ -212,11 +198,10 @@ id: 7k3mx9
 
 ## Events
 
-- The revisions, the deletions and restores in the trash, the changes of the
-  archive, and the saved views of the page are events in one log, and the notes and the views
-  follow from it. An event has its author: the
-  person, an agent, `witt` itself for what a sync makes, or unknown.
-  Nothing prints it.
+- The revisions, the deletions and restores in the trash, and the saved
+  views of the page are events in one log, and the notes and the views
+  follow from it. An event has its author: the person, an agent, `witt`
+  itself for what a sync makes, or unknown. Nothing prints it.
 - A command finds the agent that runs it in the environment, the first of
   these that is there:
   1. `AI_AGENT`, which Claude Code sets: what is before the first `_`, in
@@ -261,9 +246,7 @@ goes with the next sync.
   they were recorded, gets the one that its source tells. `notes/<id>.md`
   is the current text as `read` prints it, for people to read. `import`
   ignores it, so edits to it change nothing.
-- An archived note has the time it was archived in `witt.json`, and is
-  archived after the import. A file from before the archive is imported
-  too. An older witt refuses a file made by this one.
+- A file from a witt that could archive notes is imported without that.
 - `import` keeps the ids, the revisions and their times. It prints
   `imported 40 notes, skipped 2`. A note whose id is taken, also by a
   note in the trash, is skipped: the note that is there stays as it is,
@@ -302,12 +285,12 @@ missing `url` or `token`, or another key, is an error.
 - A sync exchanges events (see Events): each side gets the ones it lacks.
   A note keeps its id and all its revisions on both sides, with their
   content, reason, source, author and time, and is in the trash on both
-  or on neither. So it is with the archive.
+  or on neither.
 - A note whose text was changed on both sides becomes the server's
   version. The local edits are saved as a new note, with each of them in
   its history, then one by `witt` that tags it `conflict` and names the
   original id, and stderr names both ids. If a note was deleted or
-  restored on both sides, or archived or unarchived, what the server has wins.
+  restored on both sides, what the server has wins.
 - If a view was changed on both sides, the change that reaches the server
   last wins, also over a deletion.
 - If a new local note has the id of another note on the server, the local

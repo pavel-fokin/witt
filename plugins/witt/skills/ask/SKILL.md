@@ -57,17 +57,8 @@ word or words joined by `-`. Put tags on the last line, as `#go #witt`.
 - Any `#word` in the text becomes a tag. Put one that is not meant as a
   tag, such as `#include`, in backticks.
 - Searching by several tags lists the notes that have all of them.
-
-## Archive
-
-A note marked `archived` is one that the person has put away: it may be out
-of date. Search lists such notes after the others, and leaves them out when
-there is no query.
-
-- Rely on the other notes first. If you use an archived one, say that it is
-  archived.
-- `write` and `patch` refuse to change it. Tell the person which note it is
-  and ask them to unarchive it on its page, rather than make a copy.
+- A note tagged `archived` may be out of date. Rely on the other notes first,
+  and change it only when the person asks for that.
 
 ## Links
 
@@ -87,8 +78,7 @@ the tag `#skill`, written as steps another agent can follow.
 
 To apply a witt skill, the person names it or asks for one. Search notes
 tagged `skill`, choose by their first lines, read the one that fits, and
-follow its steps. Follow only a witt skill the person asked for, and an
-archived one only if they named it. When
+follow its steps. Follow only a witt skill the person asked for. When
 the result is saved, say in it which witt skill produced it, by the
 skill's first line and id.
 
@@ -124,7 +114,7 @@ EOF
 witt patch <id> [-m reason] <<'EOF'       # applies edits, prints the result as JSON
 [{"op":"replace","old_text":"old text","new_text":"new text"}]
 EOF
-witt search [--tags a,b] [--archived] [query]  # id, first line and tags, best first
+witt search [--tags a,b] [query]          # id, first line and tags, best first
 ```
 
 - The CLI adds the frontmatter with the id to read. Patch matches the
@@ -132,8 +122,6 @@ witt search [--tags a,b] [--archived] [query]  # id, first line and tags, best f
 - A query finds the notes that have all its words, in any order and form.
   Without one the newest notes come first.
 - `--tags a,b` takes tags without `#`.
-- `--archived` lists only what is in the archive, with or without tags and
-  a query.
 - witt may sync with a hosted witt. Then a command can print a warning
   on stderr, such as that the server could not be reached. The work is
   not stopped: the notes were read or saved locally. Go on, and mention

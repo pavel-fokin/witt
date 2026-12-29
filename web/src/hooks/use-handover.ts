@@ -23,14 +23,14 @@ export function useArrival(): Handover {
 
 /**
  * The mark of a page opened by a link in a note, the id of that note, or from the search: the key of the page that the search was
- * over, or from the archive. It is no part of a Handover, as it stays with its entry in the history, also over a reload and a step back.
+ * over. It is no part of a Handover, as it stays with its entry in the history, also over a reload and a step back.
  */
-export type LinkState = { from?: string; search?: string; archive?: boolean };
+export type LinkState = { from?: string; search?: string };
 
 export function useCameFrom(): LinkState {
-  const { from, search, archive } = (useLocation().state as LinkState | null) ?? {};
+  const { from, search } = (useLocation().state as LinkState | null) ?? {};
 
-  return { from, search, archive };
+  return { from, search };
 }
 
 /** The choice in the list, whose tags a new note opens with. It stays with its entry in the history as well. */

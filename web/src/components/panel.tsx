@@ -23,7 +23,7 @@ const line = 80;
 const picked = "picked";
 
 /**
- * The panel of the search, the views, the tags, the archive, the trash and the user menu. From md up it is docked at the left of every page, unless the person
+ * The panel of the search, the views, the tags, the trash and the user menu. From md up it is docked at the left of every page, unless the person
  * has hidden it; below md it is a dialog over the page.
  */
 export function usePanelState() {
@@ -162,18 +162,17 @@ export function PanelDialog() {
 
 /** `dock` is the panel beside the page, not the one in the dialog. */
 function PanelContent({ dock = false }: { dock?: boolean }) {
-  const { notes, archived, deleted, username, signOut } = useRoot();
+  const { notes, deleted, username, signOut } = useRoot();
   const { chosen, choose } = useFilter();
   const { top, parent, current } = useViews();
   const { dialog, docked, close } = useContext(PanelContext);
   const openSearch = useContext(OpenSearch);
   const [all, setAll] = useState(false);
   const tagList = useRef<HTMLUListElement>(null);
-  // The archive, the trash and the settings are places of their own, with none of the notes in the list.
-  const inArchive = useMatch("/archive");
+  // The trash and the settings are places of their own, with none of the notes in the list.
   const inTrash = useMatch("/trash");
   const inSettings = useMatch("/settings/*");
-  const listed = !inArchive && !inTrash && !inSettings;
+  const listed = !inTrash && !inSettings;
   const uses = countTags(notes);
   // The tags of the view are told by its own row.
   const isChosen = (tag: string) => chosen.includes(tag) && !(current ?? parent)?.tags.includes(tag);
@@ -221,14 +220,6 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
     </button>
   );
 
-  /** A place with a page of its own. Without notes it is there only while the person is on that page. */
-  const placeLink = (to: string, label: string, count: number, current: boolean) =>
-    (count > 0 || current) && (
-      <NavLink to={to} end state={{ fromPanel: true } satisfies Handover} className={`${placeRowLook} ${quiet}`}>
-        <PlaceLabel label={label} count={count} />
-      </NavLink>
-    );
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* In the Mac app the buttons of the window lie here, and the room by them moves the window. In the dialog its button is in line with them. */}
@@ -274,8 +265,12 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
             ))}
           </ul>
         )}
-        {placeLink("/archive", "Archive", archived.length, !!inArchive)}
-        {placeLink("/trash", "Recently deleted", deleted.length, !!inTrash)}
+        {/* A place with a page of its own. Without notes it is there only while the person is on that page. */}
+        {(deleted.length > 0 || inTrash) && (
+          <NavLink to="/trash" end state={{ fromPanel: true } satisfies Handover} className={`${placeRowLook} ${quiet}`}>
+            <PlaceLabel label="Recently deleted" count={deleted.length} />
+          </NavLink>
+        )}
         {uses.size > 0 && <hr className="mx-3 my-2 border-border" />}
         {tags.length > 0 && (
           <ul ref={tagList} aria-label="Tags">
@@ -326,7 +321,7 @@ const PlaceLabel = ({ label, count }: { label: React.ReactNode; count: number })
 // The focus ring is inside the row: the list clips what is outside it.
 const placeRowLook = `${row} -outline-offset-2! aria-[current]:bg-selected aria-[current]:font-medium aria-[current]:forced-colors:border aria-[current]:forced-colors:border-current`;
 
-/** The archive, the trash and the tags are quieter than the lists above them. */
+/** The trash and the tags are quieter than the lists above them. */
 const quiet = "text-muted hover:text-text aria-[current]:text-text";
 
 /** This many tags, the most used, are in the short list. */

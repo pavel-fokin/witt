@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useRevalidator } from "react-router";
 import { HttpError, restoreNote } from "../api";
-import { ArchivedMark } from "../components/archived";
 import { column, PageHeader } from "../components/page-header";
 import { PlaceHeading } from "../components/page-heading";
 import { Button } from "../components/ui/button";
@@ -47,11 +46,7 @@ export function Trash() {
               <li key={note.id} className="flex items-center gap-3 border-b border-border py-2 last:border-0">
                 <div className="min-w-0 flex-1">
                   <p className="truncate">{note.title}</p>
-                  <p className="flex items-center gap-2 text-xs text-faint">
-                    Deleted {formatDateTime(note.deletedAt)}
-                    {/* It goes back to the archive. */}
-                    {note.archived && <ArchivedMark />}
-                  </p>
+                  <p className="text-xs text-faint">Deleted {formatDateTime(note.deletedAt)}</p>
                 </div>
                 <Button
                   variant="secondary"

@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
@@ -25,7 +24,7 @@ var (
 
 var errBroken = errors.New("the connection broke")
 
-// Two witts and a server end with the same notes, history, trash, archive and views, whatever
+// Two witts and a server end with the same notes, history, trash and views, whatever
 // is done on each of them, and whatever becomes of the syncs in between: their
 // requests and answers are lost or come late, they are stopped, two sync one
 // database at once, and the server is put back from a copy.
@@ -175,14 +174,8 @@ func (w *world) change() {
 			at.delete(note.ShortID)
 		}
 	case note.Deleted():
-	case w.oneIn(4):
-		at.archive(note.ShortID, !note.Archived())
-	case kind < 7 && !note.Archived():
-		at.write(note.ShortID, text)
 	case kind < 7:
-		// Only the person changes it there.
-		_, err := at.app.WithSource(core.SourceWeb).Write(w.t.Context(), note.ShortID, app.Base{}, text, "")
-		at.must(err)
+		at.write(note.ShortID, text)
 	default:
 		events, err := at.db.NoteEvents(w.t.Context(), at.user(), note.ID)
 		at.must(err)

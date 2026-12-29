@@ -11,11 +11,7 @@ import (
 // Text returns the note as markdown: YAML frontmatter, then the content. A
 // short id has no characters that YAML would need quotes for.
 func (n Note) Text() string {
-	fields := "id: " + n.ShortID + "\n"
-	if n.Archived() {
-		fields += "archived: true\n"
-	}
-	return "---\n" + fields + "---\n\n" + n.Content + "\n"
+	return "---\nid: " + n.ShortID + "\n---\n\n" + n.Content + "\n"
 }
 
 // cleanContent drops the blank lines around the content of a note. Frontmatter

@@ -15,7 +15,7 @@ export const Heading = ({ children }: { children: React.ReactNode }) => (
   </h1>
 );
 
-/** The heading of the archive, the trash or the settings. Below md the panel is a dialog, and after a choice there the focus goes to the heading. */
+/** The heading of the trash or the settings. Below md the panel is a dialog, and after a choice there the focus goes to the heading. */
 export function PlaceHeading({ children }: { children: React.ReactNode }) {
   const desktop = useDesktop();
   const { fromPanel } = useArrival();

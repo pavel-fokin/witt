@@ -6,7 +6,6 @@ import App, { RootError } from "./app";
 import { NotesLayout } from "./components/layout";
 import { historyId, loadHistory, loadNote, loadRevision, loadRoot, loadTokens, revalidateRoot, rootId } from "./loaders";
 import { Access } from "./pages/access";
-import { Archive } from "./pages/archive";
 import { History, HistoryLayout } from "./pages/history";
 import { Home } from "./pages/home";
 import { NewNote } from "./pages/new-note";
@@ -51,7 +50,6 @@ const router = createBrowserRouter([
                   },
                 ],
               },
-              { path: "archive", Component: Archive },
               { path: "trash", Component: Trash },
               { path: "settings", element: <Navigate to="/settings/access" replace /> },
               { path: "settings/access", Component: Access, loader: loadTokens },

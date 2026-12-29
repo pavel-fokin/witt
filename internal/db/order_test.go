@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -82,8 +81,8 @@ func TestMigrationToTheOrder(t *testing.T) {
 			}
 
 			d := open(t, path)
-			if version := count(t, d, "PRAGMA user_version"); version != 11 {
-				t.Errorf("version = %d, want 11", version)
+			if version := count(t, d, "PRAGMA user_version"); version != 12 {
+				t.Errorf("version = %d, want 12", version)
 			}
 			if got := text(t, d, "SELECT sync || ' ' || resets FROM installation"); got != c.sync+" 0" {
 				t.Errorf("sync and resets = %q, want %q", got, c.sync+" 0")
@@ -147,8 +146,8 @@ func TestVersion7DatabaseGoesToTheOrderAtOnce(t *testing.T) {
 	h := makeHistoryV7(t)
 	execAll(t, h.conn, `INSERT INTO installation (id, user_id) SELECT 1, id FROM users WHERE username = 'local'`)
 	d := open(t, h.path)
-	if version := count(t, d, "PRAGMA user_version"); version != 11 {
-		t.Errorf("version = %d, want 11", version)
+	if version := count(t, d, "PRAGMA user_version"); version != 12 {
+		t.Errorf("version = %d, want 12", version)
 	}
 	if got := text(t, d, "SELECT sync FROM installation"); got != "old" {
 		t.Errorf("sync = %q, want old", got)
@@ -328,45 +327,55 @@ func TestHostedEventsAreNumberedAsTheyAreRecorded(t *testing.T) {
 	}
 }
 
-// makeV9 makes a database of version 9, which has no archive, with a note.
-func makeV9(t *testing.T) (path string, conn *sql.DB, user core.User) {
+// makeV10 makes a database of version 10, where notes could be archived, with a note.
+func makeV10(t *testing.T) (path string, conn *sql.DB, user core.User) {
 	t.Helper()
 	path, conn, user = makeV8(t, oneNote(t, time.Time{}))
 	d := &DB{store: store{q: conn}, conn: conn}
-	change := func(s store) error { return s.addOrder(t.Context(), path) }
-	if err := d.migrate(t.Context(), migration{from: 8, to: 9, change: change}); err != nil {
-		t.Fatal(err)
+	for _, m := range []migration{
+		{from: 8, to: 9, change: func(s store) error { return s.addOrder(t.Context(), path) }},
+		{from: 9, to: 10, change: func(s store) error { return s.addArchive(t.Context(), path) }},
+	} {
+		if err := d.migrate(t.Context(), m); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return path, conn, user
 }
 
-func TestMigrationToTheArchive(t *testing.T) {
-	path, _, user := makeV9(t)
-	d := open(t, path)
+func TestMigrationFromTheArchive(t *testing.T) {
+	path, conn, user := makeV10(t)
+	d := &DB{store: store{q: conn}, conn: conn}
+	change := func(s store) error { return s.addTokenNames(t.Context(), path) }
+	if err := d.migrate(t.Context(), migration{from: 10, to: 11, change: change}); err != nil {
+		t.Fatal(err)
+	}
+	execAll(t, conn, `UPDATE notes SET archived_at = '2026-12-28T14:54:08.167Z', archive_event_id = '01a2bd24-ff27-7a52-89d1-985fa652f8bc'`,
+		`INSERT INTO events (id, user_id, actor, kind, source, subject_type, subject_id, payload, created_at)
+			SELECT archive_event_id, user_id, '{"type":"unknown"}', 'note.archived', 'web', 'note', id, '{}', archived_at FROM notes`)
+
+	d = open(t, path)
 	notes := allNotes(t, d, user.ID)
-	if len(notes) != 1 || notes[0].Content != "text" || notes[0].Archived() {
-		t.Fatalf("notes = %+v, want the one there was, not archived", notes)
+	if len(notes) != 1 || notes[0].Content != "text" {
+		t.Fatalf("notes = %+v, want the one there was", notes)
 	}
-	event := notes[0].ArchiveEvent(core.NoteArchived, core.Actor{Type: core.ActorUnknown}, core.SourceWeb, now)
-	want := record(t, d, event)
-	if got := allNotes(t, d, user.ID); len(got) != 1 || !got[0].ArchivedAt.Equal(now) || !reflect.DeepEqual(got[0], want) {
-		t.Errorf("archived = %+v, want %+v", got, want)
+	// What was done stays in the log, and the note goes on.
+	if n := count(t, d, "SELECT count(*) FROM events WHERE kind = 'note.archived'"); n != 1 {
+		t.Errorf("%d events of the archive, want 1", n)
 	}
-	if version := versionOf(t, path+".v9"); version != 9 {
-		t.Errorf("the copy has version %d, want 9", version)
+	record(t, d, edit(t, notes[0], "more"))
+	for suffix, want := range map[string]int{".v9": 9, ".v11": 11} {
+		if version := versionOf(t, path+suffix); version != want {
+			t.Errorf("the copy %s has version %d, want %d", suffix, version, want)
+		}
 	}
 }
 
 func TestMigrationToTokensWithNames(t *testing.T) {
-	path, conn, user := makeV9(t)
-	d := &DB{store: store{q: conn}, conn: conn}
-	change := func(s store) error { return s.addArchive(t.Context(), path) }
-	if err := d.migrate(t.Context(), migration{from: 9, to: 10, change: change}); err != nil {
-		t.Fatal(err)
-	}
+	path, _, user := makeV10(t)
 
 	// The token of the environment that makeV8 has made.
-	d = open(t, path)
+	d := open(t, path)
 	if got, name, err := d.UseToken(t.Context(), []byte{1}, ScopeAPI, now); err != nil || got.ID != user.ID || name != "" {
 		t.Errorf("token = %v, %q, %v, want that of the environment, of %v", got, name, err, user.ID)
 	}

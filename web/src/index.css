@@ -16,7 +16,7 @@
    * except the notes in the list: there they are as large as the text of a note on both.
    *
    *   role                                                mouse       touch
-   *   notes in the list and the archive, as in a note     text-base   text-base
+   *   notes in the list, as in a note                     text-base   text-base
    *   headings of the groups of that list                 text-sm     text-sm
    *   main: other rows, buttons, menus, fields            text-sm     text-base
    *   second: tags to narrow by, headings of versions     text-xs     text-sm

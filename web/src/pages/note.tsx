@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } f
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
 import { caretAt, firstSeen, scrollToPlace, type Caret } from "../caret";
-import { ArchivedBar, useArchive } from "../components/archived";
 import { DeleteDialog } from "../components/delete-note";
 import { Editor } from "../components/editor";
 import { FindBar, findShortcut, useFind } from "../components/find-bar";
@@ -42,7 +41,7 @@ type Mode = "text" | "markdown";
 
 function NotePage({ loaded }: { loaded: NoteData }) {
   const revalidator = useRevalidator();
-  const { all } = useRoot();
+  const { notes } = useRoot();
   // The last to come, from a save or from the loader, is the newest. The revision does not tell: a sync that resolves a
   // conflict can make it lower.
   const [note, setNote] = useState(loaded);
@@ -67,7 +66,7 @@ function NotePage({ loaded }: { loaded: NoteData }) {
   });
   // An edit shows the text that it started from, not one that has come since.
   const shown = (editing && saving.base) || note;
-  const unread = all.some(({ id, revision, hash, unread }) => unread && id === note.id && revision === shown.revision && hash === shown.hash);
+  const unread = notes.some(({ id, revision, hash, unread }) => unread && id === note.id && revision === shown.revision && hash === shown.hash);
   useReadMark(note.id, shown, note.id, unread);
 
   // The history was opened from this button.
@@ -128,12 +127,6 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
     const copied = await copyText(text);
     if (attempt === copyAttempt.current) notify(copied ? `${what} copied` : "Copy failed", !copied);
   };
-
-  const toggleArchived = useArchive(
-    note,
-    () => notify(note.archived ? "Note unarchived" : "Note archived", false),
-    (message) => notify(message, true),
-  );
 
   const { content, onTick } = useTicks(note, saving, (message) => notify(message, true));
 
@@ -398,15 +391,6 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
                 popoverTarget={actionsId}
                 popoverTargetAction="hide"
                 className={`${buttonClass("ghost")} w-full justify-start`}
-                onClick={toggleArchived}
-              >
-                {note.archived ? "Unarchive" : "Archive"}
-              </button>
-              <button
-                type="button"
-                popoverTarget={actionsId}
-                popoverTargetAction="hide"
-                className={`${buttonClass("ghost")} w-full justify-start`}
                 onClick={() => {
                   // In the trash the note has the last ticks too.
                   saving.save();
@@ -422,7 +406,6 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
         }
       />
       <div className={`${column} flex flex-1 flex-col`}>
-        {note.archived && <ArchivedBar note={note} returnFocus={() => actionsButton.current?.focus({ preventScroll: true })} />}
         <div
           ref={sheet}
           onPointerDown={onPointerDown}

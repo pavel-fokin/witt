@@ -76,7 +76,7 @@ export function Access() {
               New token
             </Button>
           </div>
-          <p className="text-sm text-faint">Apps with a token can read, create and edit your notes. They cannot delete or archive them, or edit archived ones.</p>
+          <p className="text-sm text-faint">Apps with a token can read, create and edit your notes. They cannot delete them.</p>
           {tokens.length === 0 && !server ? (
             <p className="mt-2 text-muted">No tokens yet.</p>
           ) : (

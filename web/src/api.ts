@@ -5,7 +5,6 @@ export type NoteSummary = {
   revision: number;
   hash: string;
   updatedAt: string;
-  archived: boolean;
   /** In the lists: an agent made or changed it, and the person has not read that on any device. */
   unread?: boolean;
 };
@@ -75,12 +74,11 @@ export const getUser = (signal?: AbortSignal) => get<{ username: string; signOut
 /** A note in the list. One found by a query tells what was found: a piece of its text, and the words as the note has them. */
 export type FoundNote = NoteSummary & { excerpt?: string; matched?: string[] };
 
-/** `tags` are joined by commas; a note must have them all. Archived notes come only for a `q`, or with `archived`, which leaves the others out. */
-export function getNotes(filter: { q?: string; tags?: string; archived?: boolean }, signal?: AbortSignal) {
+/** `tags` are joined by commas; a note must have them all. */
+export function getNotes(filter: { q?: string; tags?: string }, signal?: AbortSignal) {
   const params = new URLSearchParams();
   if (filter.q) params.set("q", filter.q);
   if (filter.tags) params.set("tags", filter.tags);
-  if (filter.archived) params.set("archived", "true");
 
   return get<FoundNote[]>(`/notes?${params}`, signal);
 }
@@ -132,10 +130,6 @@ export const deleteNote = (id: string) => request<null>("DELETE", `/notes/${enco
 
 /** The notes deleted in the last 30 days, the most recently deleted first. */
 export const getTrash = (signal?: AbortSignal) => get<DeletedNote[]>("/trash", signal);
-
-/** An archived note leaves the lists, and nothing else of it changes. */
-export const archiveNote = (id: string) => request<Note>("PUT", `/notes/${encodeURIComponent(id)}/archive`);
-export const unarchiveNote = (id: string) => request<Note>("DELETE", `/notes/${encodeURIComponent(id)}/archive`);
 
 export const restoreNote = (id: string) => request<Note>("POST", `/trash/${encodeURIComponent(id)}/restore`);
 

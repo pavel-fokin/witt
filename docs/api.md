@@ -108,10 +108,9 @@ notes. It does not open `/api/events`. There are two kinds:
   `WWW-Authenticate: Bearer realm="witt"`.
 - A request with neither the header nor a session gets 401.
 - A token works only under `/api`, not for the page.
-- It cannot delete or restore a note, see Trash, cannot archive one or
-  change an archived one, see Archive, has no views, see Views, and cannot
-  manage tokens, see Tokens. A note or a revision that it gets is recorded
-  as read, see Reads.
+- It cannot delete or restore a note, see Trash, has no views, see Views,
+  and cannot manage tokens, see Tokens. A note or a revision that it gets
+  is recorded as read, see Reads.
 - Revisions made with a token have the source `api` and as the author an
   agent with the name of the token, if it has one. Those made through the
   page have `web` and the person.
@@ -147,7 +146,7 @@ these: restart the server.
 | 403    | A host or an origin that is not allowed                     |
 | 404    | No such note, revision or view, or no such path             |
 | 405    | A method that the path does not have                        |
-| 409    | The note was changed after the revision the edit started from, a program changes an archived note, or another view has the name |
+| 409    | The note was changed after the revision the edit started from, or another view has the name |
 | 415    | A body that is not `application/json`                       |
 | 500    | Something failed on the server                              |
 | 429    | Too many failed sign-ins or sign-ups (the pages only)        |
@@ -172,14 +171,12 @@ these: restart the server.
   "tags": ["idea", "witt"],
   "revision": 3,
   "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-  "updatedAt": "2026-12-16T10:15:30.000Z",
-  "archived": false
+  "updatedAt": "2026-12-16T10:15:30.000Z"
 }
 ```
 
 `revision` is the number of the latest revision. `hash` is the SHA-256 of
-the content, in lowercase hex. `archived` tells whether the person has put
-the note away, see Archive.
+the content, in lowercase hex.
 
 In a list, a person's note can also have `"unread": true`, see Reads. The API
 token does not get it.
@@ -216,18 +213,15 @@ but the person has no `id`. `length` is that of the content, in characters.
 
 ## Endpoints
 
-### `GET /api/notes?q=<text>&tags=<a,b>&archived=<true>`
+### `GET /api/notes?q=<text>&tags=<a,b>`
 
-Searches the notes and returns an array of `NoteSummary`. All parameters
-are optional; without them, all notes that are not archived are returned.
+Searches the notes and returns an array of `NoteSummary`. Both parameters
+are optional; without them, all notes are returned.
 
 - `q` keeps the notes that answer it, the best first, by the rules under
   Search in `cli.md`. Without it the most recently updated come first.
 - `tags` is a comma-separated list, without `#`, and keeps the notes that
   have all of them. A value that cannot be a tag is a 400.
-- `archived=true` keeps only the archived notes, without `q` the most
-  recently archived first. Otherwise they come only for a `q`, after the
-  others. A value that is not true or false is a 400.
 
 A deleted note is left out of every list and search. Reading it, its
 history or a revision, writing or patching it, answer 404 as for an unknown id.
@@ -317,25 +311,6 @@ Returns `{"username": "local", "signOut": false}`, the owner of the notes.
 `signOut` is true for a signed-in session, which `POST /logout` ends,
 and false with an API token and in the desktop app, which has no sign-in.
 
-## Archive
-
-An archived note is one that the person has put away: it is not in the lists,
-but can be read and found by words. Only the person archives. These
-endpoints are for a signed-in session and the desktop app; with an API token
-they are a 404. With the token `PUT` and `PATCH` of an archived note answer
-409 and change nothing: ask the person to unarchive it. The page can change
-it, and it stays archived.
-
-### `PUT /api/notes/{id}/archive`
-
-Archives the note. Its revision and `updatedAt` stay. Answers 200 with the
-`Note`, also for one that is archived already, or 404 if there is no such
-note.
-
-### `DELETE /api/notes/{id}/archive`
-
-Takes the note out of the archive, with the same answers.
-
 ## Trash
 
 Only the person deletes and restores: these endpoints are for a signed-in
@@ -343,8 +318,7 @@ session, on a local or a hosted server, and for the desktop app. With the
 API token they do not exist: `DELETE /api/notes/{id}` is a 405, the
 others a 404.
 
-A deleted note keeps its id, text and revisions, and restored it is archived
-if it was. Nothing is erased when
+A deleted note keeps its id, text and revisions. Nothing is erased when
 the 30 days of the trash pass.
 
 ### `DELETE /api/notes/{id}`
@@ -519,8 +493,8 @@ An event:
 `subjectType` is `note` or `view`. `subjectId` is the permanent id of the
 note, not its 6-character id, or the id of the view.
 `parentId` is the event that this one follows in its chain: the text of a
-note, `note.created` then `note.edited`, its trash, `note.deleted` and
-`note.restored`, or its archive, `note.archived` and `note.unarchived`. It is left out for the first of a chain, and for a
+note, `note.created` then `note.edited`, or its trash, `note.deleted` and
+`note.restored`. It is left out for the first of a chain, and for a
 `note.read` and the events of a view, which are in none: the last event of
 a view in the order of the server tells what it is. `source` is `cli`, `web`, `api` or `""`.
 `actor` is who did it:
@@ -541,11 +515,12 @@ A name has lowercase letters, digits and hyphens, at most 64.
 | `note.edited`   | `revision`, `content`, `reason`                  |
 | `note.deleted`  | `{}`                                             |
 | `note.restored` | `{}`                                             |
-| `note.archived` | `{}`                                             |
-| `note.unarchived` | `{}`                                           |
 | `note.read`     | `text_event_id`: the event of the text that was read |
 | `view.saved`    | `name`, `tags`: separated by commas, as `witt,idea` |
 | `view.deleted`  | `{}`                                             |
+
+A log can also have `note.archived` and `note.unarchived`, with `{}`, from a
+witt that could archive notes. They change nothing.
 
 A `reason` that is empty is left out.
 

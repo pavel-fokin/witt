@@ -288,8 +288,8 @@ test("the list is cut by day for a week, then into 30 days and months", async ()
     ["31 days ago", new Date(2026, 10, 25, 23)],
     ["last year", new Date(2025, 10, 30)],
   ];
-  const notes = days.map(([title, date], i) => ({ id: `aaaaa${i}`, title, tags: [], revision: 1, hash: "", updatedAt: date.toISOString(), archived: false }));
-  await page.route("**/api/notes?*", (route) => route.fulfill({ json: route.request().url().includes("archived") ? [] : notes }));
+  const notes = days.map(([title, date], i) => ({ id: `aaaaa${i}`, title, tags: [], revision: 1, hash: "", updatedAt: date.toISOString() }));
+  await page.route("**/api/notes?*", (route) => route.fulfill({ json: notes }));
   await page.goto(site);
   await heading("Today").waitFor();
 

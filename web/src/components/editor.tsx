@@ -12,7 +12,6 @@ import { useShortcut } from "../hooks/use-shortcut";
 import { useRoot } from "../loaders";
 import { canLink, caretInText, lockText, openText, placeCaret, returnToText } from "../rich-text";
 import { shownSource, spliceSource } from "../source";
-import { ArchivedBar } from "./archived";
 import { FindBar, useFind } from "./find-bar";
 import { FormatBar } from "./format-bar";
 import { check, Icon } from "./icon";
@@ -48,7 +47,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
   const area = useRef<HTMLDivElement>(null);
   const source = useRef<HTMLTextAreaElement>(null);
   const find = useFind(!markdown);
-  const { all } = useRoot();
+  const { notes } = useRoot();
   /** Nothing is written yet, but the tags of a new note may be there. */
   const blank = !text.content.trim() || (!id && !unsaved);
 
@@ -100,7 +99,7 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
 
   const onFinish = useEffectEvent(() => finish());
 
-  const titleOf = useEffectEvent((id: string) => all.find((note) => note.id === id)?.title);
+  const titleOf = useEffectEvent((id: string) => notes.find((note) => note.id === id)?.title);
 
   // Before the paint, so the text does not jump.
   const open = useEffectEvent(() => {
@@ -251,7 +250,6 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
             </div>
           </div>
         )}
-        {note?.archived && <ArchivedBar note={note} returnFocus={() => (markdown ? source.current!.focus({ preventScroll: true }) : returnToText())} />}
         <div ref={area} className="flex flex-1 flex-col" data-blank={blank || undefined}>
           {markdown && (
             <div className="markdown-box" data-value={text.content}>
