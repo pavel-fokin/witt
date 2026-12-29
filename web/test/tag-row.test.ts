@@ -100,3 +100,72 @@ test("the row starts at its start after a choice, and shows the last chosen tag 
   await chip("Remove aside").waitFor();
   assert.equal(await chips().evaluate((row) => row.scrollLeft), 0);
 });
+
+/** The number that is seen by the heading. */
+const seenCount = () => page.locator("header h1 + span[aria-hidden]").textContent();
+
+test("All notes says how many there are and offers all tags, the most used first", async () => {
+  fill([[3, "common rare"], [20, "common"], [1, "alone"]]);
+  create("Without a tag");
+  await desktop();
+  await page.goto(site);
+  await chips().waitFor();
+
+  const total = await page.getByRole("navigation", { name: "Notes" }).getByRole("link").count();
+  assert.equal(await seenCount(), String(total));
+  const tags = await offered();
+  assert.deepEqual(tags.filter((name) => ["common", "rare", "alone"].includes(name!)), ["common", "rare", "alone"]);
+  assert.ok(!tags.includes("Untagged"));
+  await chip("Narrow to common, 23 notes").waitFor();
+});
+
+test("a chip of All notes opens the list of its tag, with a step back", async () => {
+  fill([[13, "opened beside"], [12, "opened"]]);
+  await phone();
+  await page.goto(site);
+  await chip("Narrow to opened, 25 notes").click();
+  await heading("25 notes").waitFor();
+  assert.equal(await focused(), "25 notes");
+  assert.equal(page.url(), `${site}/?tags=opened`);
+  assert.deepEqual(await offered(), ["opened", "beside"]);
+
+  await page.goBack();
+  await heading("All notes").waitFor();
+  assert.equal(await chip(/^Remove/).count(), 0);
+});
+
+test("the row of All notes starts at its start when the last chosen tag goes", async () => {
+  const many = Array.from({ length: 12 }, (_, i) => `edge${i + 10}`).join(" ");
+  // The most used tag, so that it is first both alone and among all.
+  fill([[60, `most ${many}`]]);
+  await phone();
+  await page.goto(`${site}/?tags=most`);
+  await chip("Remove most").waitFor();
+  await chips().evaluate((row) => (row.scrollLeft = 20));
+  await chip("Remove most").click();
+  await heading("All notes").waitFor();
+  assert.equal(await focused(), "All notes");
+  assert.equal(await chips().evaluate((row) => row.scrollLeft), 0);
+});
+
+test("the row of All notes keeps its chips in place while the person is there, and is put in order when they come back", async () => {
+  const [id] = fill([[1, "leaving"]]);
+  await desktop();
+  await page.goto(site);
+  await chip("Narrow to leaving, 1 note").focus();
+  const before = await offered();
+
+  cli(["write", id], "Now without tags");
+  fill([[90, "newest"]]);
+  await chip("Narrow to newest, 90 notes").waitFor();
+  assert.equal(await focused(), "Narrow to leaving, 0 notes");
+  assert.deepEqual(await offered(), [...before, "newest"]);
+
+  await page.getByRole("link", { name: "newest 0", exact: true }).click();
+  await page.locator("article .note-text").waitFor();
+  await page.goBack();
+  await heading("All notes").waitFor();
+  const after = await offered();
+  assert.equal(after[0], "newest");
+  assert.ok(!after.includes("leaving"));
+});

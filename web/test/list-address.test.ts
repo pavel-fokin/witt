@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create, page, read, site } from "./helpers.ts";
-import { back, button, chip, chips, desktop, dialog, fill, focusIs, heading, phone, places, scrolled, tag } from "./list-helpers.ts";
+import { back, button, chip, desktop, dialog, fill, focusIs, heading, phone, places, scrolled, tag } from "./list-helpers.ts";
 
 const note = (title: string) => page.getByRole("navigation", { name: "Notes" }).getByRole("link", { name: title, exact: true });
 const opened = () => page.locator("article .note-text").waitFor();
@@ -55,7 +55,7 @@ test("a chip changes the address and is no step", async () => {
   await page.goBack();
   await heading("All notes").waitFor();
   assert.equal(page.url(), `${site}/`);
-  assert.equal(await chips().count(), 0);
+  assert.equal(await chip(/^Remove/).count(), 0);
 });
 
 test("a note leads back to the list it was opened from, also after a tag in it, a reload and the history", async () => {

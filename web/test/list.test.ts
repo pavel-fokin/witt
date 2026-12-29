@@ -33,7 +33,7 @@ test("the row narrows the list and keeps its order until the first tag goes", as
 
   await chips().getByRole("button", { name: "Remove big" }).click();
   await heading("All notes").waitFor();
-  assert.equal(await chips().count(), 0);
+  assert.equal(await chip(/^Remove/).count(), 0);
   assert.equal(await focused(), "All notes");
 });
 
@@ -224,7 +224,7 @@ test("a tag chosen in a note opens the list at its top, and the list keeps its n
   await page.locator("article .note-text").waitFor();
   await page.goBack();
   await heading("All notes").waitFor();
-  assert.equal(await chips().count(), 0);
+  assert.equal(await chip(/^Remove/).count(), 0);
 });
 
 test("a tag chosen during an edit saves it first", async () => {
@@ -255,7 +255,7 @@ test("a tag chosen during an edit that cannot be saved changes nothing", async (
   assert.equal(await tag("refused").getAttribute("aria-current"), null);
   await back().click();
   await heading("All notes").waitFor();
-  assert.equal(await chips().count(), 0);
+  assert.equal(await chip(/^Remove/).count(), 0);
 });
 
 test("from md up the text of the list starts where the text of a note does", async () => {

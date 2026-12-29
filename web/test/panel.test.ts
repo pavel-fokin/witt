@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, create, edit, page, press, read, site, text, type } from "./helpers.ts";
-import { back, boxOf, button, chip, chips, desktop, dialog, fill, focused, focusIs, heading, moreTags, phone, places, scrolled, settled, shortcut, tag } from "./list-helpers.ts";
+import { back, boxOf, button, chip, desktop, dialog, fill, focused, focusIs, heading, moreTags, phone, places, scrolled, settled, shortcut, tag } from "./list-helpers.ts";
 
 /** The first character of the first line under the header, and how far from the top it is. */
 const firstLine = () =>
@@ -92,7 +92,7 @@ test("on a phone the panel is a dialog that a choice, Escape, its button and a p
   assert.equal(await tag("phone").getAttribute("aria-current"), "true");
   await tag("All notes").click();
   await heading("All notes").waitFor();
-  assert.equal(await chips().count(), 0);
+  assert.equal(await chip(/^Remove/).count(), 0);
 });
 
 test("the panel opened by a press shows no focus ring, and by a key one that the list does not clip", async () => {

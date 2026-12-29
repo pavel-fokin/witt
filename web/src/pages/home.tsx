@@ -20,9 +20,8 @@ export function Home() {
   const { chosen } = useFilter();
   const { docked } = useContext(PanelContext);
   const desktop = useDesktop();
-  // A note scrolled to lands below what stays under the header: the row of tags, "Not synced" or both.
-  const tagsRoom = chosen.length > 0 ? "[&_a]:scroll-mt-14" : "";
-  const unsyncedRoom = chosen.length > 0 ? "unsynced:[&_a]:scroll-mt-23" : "unsynced:[&_a]:scroll-mt-9";
+  // A note scrolled to lands below what stays under the header: the row of tags, and "Not synced" when it is there.
+  const room = `[&_a]:scroll-mt-14 ${docked ? "" : "unsynced:[&_a]:scroll-mt-23"}`;
 
   return (
     <>
@@ -40,7 +39,7 @@ export function Home() {
       {notes.length > 0 ? (
         <nav
           aria-label="Notes"
-          className={`flex-1 px-1 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] md:pb-16 ${listColumn} ${tagsRoom} ${docked ? "" : unsyncedRoom}`}
+          className={`flex-1 px-1 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] md:pb-16 ${listColumn} ${room}`}
         >
           <NoteList />
         </nav>

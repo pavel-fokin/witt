@@ -9,7 +9,8 @@ import { cross, Icon } from "./icon";
 import { focusHeading, Heading } from "./page-heading";
 
 /**
- * The tags chosen, as they were pressed, and the order in which the row offers tags, which the first chosen one fixes.
+ * The tags chosen, as they were pressed, and the order in which the row offers tags, which the first chosen one fixes. Without one the
+ * most used tags come first.
  * `made` counts the choices made anew, and `entry` is the one in the history that this is the choice of.
  */
 type Choice = { chosen: string[]; order: string[]; made: number; entry?: string };
@@ -46,7 +47,8 @@ export function FilterProvider({ children }: { children: React.ReactNode }) {
     const next = inList ? tagsIn(search) : stepped ? (listBefore(entry) ?? chosen) : chosen;
 
     if (how === "by chip" || (!how && isSame(next, chosen))) {
-      setChoice({ chosen: next, order: next[0] === chosen[0] ? order : orderFrom(notes, next), made, entry });
+      // The row of all notes has no first tag to keep its order for, so it is put in order at each arrival.
+      setChoice({ chosen: next, order: next.length > 0 && next[0] === chosen[0] ? order : orderFrom(notes, next), made, entry });
     } else {
       // The tags of a view stand together at the start of the row, whatever they share.
       setChoice({ chosen: next, order: [...new Set([...next, ...orderFrom(notes, next)])], made: made + 1, entry });
@@ -103,18 +105,18 @@ export function ChoiceOnArrival() {
 /** The address of the list that the person is in, or came from. */
 export const useListAddress = () => addressOf(useFilter().chosen);
 
-/** The first chosen tag, then the tags of its notes, by how many notes share them. A chosen one is in it even if none does. */
+/**
+ * The first chosen tag, then the tags of its notes, by how many notes share them. A chosen one is in it even if none does.
+ * Without a choice, all tags by how many notes have them.
+ */
 function orderFrom(notes: NoteSummary[], chosen: string[]): string[] {
-  if (chosen.length === 0) return [];
-
-  const [first, ...rest] = chosen;
+  const first = chosen.slice(0, 1);
   const uses = countTags(notes);
-  const shared = countTags(withTags(notes, [first]));
-  shared.delete(first);
+  const shared = countTags(withTags(notes, first));
   shared.delete(untagged);
   const others = [...shared.keys()].sort((a, b) => shared.get(b)! - shared.get(a)! || uses.get(b)! - uses.get(a)! || a.localeCompare(b));
 
-  return [first, ...others, ...rest.filter((tag) => !shared.has(tag))];
+  return [...new Set([...first, ...others, ...chosen])];
 }
 
 /** The notes that have all the tags. */
@@ -161,9 +163,8 @@ export const NoteCount = ({ count }: { count: number }) => (
   </>
 );
 
-/** The name of the view, how many notes the list has, or that it has them all. The focus goes here after a choice. */
+/** The name of the list and how many notes it has, or only how many. The focus goes here after a choice. */
 export function ListHeading() {
-  const { current } = useViews();
   const name = useListName();
   const found = useFilteredNotes().length;
   const count = countNotes(found);
@@ -171,7 +172,7 @@ export function ListHeading() {
   return (
     <>
       <Heading>{name ?? count}</Heading>
-      {current && (
+      {name && (
         <span aria-hidden className="flex-none text-sm text-faint tabular-nums">
           {found}
         </span>
@@ -183,9 +184,9 @@ export function ListHeading() {
   );
 }
 
-/** While something is chosen: the chosen tags, and those that narrow the list further. */
+/** The chosen tags and those that narrow the list further or, while nothing is chosen, all tags. */
 export function TagRow() {
-  const { chosen, order, made, toggle } = useFilter();
+  const { chosen, order, made, choose, toggle } = useFilter();
   const { notes } = useRoot();
   const found = useFilteredNotes();
   const row = useRef<HTMLDivElement>(null);
@@ -207,21 +208,23 @@ export function TagRow() {
     // A row that has just come, as after a visit to a note, shows the last chosen tag, clear of the fade.
     if (seen.current !== row.current) {
       seen.current = row.current;
-      const last = row.current.querySelector(`[data-tag="${CSS.escape(chosen.at(-1)!)}"]`);
+      const last = chosen.length > 0 && row.current.querySelector(`[data-tag="${CSS.escape(chosen.at(-1)!)}"]`);
       if (last) row.current.scrollLeft += Math.max(0, last.getBoundingClientRect().right - row.current.getBoundingClientRect().right + 48);
     }
     measure();
     return () => observer.disconnect();
   });
 
-  if (chosen.length === 0) return null;
+  if (order.length === 0) return null;
 
   const uses = countTags(found);
   // No count of a chip is more than this one, so its digits, or two, give the room for a number that does not change with the choice.
   const most = countTags(withTags(notes, chosen.slice(0, 1)));
 
   const press = (tag: string, button: HTMLButtonElement) => {
-    toggle(tag);
+    // The first tag opens its list as the panel does, with a step back to all notes.
+    if (chosen.length === 0) choose([tag]);
+    else toggle(tag);
     // A tag that is gone would take the focus with it.
     if (!button.isConnected) focusHeading();
   };
@@ -229,7 +232,7 @@ export function TagRow() {
   return (
     <div
       // A choice made anew starts at the start of the row.
-      key={`${made} ${order[0]}`}
+      key={`${made} ${chosen[0]}`}
       ref={row}
       role="group"
       aria-label="Narrow by tag"
