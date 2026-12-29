@@ -68,8 +68,6 @@ there is no query.
   archived.
 - `write` and `patch` refuse to change it. Tell the person which note it is
   and ask them to unarchive it on its page, rather than make a copy.
-- To see what is in the archive, use `--archived`, with or without tags and
-  a query.
 
 ## Links
 
@@ -134,6 +132,8 @@ witt search [--tags a,b] [--archived] [query]  # id, first line and tags, best f
 - A query finds the notes that have all its words, in any order and form.
   Without one the newest notes come first.
 - `--tags a,b` takes tags without `#`.
+- `--archived` lists only what is in the archive, with or without tags and
+  a query.
 - witt may sync with a hosted witt. Then a command can print a warning
   on stderr, such as that the server could not be reached. The work is
   not stopped: the notes were read or saved locally. Go on, and mention
