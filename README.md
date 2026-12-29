@@ -12,13 +12,19 @@ can follow. witt grows only where use shows a need.
 witt has two parts: the `witt` CLI, which keeps the notes, and a
 plugin that teaches your agent to use it.
 
-Install the CLI:
+Install the CLI. There are no releases yet, so build it from the source.
+That needs Go, Node and [just](https://just.systems), and on a Mac the
+Xcode command line tools:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pavel-fokin/witt/main/install.sh | sh
+git clone https://github.com/pavel-fokin/witt
+cd witt
+just install
 ```
 
-It puts `witt` in `~/.local/bin`.
+It puts `witt` in `~/.local/bin`, and on a Mac also the app into
+`~/Applications`. If `witt` is not found after that, add this line to
+your shell profile: `export PATH="$HOME/.local/bin:$PATH"`.
 
 Install the plugin into the agent you use.
 
@@ -46,7 +52,8 @@ Then ask your agent to save a note to witt.
 
 ## Update
 
-Run the install command again to update the CLI. To update the plugin:
+To update the CLI, run `git pull` and `just install` in the cloned folder.
+To update the plugin:
 
 ```sh
 claude plugin marketplace update witt && claude plugin update witt@witt
@@ -123,12 +130,12 @@ are ignored. Set `WITT_HOME` to use another folder.
 ## Mac app
 
 witt.app shows the same notes in a window of its own, without a running
-`witt serve`. It is not in the releases yet: `just install` builds it into
-`~/Applications`, together with the CLI. Update both at once, since they
-share the database: the first command of a new version brings it up to
-date and leaves the old one next to it, such as `witt.db.v10`, and an older
-witt refuses it. The app needs no sign-in. It opens `~/.witt`: a `WITT_HOME` set in the
-shell does not reach an app started from the Dock.
+`witt serve`. `just install` builds it together with the CLI. Update both
+at once, since they share the database: the first command of a new version
+brings it up to date and leaves the old one next to it, such as
+`witt.db.v10`, and an older witt refuses it. The app needs no sign-in. It
+opens `~/.witt`: a `WITT_HOME` set in the shell does not reach an app
+started from the Dock.
 
 Closing the window saves the edit and leaves the app in the Dock. Cmd+Q
 quits it.
@@ -178,9 +185,7 @@ A backup of the whole `~/.witt` folder includes the token.
 
 ## Develop
 
-Building needs Go, Node and [just](https://just.systems). `just install`
-builds this checkout into `~/.local/bin`, and on a Mac the app into
-`~/Applications`, which needs the Xcode command line tools. `just dev`
-runs the server and the web page with reload, on notes of its own in
-`.dev`; it also needs `watchexec`. Sign up at the page's address on this
-computer to see the `.dev` notes. `just test` runs the tests.
+`just install` builds this checkout, with what [Install](#install) lists.
+`just dev` runs the server and the web page with reload, on notes of its
+own in `.dev`; it also needs `watchexec`. Sign up at the page's address on
+this computer to see the `.dev` notes. `just test` runs the tests.
