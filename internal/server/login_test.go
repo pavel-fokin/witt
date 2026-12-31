@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -442,18 +443,34 @@ func TestSignUpIsLimitedPerAddress(t *testing.T) {
 	c.is(c.form("/signup", "alice", loginPassword, "RemoteAddr", "192.0.2.11:1000"), 303)
 }
 
-func TestLimiterForgetsOldFailures(t *testing.T) {
+func TestLimiterForgetsOldAttempts(t *testing.T) {
 	l := newLimiter()
 	key, now := attempt{"alice", "a"}, time.Now()
 	for range attemptLimit {
-		l.fail(key, now)
+		equal(t, "within the limit", l.take(key, now), true)
 	}
-	if !l.blocked(key, now.Add(attemptWindow-time.Second)) {
-		t.Error("not blocked within the window")
+	equal(t, "within the window", l.take(key, now.Add(attemptWindow-time.Second)), false)
+	equal(t, "another after the window", l.take(attempt{"bob", "a"}, now.Add(attemptWindow)), true)
+	equal(t, "entries", len(l.entries), 1)
+	equal(t, "after the window", l.take(key, now.Add(attemptWindow)), true)
+}
+
+func TestSignInsAtOnceAreLimited(t *testing.T) {
+	c := accountsClient(t, Local)
+	c.signUp("alice")
+	var wait sync.WaitGroup
+	statuses := make([]int, 3*attemptLimit)
+	for i := range statuses {
+		wait.Go(func() { statuses[i] = c.form("/login", "alice", "incorrect").status })
 	}
-	if l.blocked(key, now.Add(attemptWindow)) || len(l.entries) != 0 {
-		t.Errorf("still blocked after the window: %v", l.entries)
+	wait.Wait()
+	checked := 0
+	for _, status := range statuses {
+		if status == http.StatusUnauthorized {
+			checked++
+		}
 	}
+	equal(t, "passwords checked", checked, attemptLimit)
 }
 
 func TestStoreFailureIsReported(t *testing.T) {

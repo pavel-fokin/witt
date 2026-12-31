@@ -248,14 +248,12 @@ func (s *accounts) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := attempt{strings.ToLower(username), s.address(r)}
-	now := time.Now()
-	if s.limits.blocked(key, now) {
+	if !s.limits.take(key, time.Now()) {
 		tooMany(w, f)
 		return
 	}
 	user, err := s.base.SignIn(r.Context(), username, password)
 	if errors.Is(err, app.ErrBadLogin) {
-		s.limits.fail(key, time.Now()) // the check may have waited
 		renderForm(w, http.StatusUnauthorized, f, app.ErrBadLogin.Error())
 		return
 	}
@@ -275,12 +273,10 @@ func (s *accounts) signUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := attempt{"", s.address(r)}
-	now := time.Now()
-	if s.limits.blocked(key, now) {
+	if !s.limits.take(key, time.Now()) {
 		tooMany(w, f)
 		return
 	}
-	s.limits.fail(key, now)
 	user, err := s.base.SignUp(r.Context(), username, password, s.mayClaim(r))
 	if e, ok := errors.AsType[core.Error](err); ok {
 		renderForm(w, statusOf(e.Kind), f, e.Message)
@@ -362,22 +358,23 @@ func (s *accounts) mayClaim(r *http.Request) bool {
 // client's address.
 type attempt struct{ username, address string }
 
-// limiter counts failures per attempt key within a window.
+// limiter counts attempts per key within a window.
 type limiter struct {
 	mu      sync.Mutex
-	entries map[attempt]failures
+	entries map[attempt]attempts
 }
 
-type failures struct {
+type attempts struct {
 	count int
 	till  time.Time // the end of the window
 }
 
-func newLimiter() *limiter { return &limiter{entries: map[attempt]failures{}} }
+func newLimiter() *limiter { return &limiter{entries: map[attempt]attempts{}} }
 
-// blocked reports whether the key has used up its failures. It also drops the
-// entries whose window has passed.
-func (l *limiter) blocked(key attempt, now time.Time) bool {
+// take counts an attempt of the key, or reports that it has used up its own. It
+// is counted before the password is checked, or many at once would all pass. It
+// also drops the entries whose window has passed.
+func (l *limiter) take(key attempt, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for k, e := range l.entries {
@@ -385,20 +382,19 @@ func (l *limiter) blocked(key attempt, now time.Time) bool {
 			delete(l.entries, k)
 		}
 	}
-	return l.entries[key].count >= attemptLimit
-}
-
-func (l *limiter) fail(key attempt, now time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	e := l.entries[key]
-	if !now.Before(e.till) {
-		e = failures{till: now.Add(attemptWindow)}
+	e, found := l.entries[key]
+	if !found {
+		e.till = now.Add(attemptWindow)
+	}
+	if e.count >= attemptLimit {
+		return false
 	}
 	e.count++
 	l.entries[key] = e
+	return true
 }
 
+// reset forgets the attempts of the key, after one that has succeeded.
 func (l *limiter) reset(key attempt) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
