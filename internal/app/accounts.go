@@ -75,6 +75,22 @@ func checkPassword(username, password string) error {
 	return nil
 }
 
+// hashing has a place for each password that is hashed at the same time. One
+// takes argonMemory, and anyone can send a sign-in, so without a limit many at
+// once would take all the memory of the server.
+var hashing = make(chan struct{}, 4)
+
+// waitToHash waits for a place, which the caller then gives back with
+// <-hashing, or for the end of a request that nobody waits for any more.
+func waitToHash(ctx context.Context) error {
+	select {
+	case hashing <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // hashPassword returns the password as an argon2id hash in the PHC string
 // format, with a new random salt.
 func hashPassword(password string) (string, error) {
@@ -132,7 +148,7 @@ var dummyHash = sync.OnceValue(func() string {
 // the username and password instead, and keeps its notes. The caller decides
 // whether a claim is allowed.
 func (a *App) SignUp(ctx context.Context, username, password string, claim bool) (core.User, error) {
-	username, hash, err := checkCredentials(username, password)
+	username, hash, err := checkCredentials(ctx, username, password)
 	if err != nil {
 		return core.User{}, err
 	}
@@ -162,13 +178,17 @@ func (a *App) SignUp(ctx context.Context, username, password string, claim bool)
 
 // checkCredentials normalizes the username and hashes the password, or says
 // why they are not acceptable.
-func checkCredentials(username, password string) (name, hash string, err error) {
+func checkCredentials(ctx context.Context, username, password string) (name, hash string, err error) {
 	if name, err = NormalizeUsername(username); err != nil {
 		return "", "", err
 	}
 	if err = checkPassword(name, password); err != nil {
 		return "", "", err
 	}
+	if err = waitToHash(ctx); err != nil {
+		return "", "", err
+	}
+	defer func() { <-hashing }()
 	hash, err = hashPassword(password)
 	return name, hash, err
 }
@@ -206,12 +226,14 @@ func setCredentials(ctx context.Context, s core.Store, username, hash string) (c
 func (a *App) SignIn(ctx context.Context, username, password string) (core.User, error) {
 	user, err := a.store.User(ctx, strings.ToLower(username))
 	if errors.Is(err, core.ErrNotFound) {
-		verifyPassword(password, dummyHash())
-		return core.User{}, ErrBadLogin
-	}
-	if err != nil {
+		user = core.User{} // which has no password either
+	} else if err != nil {
 		return core.User{}, err
 	}
+	if err := waitToHash(ctx); err != nil {
+		return core.User{}, err
+	}
+	defer func() { <-hashing }()
 	hash := user.PasswordHash
 	if hash == "" {
 		hash = dummyHash()
@@ -234,7 +256,7 @@ func (a *App) ApplyEnvCredentials(ctx context.Context, username, password string
 	if user.PasswordHash != "" {
 		return ErrHasPassword
 	}
-	name, hash, err := checkCredentials(username, password)
+	name, hash, err := checkCredentials(ctx, username, password)
 	if err != nil {
 		return err
 	}

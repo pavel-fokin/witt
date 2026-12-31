@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pavel-fokin/witt/internal/core"
 	"github.com/pavel-fokin/witt/internal/db"
@@ -116,6 +118,40 @@ func TestPasswordLength(t *testing.T) {
 	wantKind(t, err, core.Invalid, "")
 	_, err = a.SignUp(t.Context(), "third", strings.Repeat("a", 5000), false)
 	wantKind(t, err, core.Invalid, "")
+}
+
+func TestOnlyAFewPasswordsAreHashedAtOnce(t *testing.T) {
+	a, _ := newApp(t)
+	if _, err := a.SignUp(t.Context(), "pavel", password, false); err != nil {
+		t.Fatal(err)
+	}
+	try := map[string]func(context.Context) error{
+		"sign in":           func(ctx context.Context) error { _, err := a.SignIn(ctx, "pavel", password); return err },
+		"sign in as no one": func(ctx context.Context) error { _, err := a.SignIn(ctx, "nobody", password); return err },
+		"sign up":           func(ctx context.Context) error { _, err := a.SignUp(ctx, "second", password, false); return err },
+	}
+	for range 4 {
+		hashing <- struct{}{}
+	}
+	// With no place, each waits as long as someone waits for the answer.
+	for name, do := range try {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		if err := do(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s with no place: %v, want it to wait", name, err)
+		}
+		cancel()
+	}
+	for range 4 {
+		<-hashing
+	}
+	for name, do := range try {
+		if err := do(t.Context()); err != nil && !errors.Is(err, ErrBadLogin) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(hashing) != 0 {
+		t.Errorf("%d places are not given back", len(hashing))
+	}
 }
 
 func TestHashFormat(t *testing.T) {

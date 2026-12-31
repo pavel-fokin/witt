@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -420,6 +421,11 @@ func TestHostedLimitsByForwardedAddress(t *testing.T) {
 	}
 	c.is(c.form("/login", "alice", loginPassword, proxy("203.0.113.99,198.51.100.7")...), 429)
 	c.is(c.form("/login", "alice", loginPassword, proxy("198.51.100.7, 198.51.100.8")...), 303)
+	// The proxy may write a line of its own after that of the client.
+	r := httptest.NewRequest("POST", "/login", nil)
+	r.Header.Add("X-Forwarded-For", "203.0.113.1")
+	r.Header.Add("X-Forwarded-For", "198.51.100.7")
+	equal(t, "address", (&accounts{hosted: true}).address(r), "198.51.100.7")
 	// Without the header, the connection's address is used.
 	c.is(c.form("/login", "alice", loginPassword, "RemoteAddr", "10.0.0.1:1000"), 303)
 }

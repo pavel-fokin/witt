@@ -255,7 +255,7 @@ func (s *accounts) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := s.base.SignIn(r.Context(), username, password)
 	if errors.Is(err, app.ErrBadLogin) {
-		s.limits.fail(key, now)
+		s.limits.fail(key, time.Now()) // the check may have waited
 		renderForm(w, http.StatusUnauthorized, f, app.ErrBadLogin.Error())
 		return
 	}
@@ -332,10 +332,11 @@ func (s *accounts) setCookie(w http.ResponseWriter, value string, maxAge int) {
 }
 
 // address returns the client's address. Behind the hosted proxy it is the last
-// entry of X-Forwarded-For, which the proxy writes; a client can forge the
-// entries before it.
+// entry of X-Forwarded-For, which the proxy writes, in the same header line or
+// in one of its own; a client can forge the entries before it.
 func (s *accounts) address(r *http.Request) string {
-	if forwarded := r.Header.Get("X-Forwarded-For"); s.hosted && forwarded != "" {
+	if s.hosted {
+		forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
 		if last := strings.TrimSpace(forwarded[strings.LastIndex(forwarded, ",")+1:]); last != "" {
 			return last
 		}

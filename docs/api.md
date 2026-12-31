@@ -38,7 +38,8 @@ may have notes with the same id.
   address, that address is refused for that username with 429 and
   `Retry-After: 60`. Sign-ups from one address are counted the same way.
   Other addresses, and other usernames from that address, are not
-  affected.
+  affected. Only four passwords are checked at the same time, and the other
+  sign-ins and sign-ups wait.
 - A session lasts 24 hours. The cookie is `HttpOnly` and
   `SameSite=Lax`.
 
