@@ -28,6 +28,7 @@ test("a token is made, copied, used, seen in the history and revoked", async () 
 
   const token = await make("claude");
   assert.match(token, /^witt_[A-Z2-7]{26}$/);
+  await page.getByRole("region", { name: "Token claude created" }).getByText(`${site}/mcp`, { exact: true }).waitFor();
   await row("Never used").getByText("claude").waitFor();
   // The button to copy has the focus.
   await press("Enter");
@@ -109,8 +110,9 @@ test("a connected app is apart from the tokens, and its access is revoked", asyn
   });
   await page.goto(`${site}/settings/access`);
   await page.getByText("No tokens yet.").waitFor();
-  await row("Access until April 2, 2199").getByText("chatgpt").waitFor();
-  await page.getByRole("button", { name: /^Revoke chatgpt/ }).click();
+  await row("Access until April 2, 2199").getByText("ChatGPT", { exact: true }).waitFor();
+  await page.getByRole("button", { name: /^Revoke ChatGPT, connected/ }).click();
+  await dialog("Revoke access").getByRole("heading", { name: "Revoke “ChatGPT”?" }).waitFor();
   await dialog("Revoke access").getByText("The app loses access right away.").waitFor();
   await dialog("Revoke access").getByRole("button", { name: "Revoke" }).click();
   await page.getByRole("heading", { name: "Connected apps" }).waitFor({ state: "detached" });

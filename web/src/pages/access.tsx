@@ -78,7 +78,7 @@ export function Access() {
               New token
             </Button>
           </div>
-          <p className="text-sm text-faint">Apps with a token can read, create and edit your notes. They cannot delete them.</p>
+          <p className="text-sm text-faint">For programs that you set up with a token, such as Claude Code or Codex. A token opens your notes over MCP and the API, but cannot delete them.</p>
           {given.length === 0 && !server ? (
             <p className="mt-2 text-muted">No tokens yet.</p>
           ) : (
@@ -100,7 +100,7 @@ export function Access() {
         {connected.length > 0 && (
           <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold tracking-tight">Connected apps</h2>
-            <p className="text-sm text-faint">Apps that you have allowed to read, create and edit your notes. They cannot delete them.</p>
+            <p className="text-sm text-faint">Apps that you allowed on a witt page, such as ChatGPT. They use MCP and have no token to copy, and cannot delete notes.</p>
             <ul>
               {connected.map((token) => (
                 <TokenRow key={token.id} token={token} onRevoke={askToRevoke} />
@@ -122,27 +122,33 @@ export function Access() {
 const tokenRow = "flex items-center gap-3 border-b border-border py-2 last:border-0";
 
 function TokenRow({ token, onRevoke }: { token: Token; onRevoke: (button: HTMLElement, token: Token) => void }) {
-  const { name, hint, createdAt, usedAt, expiresAt } = token;
+  const { createdAt, usedAt, expiresAt } = token;
+  // With what tells two of a name apart.
+  const label = isConnection(token) ? `${titleOf(token)}, connected ${formatDateTime(createdAt)}` : `${titleOf(token)} …${token.hint}`;
   return (
     <li className={tokenRow}>
       <div className="min-w-0 flex-1">
         <p className="wrap-anywhere">
-          {name} <Hint of={token} />
+          {titleOf(token)}
+          <Hint of={token} />
         </p>
         <p className="text-xs text-faint">
           {isConnection(token) ? "Connected" : "Created"} {formatDateTime(createdAt)} · {usedAt ? `Last used ${formatDateTime(usedAt)}` : "Never used"}
           {expiresAt && ` · Access until ${formatFullDateTime(expiresAt)}`}
         </p>
       </div>
-      <Button variant="secondary" aria-label={`Revoke ${name} …${hint}`} onClick={(event) => onRevoke(event.currentTarget, token)}>
+      <Button variant="secondary" aria-label={`Revoke ${label}`} onClick={(event) => onRevoke(event.currentTarget, token)}>
         Revoke
       </Button>
     </li>
   );
 }
 
-/** How the token ends, which tells two with the same name apart. */
-const Hint = ({ of: { hint } }: { of: Token }) => <span className="font-mono text-sm text-faint">…{hint}</span>;
+/** An app is called as people know it. In the history it has the name of its token. */
+const titleOf = (token: Token) => (isConnection(token) && token.name === "chatgpt" ? "ChatGPT" : token.name);
+
+/** How the token ends, which tells two with the same name apart. The person has not seen the token of an app. */
+const Hint = ({ of: token }: { of: Token }) => !isConnection(token) && <span className="font-mono text-sm text-faint"> …{token.hint}</span>;
 
 /** The token itself, which is shown only here and only now. It is no dialog, so that nothing but its button closes it. */
 function Created({ token: { name, token }, onDone }: { token: NewToken; onDone: () => void }) {
@@ -158,6 +164,7 @@ function Created({ token: { name, token }, onDone }: { token: NewToken; onDone: 
         </Button>
       </div>
       <Copied label="Token" text={token} first />
+      <Copied label="MCP address" text={`${location.origin}/mcp`} />
       <Copied label="Server address" text={location.origin} />
     </section>
   );
@@ -281,10 +288,11 @@ function Revoke({ token, onRevoked }: { token: Token; onRevoked: (id: string) =>
   return (
     <>
       <h1 ref={heading} className="text-lg font-semibold wrap-anywhere">
-        Revoke “{token.name}” <Hint of={token} />?
+        Revoke “{titleOf(token)}”
+        <Hint of={token} />?
       </h1>
       <p className="mt-2 text-sm text-muted">
-        {isConnection(token) ? "The app loses" : "Apps that use this token lose"} access right away. Notes stay, and their history keeps the name.
+        {isConnection(token) ? `Connected ${formatDateTime(token.createdAt)}. The app loses` : "Apps that use this token lose"} access right away. Notes stay, and their history keeps the name.
       </p>
       <p role="alert" className="mt-2 min-h-5 text-sm text-accent">
         {error}
