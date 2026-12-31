@@ -21,6 +21,10 @@ witt help | -h | --help
 
 Options may come before or after the arguments.
 
+`read`, `history`, `write` and `patch` also take the address of a link to
+the note, `witt://notes/<id>`, in place of the id. The output is the same.
+A whole markdown link, or the address of a page, is not taken.
+
 A command that fails exits non-zero, says why on stderr and leaves the
 notes as they were. Unknown commands, unknown options, missing and extra
 arguments are errors. So is `witt` alone, which shows the usage.

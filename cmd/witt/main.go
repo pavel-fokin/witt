@@ -48,6 +48,7 @@ Usage:
 
 ` + core.EditsHint + `
 
+In place of <id>, a command also takes a link to the note: witt://notes/<id>.
 A #word in a note is a tag, and search --tags finds the notes that have it.
 The notes are in $WITT_HOME/witt.db. WITT_HOME is ~/.witt by default.
 If $WITT_HOME/remote names a server (url, sync token), every command except help

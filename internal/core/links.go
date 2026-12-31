@@ -12,6 +12,10 @@ import (
 // short id, the same in every witt. web/src/note-links.ts reads the same.
 const noteAddress = "witt://notes/"
 
+// NoteID returns the short id in the address of a link to a note. Another text,
+// such as an id, is returned as it is.
+func NoteID(text string) string { return strings.TrimPrefix(text, noteAddress) }
+
 // FindLinks returns the short ids of the notes that a markdown text links to,
 // other than self: once each, in the order of the text. A link in code, or an
 // id that is only written, is none.

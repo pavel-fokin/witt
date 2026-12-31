@@ -45,11 +45,12 @@ func read(ctx context.Context, a *app.App, args []string) error {
 	if err != nil {
 		return err
 	}
+	id := core.NoteID(args[0])
 	var note core.Note
 	if flags.Changed("rev") {
-		note, _, err = a.Revision(ctx, args[0], *revision)
+		note, _, err = a.Revision(ctx, id, *revision)
 	} else {
-		note, err = a.Read(ctx, args[0])
+		note, err = a.Read(ctx, id)
 	}
 	if err != nil {
 		return err
@@ -67,7 +68,7 @@ func history(ctx context.Context, a *app.App, args []string) error {
 	if err != nil {
 		return err
 	}
-	revisions, err := a.History(ctx, args[0])
+	revisions, err := a.History(ctx, core.NoteID(args[0]))
 	if err != nil {
 		return err
 	}
@@ -91,7 +92,7 @@ func write(ctx context.Context, a *app.App, args []string) error {
 		return err
 	}
 
-	id := args[0]
+	id := core.NoteID(args[0])
 	if _, err := a.Write(ctx, id, app.Base{}, content, *reason); err != nil {
 		return err
 	}
@@ -114,7 +115,7 @@ func patch(ctx context.Context, a *app.App, args []string) error {
 	if err != nil {
 		return err
 	}
-	result, err := a.Patch(ctx, args[0], app.Base{}, edits, *reason)
+	result, err := a.Patch(ctx, core.NoteID(args[0]), app.Base{}, edits, *reason)
 	if err != nil {
 		return err
 	}

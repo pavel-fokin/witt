@@ -72,6 +72,22 @@ func TestUsageErrors(t *testing.T) {
 	c.refuses("", "import", "missing.zip")
 }
 
+func TestLinkInPlaceOfID(t *testing.T) {
+	c := newCLI(t)
+	id := c.create("one\n")
+	link := "witt://notes/" + id
+	equal(t, "output of write", c.witt("two\n", "write", link), id+"\n")
+	contains(t, c.witt(`[{"op":"append","text":"three"}]`, "patch", link), `"id":"`+id+`"`)
+	equal(t, "note", c.read(link), c.read(id))
+	contains(t, c.read(id), "two\nthree\n")
+	equal(t, "old revision", c.witt("", "read", link, "--rev", "1"), c.witt("", "read", id, "--rev", "1"))
+	equal(t, "history", c.witt("", "history", link), c.witt("", "history", id))
+
+	c.refuses("", "read", "witt://notes/nope00")
+	c.refuses("", "read", "witt://notes/")
+	c.refuses("", "read", "https://witt.example/notes/"+id)
+}
+
 func TestOptionsGoAnywhere(t *testing.T) {
 	c := newCLI(t)
 	id := c.create("one #x\n")
