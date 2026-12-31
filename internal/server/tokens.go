@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"net/http"
@@ -25,7 +26,8 @@ type tokenJSON struct {
 	Name      string    `json:"name"`
 	Hint      string    `json:"hint"` // the last characters of the token
 	CreatedAt string    `json:"createdAt"`
-	UsedAt    string    `json:"usedAt,omitempty"` // about, left out if never
+	UsedAt    string    `json:"usedAt,omitempty"`    // about, left out if never
+	ExpiresAt string    `json:"expiresAt,omitempty"` // only for an app that the person has connected
 }
 
 // newTokenJSON has the token itself, which is only in this answer.
@@ -39,6 +41,9 @@ func toToken(t db.Token) tokenJSON {
 	if !t.UsedAt.IsZero() {
 		token.UsedAt = timestamp(t.UsedAt)
 	}
+	if at := t.ExpiresAt(); !at.IsZero() {
+		token.ExpiresAt = timestamp(at)
+	}
 	return token
 }
 
@@ -47,7 +52,7 @@ func (s *accounts) listTokens(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	all, err := s.store.Tokens(r.Context(), user.ID)
+	all, err := s.store.Tokens(r.Context(), user.ID, time.Now())
 	if err != nil {
 		return 0, nil, err
 	}
@@ -79,12 +84,19 @@ func (s *accounts) createToken(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	secret := tokenPrefix + rand.Text()
-	token := db.Token{ID: uuid.Must(uuid.NewV7()), Name: body.Name, Hint: secret[len(secret)-4:], CreatedAt: time.Now()}
-	if err := s.store.CreateToken(r.Context(), user.ID, db.HashToken(secret), token); err != nil {
+	token, secret, err := s.newToken(r.Context(), user.ID, db.ScopeAPI, body.Name)
+	if err != nil {
 		return 0, nil, err
 	}
 	return http.StatusCreated, newTokenJSON{toToken(token), secret}, nil
+}
+
+// newToken makes a token of the user, and returns it with the secret that a
+// program sends, which is not stored.
+func (s *accounts) newToken(ctx context.Context, userID uuid.UUID, scope, name string) (token db.Token, secret string, err error) {
+	secret = tokenPrefix + rand.Text()
+	token = db.Token{ID: uuid.Must(uuid.NewV7()), Scope: scope, Name: name, Hint: secret[len(secret)-4:], CreatedAt: time.Now()}
+	return token, secret, s.store.CreateToken(ctx, userID, db.HashToken(secret), token)
 }
 
 func (s *accounts) revokeToken(r *http.Request) (int, any, error) {

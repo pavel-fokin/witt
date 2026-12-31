@@ -60,9 +60,9 @@ type Config struct {
 // A signed-in request is by a session, or for the API by a token, whose
 // revisions have the source api. A session and the desktop are a person, who
 // alone deletes and restores notes. With sign-in there is also an MCP server
-// at /mcp, for programs with a token alone. Only a hosted server exchanges
-// events, with the sync token alone, and New makes its Store the one that
-// gives them their order.
+// at /mcp, for programs with a token alone. Only a hosted server lets an app ask
+// for access to it, see oauth. Only a hosted server exchanges events, with the
+// sync token alone, and New makes its Store the one that gives them their order.
 func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 	r := chi.NewRouter()
 	pages := http.Handler(page(frontend))
@@ -83,18 +83,24 @@ func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 			r.Use(hostedHeaders)
 		}
 		acc := &accounts{base: a, store: cfg.Store, hosted: hosted, limits: newLimiter()}
+		mcpChallenge := bearerChallenge
 		if hosted {
 			if err := cfg.Store.NumberEvents(context.Background()); err != nil {
 				return nil, fmt.Errorf("put the events in order: %w", err)
 			}
-			r.Handle("/api/events", acc.protectToken(db.ScopeSync, "sync", events()))
+			r.Handle("/api/events", acc.protectToken("sync", bearerChallenge, events(), db.ScopeSync))
+			o := newOAuth(acc, cfg.Host)
+			o.routes(r)
+			mcpChallenge = o.challenge()
 		}
 		r.Get("/login", acc.showForm(signInForm))
 		r.Post("/login", acc.signIn)
 		r.Get("/signup", acc.showForm(signUpForm))
 		r.Post("/signup", acc.signUp)
 		r.Post("/logout", acc.signOut)
-		r.Handle("/mcp", acc.protectToken(db.ScopeAPI, "API", mcpHandler()))
+		// What a client looks for and is not there must not look like the sign-in page.
+		r.Handle("/.well-known/*", http.NotFoundHandler())
+		r.Handle(mcpPath, acc.protectToken("API", mcpChallenge, mcpHandler(), db.ScopeAPI, db.ScopeMCP))
 		notes = acc.protectAPI(api(true, acc), api(false, nil))
 		pages = acc.protect(pages)
 	}

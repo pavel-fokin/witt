@@ -2,7 +2,7 @@ package server
 
 import (
 	"crypto/rand"
-	_ "embed"
+	"embed"
 	"errors"
 	"html/template"
 	"log"
@@ -28,10 +28,10 @@ const (
 	sessionUnavailable = "Could not access your session. Try again."
 )
 
-//go:embed login.html
-var formHTML string
+//go:embed *.html
+var pagesHTML embed.FS
 
-var formPage = template.Must(template.New("form").Parse(formHTML))
+var pageTemplates = template.Must(template.ParseFS(pagesHTML, "*.html"))
 
 var publicHostname = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$`)
 
@@ -48,11 +48,38 @@ var (
 
 func renderForm(w http.ResponseWriter, status int, f form, message string) {
 	f.Message = message
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	w.WriteHeader(status)
-	_ = formPage.Execute(w, f)
+	renderPage(w, status, "login.html", f, "'self'")
 }
+
+// renderPage writes a page made from a template. formAction are the sites that
+// its form can send the person to, also by a redirect.
+func renderPage(w http.ResponseWriter, status int, name string, data any, formAction string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
+	w.WriteHeader(status)
+	_ = pageTemplates.ExecuteTemplate(w, name, data)
+}
+
+// continuing returns the form for a request that came from the page where an
+// app asks for access, see oauth. The query of that page goes along from form to
+// form, and after signing in the person is back there.
+func (f form) continuing(r *http.Request) form {
+	if asksForAccess(r) {
+		f.Action += "?" + r.URL.RawQuery
+		f.OtherHref += "?" + r.URL.RawQuery
+	}
+	return f
+}
+
+// afterSignIn returns where a person who is signed in goes.
+func afterSignIn(r *http.Request) string {
+	if asksForAccess(r) {
+		return authorizePath + "?" + r.URL.RawQuery
+	}
+	return "/"
+}
+
+func asksForAccess(r *http.Request) bool { return r.URL.Query().Has("client_id") }
 
 // accounts signs people in and serves each request as its user.
 type accounts struct {
@@ -82,14 +109,14 @@ func (s *accounts) sessionUser(r *http.Request) (user core.User, found bool, err
 	return user, err == nil, err
 }
 
-// useToken returns the user of the token of the scope in the Authorization
-// header, and the name of the token, or core.ErrNotFound.
-func (s *accounts) useToken(r *http.Request, scope string) (user core.User, name string, err error) {
+// useToken returns the user of the token in the Authorization header, and the
+// name of the token, or core.ErrNotFound if it has none of the scopes.
+func (s *accounts) useToken(r *http.Request, scopes ...string) (user core.User, name string, err error) {
 	scheme, token, cut := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !cut || !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return core.User{}, "", core.ErrNotFound
 	}
-	return s.store.UseToken(r.Context(), db.HashToken(token), scope, time.Now())
+	return s.store.UseToken(r.Context(), db.HashToken(token), time.Now(), scopes...)
 }
 
 // protectAPI serves a request that has an API token with byToken, and leaves
@@ -98,7 +125,7 @@ func (s *accounts) useToken(r *http.Request, scope string) (user core.User, name
 // alone.
 func (s *accounts) protectAPI(bySession, byToken http.Handler) http.Handler {
 	bySession = s.protect(bySession)
-	byToken = s.protectToken(db.ScopeAPI, "API", byToken)
+	byToken = s.protectToken("API", bearerChallenge, byToken, db.ScopeAPI)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, found := r.Header["Authorization"]; !found {
 			bySession.ServeHTTP(w, r)
@@ -108,14 +135,17 @@ func (s *accounts) protectAPI(bySession, byToken http.Handler) http.Handler {
 	})
 }
 
-// protectToken serves a request that has a token of the scope as the user of the
-// token, with the name of the token as the author, and refuses any other: a
-// session does not count.
-func (s *accounts) protectToken(scope, name string, next http.Handler) http.Handler {
+// bearerChallenge tells a program without a token that works to send one.
+const bearerChallenge = `Bearer realm="witt"`
+
+// protectToken serves a request that has a token of one of the scopes as the
+// user of the token, with the name of the token as the author, and refuses any
+// other with the challenge: a session does not count.
+func (s *accounts) protectToken(name, challenge string, next http.Handler, scopes ...string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, agent, err := s.useToken(r, scope)
+		user, agent, err := s.useToken(r, scopes...)
 		if errors.Is(err, core.ErrNotFound) {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="witt"`)
+			w.Header().Set("WWW-Authenticate", challenge)
 			write(w, http.StatusUnauthorized, errorJSON{"The " + name + " token is missing or incorrect."})
 			return
 		}
@@ -173,9 +203,10 @@ func hostedHeaders(next http.Handler) http.Handler {
 }
 
 // showForm serves a sign-in or sign-up page, or sends a person who is signed in
-// to the notes.
+// on.
 func (s *accounts) showForm(f form) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		f := f.continuing(r)
 		_, found, err := s.sessionUser(r)
 		if err != nil {
 			log.Printf("check session: %v", err)
@@ -183,17 +214,22 @@ func (s *accounts) showForm(f form) http.HandlerFunc {
 			return
 		}
 		if found {
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			http.Redirect(w, r, afterSignIn(r), http.StatusSeeOther)
 			return
 		}
 		renderForm(w, http.StatusOK, f, "")
 	}
 }
 
+// parseForm reads the form in the body of a request, up to a size.
+func parseForm(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, app.MaxFormSize)
+	return r.ParseForm()
+}
+
 // readForm returns the username and password that a page posted.
 func readForm(w http.ResponseWriter, r *http.Request, f form) (username, password string, ok bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, app.MaxFormSize)
-	if err := r.ParseForm(); err != nil {
+	if err := parseForm(w, r); err != nil {
 		renderForm(w, http.StatusBadRequest, f, "Could not read the form. Try again.")
 		return "", "", false
 	}
@@ -206,57 +242,60 @@ func tooMany(w http.ResponseWriter, f form) {
 }
 
 func (s *accounts) signIn(w http.ResponseWriter, r *http.Request) {
-	username, password, ok := readForm(w, r, signInForm)
+	f := signInForm.continuing(r)
+	username, password, ok := readForm(w, r, f)
 	if !ok {
 		return
 	}
 	key := attempt{strings.ToLower(username), s.address(r)}
 	now := time.Now()
 	if s.limits.blocked(key, now) {
-		tooMany(w, signInForm)
+		tooMany(w, f)
 		return
 	}
 	user, err := s.base.SignIn(r.Context(), username, password)
 	if errors.Is(err, app.ErrBadLogin) {
 		s.limits.fail(key, now)
-		renderForm(w, http.StatusUnauthorized, signInForm, app.ErrBadLogin.Error())
+		renderForm(w, http.StatusUnauthorized, f, app.ErrBadLogin.Error())
 		return
 	}
 	if err != nil {
 		log.Printf("sign in: %v", err)
-		renderForm(w, http.StatusServiceUnavailable, signInForm, sessionUnavailable)
+		renderForm(w, http.StatusServiceUnavailable, f, sessionUnavailable)
 		return
 	}
 	s.limits.reset(key)
-	s.startSession(w, r, user, signInForm)
+	s.startSession(w, r, user, f)
 }
 
 func (s *accounts) signUp(w http.ResponseWriter, r *http.Request) {
-	username, password, ok := readForm(w, r, signUpForm)
+	f := signUpForm.continuing(r)
+	username, password, ok := readForm(w, r, f)
 	if !ok {
 		return
 	}
 	key := attempt{"", s.address(r)}
 	now := time.Now()
 	if s.limits.blocked(key, now) {
-		tooMany(w, signUpForm)
+		tooMany(w, f)
 		return
 	}
 	s.limits.fail(key, now)
 	user, err := s.base.SignUp(r.Context(), username, password, s.mayClaim(r))
 	if e, ok := errors.AsType[core.Error](err); ok {
-		renderForm(w, statusOf(e.Kind), signUpForm, e.Message)
+		renderForm(w, statusOf(e.Kind), f, e.Message)
 		return
 	}
 	if err != nil {
 		log.Printf("sign up: %v", err)
-		renderForm(w, http.StatusServiceUnavailable, signUpForm, sessionUnavailable)
+		renderForm(w, http.StatusServiceUnavailable, f, sessionUnavailable)
 		return
 	}
-	s.startSession(w, r, user, signUpForm)
+	s.startSession(w, r, user, f)
 }
 
-// startSession signs the user in and sends them to the notes.
+// startSession signs the user in and sends them to the notes, or back to the
+// page where an app asks for access.
 func (s *accounts) startSession(w http.ResponseWriter, r *http.Request, user core.User, f form) {
 	token, now := rand.Text(), time.Now()
 	if err := s.store.CreateSession(r.Context(), db.HashToken(token), user.ID, now, now.Add(sessionAge)); err != nil {
@@ -265,7 +304,7 @@ func (s *accounts) startSession(w http.ResponseWriter, r *http.Request, user cor
 		return
 	}
 	s.setCookie(w, token, int(sessionAge.Seconds()))
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, afterSignIn(r), http.StatusSeeOther)
 }
 
 func (s *accounts) signOut(w http.ResponseWriter, r *http.Request) {

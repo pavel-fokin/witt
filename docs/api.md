@@ -30,7 +30,8 @@ may have notes with the same id.
 - `POST /logout` ends the session and sends the person to `/login`. The
   session's cookie does not work again.
 - A person who is signed in and opens `/login` or `/signup` is sent to
-  `/`.
+  `/`. If the page where an app asks for access sent them there, they go
+  back to it, see Connecting an app.
 - A page without a session is sent to `/login`. The API and any request
   that is not a `GET` get 401.
 - After 10 failed sign-ins within a minute for one username from one
@@ -92,7 +93,9 @@ Authorization: Bearer <token>
 ```
 
 A request with it acts as the user of the token and sees only that user's
-notes. It does not open `/api/events`. There are two kinds:
+notes. It does not open `/api/events`. There are two kinds, besides the
+tokens of connected apps, which open only the MCP server, see Connecting an
+app:
 
 - Those that a person makes on the page, in Settings, one for each
   program. Each has a name, the author of what is done with it, and works
@@ -106,7 +109,8 @@ notes. It does not open `/api/events`. There are two kinds:
 - A request with an `Authorization` header is judged by that header
   alone, even if it has a session cookie too. If the header is not
   `Bearer` with a token that works, the answer is 401 with
-  `WWW-Authenticate: Bearer realm="witt"`.
+  `WWW-Authenticate: Bearer realm="witt"`. For `/mcp` of a hosted server the
+  header says more, see Connecting an app.
 - A request with neither the header nor a session gets 401.
 - A token works only under `/api` and for the MCP server, see MCP, not for
   the page.
@@ -421,7 +425,8 @@ was one with the id.
 
 ## Tokens
 
-The person makes and revokes API tokens on the page. Only a session has
+The person makes and revokes API tokens on the page, and takes back the
+access of the apps that they have connected. Only a session has
 these: with an API token, and in the desktop app, they are not there (404).
 
 ### `GET /api/tokens`
@@ -444,8 +449,10 @@ Returns the tokens of the person, the newest first:
 ```
 
 `hint` is the last characters of the token. `usedAt` is when it was last
-used, to the minute, and is left out if it never was. `server` is true if
-the person has `WITT_API_TOKEN` too, which is not in `tokens`.
+used, to the minute, and is left out if it never was. A connected app has
+`expiresAt` too, when its access ends, see Connecting an app; after that it
+is not in the list. `server` is true if the person has `WITT_API_TOKEN` too,
+which is not in `tokens`.
 
 ### `POST /api/tokens`
 
@@ -465,8 +472,9 @@ keeps its name. Answers 204 with no body, or 404 for no such token.
 An agent that speaks the Model Context Protocol can use the notes at
 `/mcp`, over Streamable HTTP, on a local or a hosted server. The desktop app
 does not have it. It needs an API token, in the same header as `/api`, and
-acts as the same program, see API tokens. A session does not open it, and
-there is no OAuth, so a client must be able to send a fixed header.
+acts as the same program, see API tokens. ChatGPT, which cannot send a fixed
+header, gets a token of its own, see Connecting an app. A session does not
+open it.
 
 | Tool      | Arguments                                | Gives                             |
 | --------- | ---------------------------------------- | --------------------------------- |
@@ -488,6 +496,30 @@ there is no OAuth, so a client must be able to send a fixed header.
 - What the client can fix is a tool error with a message.
 - The server keeps no session, and refuses a batch of requests and a
   request of more than 4 MB.
+
+### Connecting an app
+
+On a hosted server a person can let ChatGPT use the MCP server without
+copying a token. It is OAuth 2.1 with a code and PKCE (`S256`), for this one
+app: any other needs an API token.
+
+- `/mcp` answers a request without a token that works with 401 and, in
+  `WWW-Authenticate`, the address of
+  `GET /.well-known/oauth-protected-resource/mcp`, which names the server
+  that gives tokens. `GET /.well-known/oauth-authorization-server` says how.
+- `GET /oauth/authorize` is the page that asks the person whether the app
+  can have access, after they sign in. Allow and Cancel both send them back
+  to the app, with `code` or `error=access_denied`, the `state` of the app,
+  and `iss`. A request of another app, or with another return address, gets a
+  page with 400 and is sent nowhere.
+- `POST /oauth/token` exchanges the code for a token, once. The code works
+  for a minute, and a restart of the server or a newer code of the same person
+  ends it. Errors have the codes of OAuth, such as
+  `{"error": "invalid_grant"}`.
+- The token opens `/mcp` and nothing else, and works for 90 days, or until the
+  person revokes it in Settings. It cannot be renewed: the app then asks the
+  person again. Each connection has its own token.
+- What the app does has the author `chatgpt`.
 
 ## Events
 

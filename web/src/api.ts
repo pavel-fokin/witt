@@ -141,7 +141,12 @@ export type Token = {
   createdAt: string;
   /** Not there if nobody has used it. */
   usedAt?: string;
+  /** Only there for an app that the person has connected, which has no token to copy. */
+  expiresAt?: string;
 };
+
+/** Whether it is of an app that the person has connected, and not one that they have made. */
+export const isConnection = (token: Token) => !!token.expiresAt;
 
 /** The newest first. `server` tells of one more, which the environment of the server gives. */
 export const getTokens = (signal?: AbortSignal) => get<{ tokens: Token[]; server: boolean }>("/tokens", signal);

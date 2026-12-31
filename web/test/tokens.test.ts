@@ -98,6 +98,24 @@ test("an answer that comes after a cancel leaves the next dialog as it is", asyn
   assert.equal(await dialog("New token").getByRole("textbox").inputValue(), "next");
 });
 
+test("a connected app is apart from the tokens, and its access is revoked", async () => {
+  // Only a hosted server connects apps, and this one is local.
+  const token = { id: "app", name: "chatgpt", hint: "WXYZ", createdAt: "2026-01-02T10:00:00Z", expiresAt: "2199-04-02T10:00:00Z" };
+  const connected = [token];
+  await page.route("**/api/tokens", (route) => route.fulfill({ json: { tokens: connected, server: false } }));
+  await page.route("**/api/tokens/app", async (route) => {
+    connected.pop();
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto(`${site}/settings/access`);
+  await page.getByText("No tokens yet.").waitFor();
+  await row("Access until April 2, 2199").getByText("chatgpt").waitFor();
+  await page.getByRole("button", { name: /^Revoke chatgpt/ }).click();
+  await dialog("Revoke access").getByText("The app loses access right away.").waitFor();
+  await dialog("Revoke access").getByRole("button", { name: "Revoke" }).click();
+  await page.getByRole("heading", { name: "Connected apps" }).waitFor({ state: "detached" });
+});
+
 test("on a phone nothing is wider than the screen", async () => {
   await openPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.goto(`${site}/settings/access`);

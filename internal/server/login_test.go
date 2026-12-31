@@ -31,8 +31,13 @@ func accountsClient(t *testing.T, mode Mode) *client {
 // form posts a username and a password to a page.
 func (c *client) form(path, username, password string, headers ...string) response {
 	c.t.Helper()
-	body := url.Values{"username": {username}, "password": {password}}.Encode()
-	return c.send("POST", path, body, append(formType, headers...)...)
+	return c.post(path, url.Values{"username": {username}, "password": {password}}, headers...)
+}
+
+// post sends the values of a form.
+func (c *client) post(path string, values url.Values, headers ...string) response {
+	c.t.Helper()
+	return c.send("POST", path, values.Encode(), append(formType, headers...)...)
 }
 
 // cookieOf returns the session cookie that a response sets.

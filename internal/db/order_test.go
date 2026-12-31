@@ -87,7 +87,7 @@ func TestMigrationToTheOrder(t *testing.T) {
 			if got := text(t, d, "SELECT sync || ' ' || resets FROM installation"); got != c.sync+" 0" {
 				t.Errorf("sync and resets = %q, want %q", got, c.sync+" 0")
 			}
-			if got, _, err := d.UseToken(t.Context(), []byte{1}, ScopeAPI, now); err != nil || got.ID != user.ID {
+			if got, _, err := d.UseToken(t.Context(), []byte{1}, now, ScopeAPI); err != nil || got.ID != user.ID {
 				t.Errorf("the token's user = %v, %v, want the one of the API", got, err)
 			}
 			if n := count(t, d, "SELECT count(*) FROM events WHERE seq IS NULL AND receipt IS NULL"); n != events {
@@ -376,7 +376,7 @@ func TestMigrationToTokensWithNames(t *testing.T) {
 
 	// The token of the environment that makeV8 has made.
 	d := open(t, path)
-	if got, name, err := d.UseToken(t.Context(), []byte{1}, ScopeAPI, now); err != nil || got.ID != user.ID || name != "" {
+	if got, name, err := d.UseToken(t.Context(), []byte{1}, now, ScopeAPI); err != nil || got.ID != user.ID || name != "" {
 		t.Errorf("token = %v, %q, %v, want that of the environment, of %v", got, name, err, user.ID)
 	}
 	if notes := allNotes(t, d, user.ID); len(notes) != 1 {

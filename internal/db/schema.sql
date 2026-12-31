@@ -56,13 +56,14 @@ CREATE TABLE sessions (
     expires_at  TEXT    NOT NULL
 ) STRICT;
 
--- Tokens that programs send. A user has one from the environment for each scope,
--- without a name, and any number that they made for the API, with one.
+-- Tokens that programs send. A user has one from the environment for each of the
+-- scopes api and sync, without a name, and any number with one: those that they
+-- made for the API, and those of the apps that they connected.
 CREATE TABLE tokens (
     token_hash  BLOB    PRIMARY KEY,           -- SHA-256 of the token
     user_id     TEXT    NOT NULL REFERENCES users (id),
     created_at  TEXT    NOT NULL,
-    scope       TEXT    NOT NULL DEFAULT 'api', -- what it opens: api the notes, sync the events
+    scope       TEXT    NOT NULL DEFAULT 'api', -- what it opens: api the notes, mcp the notes over MCP alone, sync the events
     id          TEXT,                          -- UUIDv7, NULL as the next three for one from the environment
     name        TEXT,                          -- of the agent that has it, the author of what it does; not unique
     hint        TEXT,                          -- the last characters of the token, to tell two of a name apart

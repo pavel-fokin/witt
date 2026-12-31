@@ -1,0 +1,15 @@
+{{template "head" .}}  <body>
+    <main>
+      <h1>{{.Title}}</h1>
+      <form method="post" action="{{.Action}}">
+        {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+        <p>{{.App}} will be able to read, create and edit the notes of <strong>{{.User.Username}}</strong>. It cannot delete them.</p>
+        <p>Allow only if you have just started this in {{.App}} yourself.</p>
+        <p>Access lasts {{.Days}} days, or until you revoke it in Settings. After you answer, you return to {{.Site}}.</p>
+        <input type="hidden" name="user" value="{{.User.ID}}">
+        <button type="submit" name="answer" value="allow">Allow</button>
+        <button type="submit" name="answer" value="cancel" class="secondary">Cancel</button>
+      </form>
+    </main>
+  </body>
+</html>

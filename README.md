@@ -110,8 +110,12 @@ codex mcp add witt --url https://witt.example.com/mcp --bearer-token-env-var WIT
 ```
 
 In Claude on the web, add a custom connector with the same address and the
-token as an API key, sent as `Authorization: Bearer`. A client that takes only
-OAuth, such as ChatGPT, cannot connect. See `docs/api.md`.
+token as an API key, sent as `Authorization: Bearer`.
+
+ChatGPT needs no token, but a hosted witt. Add a custom MCP server there with
+the same address and OAuth as the authentication. It opens a page of witt,
+where you sign in and press Allow. It then has access for 90 days, or until you
+revoke it in `Settings`. Other apps cannot connect this way. See `docs/api.md`.
 
 Only you delete notes, from the page of a note in `witt serve` or the app.
 A deleted note stays in Recently deleted for 30 days, where you can restore it.

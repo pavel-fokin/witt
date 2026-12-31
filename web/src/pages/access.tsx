@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { NavLink, useLoaderData, useRevalidator } from "react-router";
-import { createToken, revokeToken, sayWhy, type NewToken, type Token } from "../api";
+import { createToken, isConnection, revokeToken, sayWhy, type NewToken, type Token } from "../api";
 import { column, PageHeader } from "../components/page-header";
 import { PlaceHeading } from "../components/page-heading";
 import { Button } from "../components/ui/button";
@@ -9,9 +9,9 @@ import { dialogClass } from "../components/ui/dialog";
 import { copyText } from "../copy";
 import { moveFocus } from "../focus";
 import type { loadTokens } from "../loaders";
-import { formatDateTime } from "../time";
+import { formatDateTime, formatFullDateTime } from "../time";
 
-/** The settings of what can act on the notes of the person: the tokens that they give to programs. */
+/** The settings of what can act on the notes of the person: the tokens that they give to programs, and the apps that they have connected. */
 export function Access() {
   const { tokens, server } = useLoaderData<Awaited<ReturnType<typeof loadTokens>>>();
   const revalidator = useRevalidator();
@@ -22,6 +22,8 @@ export function Access() {
   const [naming, setNaming] = useState(false);
   const [revoking, setRevoking] = useState<Token>();
   const [created, setCreated] = useState<NewToken>();
+  const given = tokens.filter((token) => !isConnection(token));
+  const connected = tokens.filter(isConnection);
 
   // The dialogs open in the same press, or iOS shows no keyboard for the field. They give the focus back to what has it
   // now, which is the button only if told so: Safari does not focus one by a press.
@@ -77,24 +79,12 @@ export function Access() {
             </Button>
           </div>
           <p className="text-sm text-faint">Apps with a token can read, create and edit your notes. They cannot delete them.</p>
-          {tokens.length === 0 && !server ? (
+          {given.length === 0 && !server ? (
             <p className="mt-2 text-muted">No tokens yet.</p>
           ) : (
             <ul>
-              {tokens.map((token) => (
-                <li key={token.id} className={tokenRow}>
-                  <div className="min-w-0 flex-1">
-                    <p className="wrap-anywhere">
-                      {token.name} <Hint of={token} />
-                    </p>
-                    <p className="text-xs text-faint">
-                      Created {formatDateTime(token.createdAt)} · {token.usedAt ? `Last used ${formatDateTime(token.usedAt)}` : "Never used"}
-                    </p>
-                  </div>
-                  <Button variant="secondary" aria-label={`Revoke ${token.name} …${token.hint}`} onClick={(event) => askToRevoke(event.currentTarget, token)}>
-                    Revoke
-                  </Button>
-                </li>
+              {given.map((token) => (
+                <TokenRow key={token.id} token={token} onRevoke={askToRevoke} />
               ))}
               {server && (
                 <li className={tokenRow}>
@@ -107,11 +97,22 @@ export function Access() {
             </ul>
           )}
         </section>
+        {connected.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h2 className="text-lg font-semibold tracking-tight">Connected apps</h2>
+            <p className="text-sm text-faint">Apps that you have allowed to read, create and edit your notes. They cannot delete them.</p>
+            <ul>
+              {connected.map((token) => (
+                <TokenRow key={token.id} token={token} onRevoke={askToRevoke} />
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
       <dialog ref={newDialog} aria-label="New token" onClose={() => setNaming(false)} className={dialogClass}>
         {naming && <NameForm onCreated={onCreated} />}
       </dialog>
-      <dialog ref={revokeDialog} aria-label="Revoke token" onClose={() => setRevoking(undefined)} className={dialogClass}>
+      <dialog ref={revokeDialog} aria-label={revoking && isConnection(revoking) ? "Revoke access" : "Revoke token"} onClose={() => setRevoking(undefined)} className={dialogClass}>
         {revoking && <Revoke token={revoking} onRevoked={onRevoked} />}
       </dialog>
     </>
@@ -119,6 +120,26 @@ export function Access() {
 }
 
 const tokenRow = "flex items-center gap-3 border-b border-border py-2 last:border-0";
+
+function TokenRow({ token, onRevoke }: { token: Token; onRevoke: (button: HTMLElement, token: Token) => void }) {
+  const { name, hint, createdAt, usedAt, expiresAt } = token;
+  return (
+    <li className={tokenRow}>
+      <div className="min-w-0 flex-1">
+        <p className="wrap-anywhere">
+          {name} <Hint of={token} />
+        </p>
+        <p className="text-xs text-faint">
+          {isConnection(token) ? "Connected" : "Created"} {formatDateTime(createdAt)} · {usedAt ? `Last used ${formatDateTime(usedAt)}` : "Never used"}
+          {expiresAt && ` · Access until ${formatFullDateTime(expiresAt)}`}
+        </p>
+      </div>
+      <Button variant="secondary" aria-label={`Revoke ${name} …${hint}`} onClick={(event) => onRevoke(event.currentTarget, token)}>
+        Revoke
+      </Button>
+    </li>
+  );
+}
 
 /** How the token ends, which tells two with the same name apart. */
 const Hint = ({ of: { hint } }: { of: Token }) => <span className="font-mono text-sm text-faint">…{hint}</span>;
@@ -252,7 +273,7 @@ function Revoke({ token, onRevoked }: { token: Token; onRevoked: (id: string) =>
       heading.current?.closest("dialog")!.close();
       onRevoked(token.id);
     } catch (failure) {
-      setError(sayWhy(failure, "The token may still work."));
+      setError(sayWhy(failure, isConnection(token) ? "The app may still have access." : "The token may still work."));
       setBusy(false);
     }
   };
@@ -262,7 +283,9 @@ function Revoke({ token, onRevoked }: { token: Token; onRevoked: (id: string) =>
       <h1 ref={heading} className="text-lg font-semibold wrap-anywhere">
         Revoke “{token.name}” <Hint of={token} />?
       </h1>
-      <p className="mt-2 text-sm text-muted">Apps that use this token lose access right away. Notes stay, and their history keeps the name.</p>
+      <p className="mt-2 text-sm text-muted">
+        {isConnection(token) ? "The app loses" : "Apps that use this token lose"} access right away. Notes stay, and their history keeps the name.
+      </p>
       <p role="alert" className="mt-2 min-h-5 text-sm text-accent">
         {error}
       </p>
