@@ -25,6 +25,8 @@ type World = {
   /** The notes before the agent. */
   before: Notes;
   notes: () => Notes;
+  /** The address of a note of `notes/`, as a person copies it. */
+  link: (name: string) => string;
   /** Gives the agent the request and returns its answer. */
   ask: (request: string) => string;
 };
@@ -69,6 +71,11 @@ function attempt(name: string, agent: Agent, check: (world: World) => void, t: T
         .map((id) => [names.get(id) ?? id, witt(["read", id]).replace(/^---\n.*?\n---\n\n/s, "")]),
     );
 
+  const link = (name: string) => {
+    const [id] = [...names].find(([, file]) => file === name)!;
+    return `witt://notes/${id}`;
+  };
+
   const before = notes();
   let report: ReturnType<typeof run> | undefined;
   const ask = (request: string) => {
@@ -79,7 +86,7 @@ function attempt(name: string, agent: Agent, check: (world: World) => void, t: T
   };
   let passed = false;
   try {
-    check({ before, notes, ask });
+    check({ before, notes, link, ask });
     passed = true;
   } finally {
     copyFileSync(calls, join(saved, "calls.jsonl"));

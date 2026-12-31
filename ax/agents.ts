@@ -7,18 +7,15 @@ import { join } from "node:path";
 export type Agent = { agent: keyof typeof commands; model: string; effort: string };
 
 const opus: Agent = { agent: "claude", model: "claude-opus-5-6", effort: "medium" };
+const sol: Agent = { agent: "codex", model: "gpt-6.2-sol", effort: "medium" };
 
 /**
  * `just agents=compare ax` runs the set `compare`. The model and the effort are always named, so that the person's
  * settings do not change the result. An effort of the same name is not the same amount of work in another agent.
  */
 export const sets: Record<string, Agent[]> = {
-  default: [opus],
-  compare: [
-    opus,
-    { agent: "codex", model: "gpt-6.2-sol", effort: "medium" },
-    { agent: "agy", model: "gemini-4-neon", effort: "medium" },
-  ],
+  default: [opus, sol],
+  compare: [opus, sol, { agent: "agy", model: "gemini-4-neon", effort: "medium" }],
 };
 
 type Event = Record<string, any>;
