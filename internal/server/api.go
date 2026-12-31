@@ -56,6 +56,8 @@ func api(person bool, acc *accounts) http.Handler {
 
 var errTagsField = core.Errorf(core.Invalid, "Leave out tags: they are read from the content, where they are written as #tag.")
 
+var errNoRevision = core.Errorf(core.Invalid, "The revision that the edit started from is missing.")
+
 // notes has the handlers of the API.
 type notes struct {
 	person  bool // whether the API is that of the page, for a person
@@ -183,7 +185,7 @@ func (n notes) write(r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	if body.Revision < 1 {
-		return 0, nil, core.Errorf(core.Invalid, "The revision that the edit started from is missing.")
+		return 0, nil, errNoRevision
 	}
 	if body.Tags != nil {
 		return 0, nil, errTagsField
@@ -201,7 +203,7 @@ func (n notes) patch(r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	if body.Revision < 1 {
-		return 0, nil, core.Errorf(core.Invalid, "The revision that the edit started from is missing.")
+		return 0, nil, errNoRevision
 	}
 	if body.Tags != nil {
 		return 0, nil, errTagsField

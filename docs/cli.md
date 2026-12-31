@@ -373,8 +373,8 @@ the address to open, and runs until interrupted with Ctrl-C or SIGTERM.
   lowercase), or `serve` refuses to start. They go together. Once the user has a
   password they are not read, and `serve` warns about that on stderr.
 - `WITT_API_TOKEN`, at least 32 printable characters without spaces,
-  lets a program use the API as the installation's user, with
-  `Authorization: Bearer`. Without the variable no such token works.
+  lets a program use the API and the MCP server as the installation's
+  user, with `Authorization: Bearer`. Without the variable no such token works.
 - `WITT_SYNC_TOKEN`, by the same rules and with another value, is for
   `/api/events` of a hosted server, see `api.md`. It opens nothing else.
   It is the token of `remote`.

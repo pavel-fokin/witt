@@ -94,6 +94,25 @@ history of what it changes. The token is shown once; revoke it there when
 the program should have no access. `WITT_API_TOKEN` is one more token, of
 the first account, which the server sets.
 
+An agent can also use the notes without the CLI, through the MCP server of
+`witt serve` at `/mcp`. Make a token for it as above, and add the server. In
+Claude Code:
+
+```sh
+claude mcp add --transport http witt https://witt.example.com/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+In Codex, with the token in the environment variable `WITT_TOKEN`:
+
+```sh
+codex mcp add witt --url https://witt.example.com/mcp --bearer-token-env-var WITT_TOKEN
+```
+
+In Claude on the web, add a custom connector with the same address and the
+token as an API key, sent as `Authorization: Bearer`. A client that takes only
+OAuth, such as ChatGPT, cannot connect. See `docs/api.md`.
+
 Only you delete notes, from the page of a note in `witt serve` or the app.
 A deleted note stays in Recently deleted for 30 days, where you can restore it.
 There is no command for it, and an API token cannot.

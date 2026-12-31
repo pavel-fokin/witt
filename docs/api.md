@@ -80,7 +80,8 @@ A hosted server answers only requests whose `Host` is
 `WITT_PUBLIC_HOST`, and refuses any other with 403. The session cookie is
 `__Host-witt_session`, with `Secure`. The client's address, for the
 limit on attempts, is the last entry of `X-Forwarded-For`, which the
-proxy writes. Answers have `Cache-Control: no-store`.
+proxy writes. Answers have `Cache-Control: no-store`, but those of `/mcp`
+`no-cache`.
 
 ### API tokens
 
@@ -107,7 +108,8 @@ notes. It does not open `/api/events`. There are two kinds:
   `Bearer` with a token that works, the answer is 401 with
   `WWW-Authenticate: Bearer realm="witt"`.
 - A request with neither the header nor a session gets 401.
-- A token works only under `/api`, not for the page.
+- A token works only under `/api` and for the MCP server, see MCP, not for
+  the page.
 - It cannot delete or restore a note, see Trash, has no views, see Views,
   and cannot manage tokens, see Tokens. A note or a revision that it gets
   is recorded as read, see Reads.
@@ -457,6 +459,35 @@ only its hash, so no other answer has it.
 
 Revokes the token: the next request with it gets 401. What was done with it
 keeps its name. Answers 204 with no body, or 404 for no such token.
+
+## MCP
+
+An agent that speaks the Model Context Protocol can use the notes at
+`/mcp`, over Streamable HTTP, on a local or a hosted server. The desktop app
+does not have it. It needs an API token, in the same header as `/api`, and
+acts as the same program, see API tokens. A session does not open it, and
+there is no OAuth, so a client must be able to send a fixed header.
+
+| Tool      | Arguments                                | Gives                             |
+| --------- | ---------------------------------------- | --------------------------------- |
+| `search`  | `query`, `tags`, both optional           | `notes`: `id`, `title`, `tags`, and `excerpt` if a query found one |
+| `read`    | `id`, optional `revision`                | `id`, `revision`, `content`       |
+| `history` | `id`                                     | `revisions`: `revision`, `time`, `author`, `reason`, the newest first |
+| `create`  | `content`, optional `reason`             | `id`, `revision`                  |
+| `patch`   | `id`, `revision`, `edits`, optional `reason` | `id`, `revision`              |
+| `write`   | `id`, `revision`, `content`, optional `reason` | `id`, `revision`            |
+
+- The tools follow the rules of the endpoints that do the same. None of them
+  deletes a note.
+- `id` can also be a link to the note, `witt://notes/<id>`.
+- `revision` of `patch` and `write` is the one that the edit started from. If
+  the note has another by now, nothing changes and the tool fails, unless
+  `write` has the text that is there already. There is no `hash`: on a local
+  witt that syncs, an edit can replace a text that a sync has put under the
+  same number meanwhile. That text stays in the history.
+- What the client can fix is a tool error with a message.
+- The server keeps no session, and refuses a batch of requests and a
+  request of more than 4 MB.
 
 ## Events
 
