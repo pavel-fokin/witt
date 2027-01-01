@@ -133,10 +133,12 @@ agent follows when asked. One tagged `archived` may be out of date: agents
 rely on the other notes first. It stays in the lists and is found as any note.
 
 On the page, choose tags and press `Save view` to give the choice a name.
-The view is then in the panel, over the tags, and shows the notes that
-have all its tags. A view with all the tags of another one and more, such
-as `#witt #idea` next to `#witt`, is not in the panel: it is over the list
-when you are in the other one. Views are on every device that syncs.
+The view is then in the panel, and shows the notes that have all its tags.
+A view with all the tags of another one and more, such as `#witt #idea`
+next to `#witt`, is not in the panel: it is over the list when you are in
+the other one. Views are on every device that syncs. `Tags` in the panel
+shows all tags and leads to the notes without any. The search also finds a
+tag by the start of its name.
 
 Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
 of them. To back them up, copy that file, or run `witt export notes.zip`

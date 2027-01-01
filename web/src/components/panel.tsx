@@ -6,13 +6,12 @@ import { moveFocus } from "../focus";
 import { useDesktop } from "../hooks/use-desktop";
 import type { Handover } from "../hooks/use-handover";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
-import { untagged } from "../lists";
 import { useRoot } from "../loaders";
 import { cross, Icon, panel, search } from "./icon";
 import { focusHeading } from "./page-heading";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
-import { countTags, nameOf, NoteCount, useFilter, useViews, withTags } from "./tag-filter";
+import { Count, useFilter, useViews, withTags } from "./tag-filter";
 import { IconButton, headerIconClass } from "./ui/icon-button";
 import { row, UserMenu } from "./user-menu";
 
@@ -23,7 +22,7 @@ const line = 80;
 const picked = "picked";
 
 /**
- * The panel of the search, the views, the tags, the trash and the user menu. From md up it is docked at the left of every page, unless the person
+ * The panel of the search, the views, the ways to the tags and the trash, and the user menu. From md up it is docked at the left of every page, unless the person
  * has hidden it; below md it is a dialog over the page.
  */
 export function usePanelState() {
@@ -164,31 +163,18 @@ export function PanelDialog() {
 function PanelContent({ dock = false }: { dock?: boolean }) {
   const { notes, deleted, username, signOut } = useRoot();
   const { chosen, choose } = useFilter();
-  const { top, parent, current } = useViews();
+  const { top, parent } = useViews();
   const { dialog, docked, close } = useContext(PanelContext);
   const openSearch = useContext(OpenSearch);
-  const [all, setAll] = useState(false);
-  const tagList = useRef<HTMLUListElement>(null);
-  // The trash and the settings are places of their own, with none of the notes in the list.
+  // The tags, the trash and the settings are places of their own, with none of the notes in the list.
+  const inTags = useMatch("/tags");
   const inTrash = useMatch("/trash");
   const inSettings = useMatch("/settings/*");
-  const listed = !inTrash && !inSettings;
-  const uses = countTags(notes);
-  // The tags of the view are told by its own row.
-  const isChosen = (tag: string) => chosen.includes(tag) && !(current ?? parent)?.tags.includes(tag);
-  // A chosen tag stays, to be seen as chosen, when it has lost its notes.
-  const tags = [...new Set([...uses.keys(), ...chosen.filter(isChosen)])]
-    .filter((tag) => tag !== untagged)
-    .sort((a, b) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0) || a.localeCompare(b));
-  // A chosen tag is seen also in the short list. One tag beyond it takes no more room than "1 more".
-  const long = tags.length > often + 1;
-  const shown = long && !all ? tags.filter((tag, place) => place < often || isChosen(tag)) : tags;
-
-  /** The button goes below the tags that come, so the focus goes to the first of them. */
-  const toggleAll = () => {
-    flushSync(() => setAll(!all));
-    if (!all) moveFocus(tagList.current!.querySelectorAll("button")[tags.findIndex((tag) => !shown.includes(tag))], false);
-  };
+  const listed = !inTags && !inTrash && !inSettings;
+  const tags = new Set(notes.flatMap((note) => note.tags)).size;
+  // With nothing in it, a page has a row only while the person is there.
+  const showTags = tags > 0 || inTags;
+  const showTrash = deleted.length > 0 || inTrash;
 
   /** Closes the dialog, if the panel is in it, and says where the focus goes from there. */
   const leaveDialog = (focus: () => void) => {
@@ -214,10 +200,17 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
     openSearch();
   };
 
-  const placeRow = (label: React.ReactNode, count: number, current: boolean, onClick: () => void, look = "") => (
-    <button type="button" aria-current={current || undefined} onClick={onClick} className={`${placeRowLook} ${look}`}>
+  const placeRow = (label: string, count: number, current: boolean, onClick: () => void) => (
+    <button type="button" aria-current={current || undefined} onClick={onClick} className={placeRowLook}>
       <PlaceLabel label={label} count={count} />
     </button>
+  );
+
+  /** A place with a page of its own. */
+  const pageRow = (to: string, label: string, count: number, of?: "tag") => (
+    <NavLink to={to} end state={{ fromPanel: true } satisfies Handover} className={`${placeRowLook} ${quiet}`}>
+      <PlaceLabel label={label} count={count} of={of} />
+    </NavLink>
   );
 
   return (
@@ -256,7 +249,7 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
       </div>
 
       {/* Relative, so that its sr-only texts scroll in it and do not stretch the page. */}
-      <nav aria-label="Places and tags" className="scroll-list relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
+      <nav aria-label="Places" className="scroll-list relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
         {placeRow("All notes", notes.length, listed && chosen.length === 0, () => pick([]))}
         {top.length > 0 && (
           <ul aria-label="Views">
@@ -265,39 +258,9 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
             ))}
           </ul>
         )}
-        {/* A place with a page of its own. Without notes it is there only while the person is on that page. */}
-        {(deleted.length > 0 || inTrash) && (
-          <NavLink to="/trash" end state={{ fromPanel: true } satisfies Handover} className={`${placeRowLook} ${quiet}`}>
-            <PlaceLabel label="Recently deleted" count={deleted.length} />
-          </NavLink>
-        )}
-        {uses.size > 0 && <hr className="mx-3 my-2 border-border" />}
-        {tags.length > 0 && (
-          <ul ref={tagList} aria-label="Tags">
-            {shown.map((tag) => (
-              <li key={tag}>
-                {placeRow(
-                  <>
-                    <span className="text-faint">#</span>
-                    {tag}
-                  </>,
-                  uses.get(tag) ?? 0,
-                  listed && isChosen(tag),
-                  () => pick([tag]),
-                  quiet,
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {(all ? long : shown.length < tags.length) && (
-          <button type="button" aria-expanded={all} onClick={toggleAll} className={`${placeRowLook} ${quiet}`}>
-            {all ? "Show less" : `${tags.length - shown.length} more`}
-            <span className="sr-only"> tags</span>
-          </button>
-        )}
-        {(uses.has(untagged) || chosen.includes(untagged)) &&
-          placeRow(nameOf(untagged), uses.get(untagged) ?? 0, listed && chosen.includes(untagged), () => pick([untagged]), quiet)}
+        {(showTags || showTrash) && <hr className="mx-3 my-2 border-border" />}
+        {showTags && pageRow("/tags", "Tags", tags, "tag")}
+        {showTrash && pageRow("/trash", "Recently deleted", deleted.length)}
       </nav>
 
       {/* Without the dock it is said over the list, also while the panel closes. */}
@@ -309,11 +272,11 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   );
 }
 
-const PlaceLabel = ({ label, count }: { label: React.ReactNode; count: number }) => (
+const PlaceLabel = ({ label, count, of }: { label: string; count: number; of?: "tag" }) => (
   <>
     <span className="min-w-0 flex-1 truncate text-left">{label}</span>
     <span className="font-normal text-faint tabular-nums">
-      <NoteCount count={count} />
+      <Count count={count} of={of} />
     </span>
   </>
 );
@@ -321,11 +284,8 @@ const PlaceLabel = ({ label, count }: { label: React.ReactNode; count: number })
 // The focus ring is inside the row: the list clips what is outside it.
 const placeRowLook = `${row} -outline-offset-2! aria-[current]:bg-selected aria-[current]:font-medium aria-[current]:forced-colors:border aria-[current]:forced-colors:border-current`;
 
-/** The trash and the tags are quieter than the lists above them. */
+/** The tags and the trash are quieter than the lists above them. */
 const quiet = "text-muted hover:text-text aria-[current]:text-text";
-
-/** This many tags, the most used, are in the short list. */
-const often = 8;
 
 /** The line being read in the text under the page header, and how to put it back where it was. */
 type Line = { text: Element; putBack: () => void };

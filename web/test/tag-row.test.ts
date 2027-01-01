@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, create, page, press, site } from "./helpers.ts";
-import { button, chip, chips, desktop, fill, focused, heading, offered, phone, tag } from "./list-helpers.ts";
+import { button, chip, chips, desktop, fill, focused, heading, offered, openTag, phone } from "./list-helpers.ts";
 
 /** Where each chip is in its row, and how wide, whatever the row is scrolled to. */
 const placed = () =>
@@ -23,7 +23,7 @@ test("no chip moves when a tag is added or removed", async () => {
     await open();
     await page.goto(site);
     if (open === phone) await button().click();
-    await tag("still").click();
+    await openTag("still");
     const before = await placed();
 
     for (const name of [/^Narrow to still and wide,/, /^Narrow to still and wide and other,/, /^Remove wide/, /^Remove other/]) {
@@ -38,7 +38,7 @@ test("a chip that fades under the poll keeps the focus, and a press on it does n
   fill([[11, "fade"]]);
   await desktop();
   await page.goto(site);
-  await tag("fade").click();
+  await openTag("fade");
   await chip(/^Narrow to fade and gone,/).focus();
 
   cli(["write", both], "Now without tags");
@@ -53,7 +53,7 @@ test("no chip moves when a poll takes a number to two digits", async () => {
   fill([[9, "digits nine last"], [3, "digits"]]);
   await desktop();
   await page.goto(site);
-  await tag("digits").click();
+  await openTag("digits");
   await chip("Narrow to digits and nine, 9 notes").waitFor();
   const before = await placed();
 
@@ -66,7 +66,7 @@ test("a tag that comes to share notes after the choice is added at the end of th
   fill([[11, "late early"]]);
   await desktop();
   await page.goto(site);
-  await tag("late").click();
+  await openTag("late");
   const before = await placed();
 
   create("Later\n\n#late #newer");
@@ -81,7 +81,7 @@ test("the row starts at its start after a choice, and shows the last chosen tag 
   await phone();
   await page.goto(site);
   await button().click();
-  await tag("aside").click();
+  await openTag("aside");
   await chip(/and side21,/).click();
 
   const inSight = () =>
@@ -96,7 +96,7 @@ test("the row starts at its start after a choice, and shows the last chosen tag 
   assert.ok(await inSight());
 
   await button().click();
-  await tag("aside").click();
+  await openTag("aside");
   await chip("Remove aside").waitFor();
   assert.equal(await chips().evaluate((row) => row.scrollLeft), 0);
 });

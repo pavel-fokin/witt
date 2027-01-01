@@ -13,6 +13,7 @@ import { Note } from "./pages/note";
 import { NotFound } from "./pages/not-found";
 import { PageError } from "./pages/page-error";
 import { Revision } from "./pages/revision";
+import { Tags } from "./pages/tags";
 import { Trash } from "./pages/trash";
 import "./index.css";
 
@@ -50,6 +51,7 @@ const router = createBrowserRouter([
                   },
                 ],
               },
+              { path: "tags", Component: Tags },
               { path: "trash", Component: Trash },
               { path: "settings", element: <Navigate to="/settings/access" replace /> },
               { path: "settings/access", Component: Access, loader: loadTokens },

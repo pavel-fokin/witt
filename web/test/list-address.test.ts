@@ -2,41 +2,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create, page, read, site } from "./helpers.ts";
-import { back, button, chip, desktop, dialog, fill, focusIs, heading, phone, places, scrolled, tag } from "./list-helpers.ts";
+import { back, button, chip, desktop, dialog, fill, focusIs, heading, openTag, phone, place, places, scrolled } from "./list-helpers.ts";
 
 const note = (title: string) => page.getByRole("navigation", { name: "Notes" }).getByRole("link", { name: title, exact: true });
 const opened = () => page.locator("article .note-text").waitFor();
 const isAt = (at: number) => page.waitForFunction((at) => window.scrollY === at, at);
 const entries = () => page.evaluate(() => history.length);
 
-test("a choice in the panel is a step, and a step back returns to the list before it and its place", async () => {
+test("a tag of the page is a step, and a step back returns to the page and to the list before it, each at its place", async () => {
   fill([[30, "steps"], [30, "arrows"]]);
   await desktop();
   await page.goto(site);
-  await tag("steps").click();
+  await openTag("steps");
   await heading("30 notes").waitFor();
   assert.equal(page.url(), `${site}/?tags=steps`);
   await note("steps 2").scrollIntoViewIfNeeded();
   const at = await scrolled();
   assert.ok(at > 0);
 
-  await tag("arrows").click();
+  await openTag("arrows");
   await chip("Remove arrows").waitFor();
   assert.equal(await scrolled(), 0);
-  // The same list again is no step.
-  const before = await entries();
-  await tag("arrows").click();
-  assert.equal(await entries(), before);
 
+  await page.goBack();
+  await heading("Tags").waitFor();
   await page.goBack();
   await chip("Remove steps").waitFor();
   await isAt(at);
-  await page.goBack();
-  await heading("All notes").waitFor();
   await page.goForward();
-  await chip("Remove steps").waitFor();
+  await heading("Tags").waitFor();
   await page.goForward();
   await chip("Remove arrows").waitFor();
+
+  // The same list again is no step.
+  await place("All notes").click();
+  await heading("All notes").waitFor();
+  const before = await entries();
+  await place("All notes").click();
+  assert.equal(await entries(), before);
 });
 
 test("a chip changes the address and is no step", async () => {
@@ -44,7 +47,7 @@ test("a chip changes the address and is no step", async () => {
   await phone();
   await page.goto(site);
   await button().click();
-  await tag("wide").click();
+  await openTag("wide");
   await focusIs("5 notes");
   const before = await entries();
   await chip(/and narrow,/).click();
@@ -53,16 +56,14 @@ test("a chip changes the address and is no step", async () => {
   assert.equal(await entries(), before);
 
   await page.goBack();
-  await heading("All notes").waitFor();
-  assert.equal(page.url(), `${site}/`);
-  assert.equal(await chip(/^Remove/).count(), 0);
+  await heading("Tags").waitFor();
 });
 
 test("a note leads back to the list it was opened from, also after a tag in it, a reload and the history", async () => {
   fill([[3, "origin aside"]]);
   await desktop();
   await page.goto(site);
-  await tag("origin").click();
+  await openTag("origin");
   await note("origin aside 1").click();
   await opened();
   await page.locator("article").getByRole("link", { name: "#aside" }).click();
@@ -75,7 +76,6 @@ test("a note leads back to the list it was opened from, also after a tag in it, 
   await page.reload();
   await opened();
   assert.equal(await back("Notes").getAttribute("href"), "/?tags=origin");
-  assert.equal(await tag("origin").getAttribute("aria-current"), "true");
   await back("Notes").click();
   await chip("Remove origin").waitFor();
 
@@ -93,7 +93,6 @@ test("a footnote keeps the list that a note leads back to", async () => {
   await opened();
   await page.locator("article sup a").click();
   await page.waitForURL(/#/);
-  await tag("foot").and(page.locator("[aria-current=true]")).waitFor();
   assert.equal(await back("Notes").getAttribute("href"), "/?tags=foot");
 });
 
@@ -103,19 +102,19 @@ test("a step back to another list closes the panel and the dialog of a new view"
   await page.goto(site);
   const choose = async () => {
     await button().click();
-    await tag("under").click();
+    await openTag("under");
     await focusIs("8 notes");
   };
   await choose();
   await button().click();
   await page.goBack();
   await dialog().waitFor({ state: "hidden" });
-  await heading("All notes").waitFor();
+  await heading("Tags").waitFor();
 
   await choose();
   await page.getByRole("button", { name: "Save view" }).click();
   await page.goBack();
-  await heading("All notes").waitFor();
+  await heading("Tags").waitFor();
   assert.equal(await page.locator("dialog[open]").count(), 0);
 });
 
@@ -137,13 +136,13 @@ test("a reload keeps the chosen tags, and an address opens its list", async () =
   create("No tag at all");
   await desktop();
   await page.goto(site);
-  await tag("kept").click();
+  await openTag("kept");
   await chip(/and идея,/).click();
   await page.reload();
   await heading("2 notes").waitFor();
   assert.equal(await chip(/^Remove/).count(), 2);
 
-  await tag("Untagged").click();
+  await openTag("Untagged");
   await chip("Remove Untagged").waitFor();
   assert.equal(page.url(), `${site}/?untagged`);
   await page.reload();
@@ -175,7 +174,7 @@ test("a choice asks the server nothing, and what it cuts short is asked for agai
   await heading("All notes").waitFor();
   await page.route("**/api/**", () => {});
   // At once, though the server does not answer.
-  assert.equal(await tag("instant").evaluate((row: HTMLElement) => (row.click(), document.querySelector("h1")!.textContent)), "7 notes");
+  assert.equal(await chip("Narrow to instant, 7 notes").evaluate((row: HTMLElement) => (row.click(), document.querySelector("h1")!.textContent)), "7 notes");
   await page.unroute("**/api/**");
 
   // A load that hangs, and one more after the choice.

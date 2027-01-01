@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, create, edit, page, press, read, site, text, type } from "./helpers.ts";
-import { boxOf, button, desktop, dialog, focusIs, heading, moreTags, phone, places, shortcut, tag } from "./list-helpers.ts";
+import { boxOf, button, desktop, dialog, focusIs, heading, phone, place, shortcut } from "./list-helpers.ts";
 
 const search = () => page.getByRole("dialog", { name: "Search" });
 const searchField = () => page.getByRole("combobox", { name: "Search notes" });
@@ -31,7 +31,7 @@ test("the Search row of the docked panel opens the search, and no page header ha
   const key = searchRow().locator("kbd");
   assert.equal(await key.innerText(), mac ? "⌘K" : "Ctrl+K");
   assert.equal(await key.getAttribute("aria-hidden"), "true");
-  assert.ok((await boxOf(searchRow())).y < (await boxOf(tag("All notes"))).y);
+  assert.ok((await boxOf(searchRow())).y < (await boxOf(place("All notes"))).y);
 
   await searchRow().click();
   await search().waitFor();
@@ -51,17 +51,6 @@ test("an edit has the focus back after a search opened from the panel", async ()
   await search().waitFor({ state: "hidden" });
   await type(" after");
   assert.match(await text().innerText(), /before and after/);
-});
-
-test("the Search row stays in place while the tags scroll", async () => {
-  create(`Many\n\n${Array.from({ length: 60 }, (_, i) => `#still${i}`).join(" ")}`);
-  await desktop();
-  await page.goto(site);
-  await moreTags().click();
-  const before = await boxOf(searchRow());
-  await places().evaluate((nav) => (nav.scrollTop = nav.scrollHeight));
-  assert.ok((await places().evaluate((nav) => nav.scrollTop)) > 0);
-  assert.deepEqual(await boxOf(searchRow()), before);
 });
 
 test("on a phone Search closes the panel and opens the search, ready to type", async () => {

@@ -8,7 +8,7 @@ import { useRoot } from "../loaders";
 import { ellipsis, Icon } from "./icon";
 import { listColumn, NewNoteLink } from "./page-header";
 import { focusHeading } from "./page-heading";
-import { countNotes, NoteCount, useFilter, useListAddress, useViews, withTags } from "./tag-filter";
+import { Count, countNotes, useFilter, useListAddress, useViews, withTags } from "./tag-filter";
 import { Toast, type Notice } from "./toast";
 import { Button, buttonClass } from "./ui/button";
 import { dialogClass } from "./ui/dialog";
@@ -69,7 +69,7 @@ export function ViewRow() {
             <>
               {view.name}{" "}
               <span className="ml-0.5 text-xs font-normal text-faint tabular-nums">
-                <NoteCount count={withTags(notes, view.tags).length} />
+                <Count count={withTags(notes, view.tags).length} />
               </span>
             </>,
           ),

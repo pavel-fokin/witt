@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, contentOf, create, edit, openPage, page, press, read, site, type } from "./helpers.ts";
-import { back, boxOf, button, chip, chips, desktop, fill, focused, focusIs, heading, moreTags, offered, phone, places, scrolled, settled, shortcut, tag } from "./list-helpers.ts";
+import { back, boxOf, button, chip, chips, desktop, fill, focused, focusIs, heading, offered, openTag, phone, place, places, scrolled, settled, shortcut, tag, tagsPlace } from "./list-helpers.ts";
 
 const list = () => page.getByRole("navigation", { name: "Notes" });
 
@@ -16,7 +16,7 @@ test("the row narrows the list and keeps its order until the first tag goes", as
   ]);
   await desktop();
   await page.goto(site);
-  await tag("main").click();
+  await openTag("main");
   await heading("11 notes").waitFor();
   assert.deepEqual(await offered(), ["main", "big", "mid", "small"]);
 
@@ -41,7 +41,8 @@ test("a tag of one note offers its other tags, and one that lost its notes can s
   const [id] = fill([[1, "single side"]]);
   await desktop();
   await page.goto(site);
-  await tag("single").click();
+  await openTag("single");
+  await chip("Remove single").waitFor();
   assert.deepEqual(await offered(), ["single", "side"]);
   await chip("Narrow to single and side, 1 note").click();
   await chip("Remove side").click();
@@ -84,13 +85,9 @@ test("the page is never wider than the window, and many tags do not stretch it",
     assert.equal(await wider(), 0, `${width}`);
 
     if (width < 768) await button().click();
-    await moreTags().click();
+    await tagsPlace().click();
     await tag("many0").waitFor();
-    const scrolls = await places().evaluate((nav) => nav.scrollHeight > nav.clientHeight);
-    assert.ok(scrolls, "the tags fit in the panel, so this checks nothing");
     assert.equal(await wider(), 0, `${width}`);
-    // The user menu stays in sight under the tags.
-    assert.ok(await page.getByRole("button", { name: "tester" }).evaluate((menu) => menu.getBoundingClientRect().bottom <= innerHeight));
 
     await tag(long).click();
     await chips().waitFor();
@@ -107,7 +104,7 @@ test("a focused row is not covered by Not synced", async () => {
     await page.evaluate(() => (document.documentElement.dataset.unsynced = ""));
     if (chosen) {
       await button().click();
-      await tag("covered").click();
+      await openTag("covered");
     }
     const links = page.getByRole("navigation", { name: "Notes" }).getByRole("link");
     await links.nth(15).focus();
@@ -163,7 +160,7 @@ test("from md up the way back returns to the same place and the same tags", asyn
   fill([[40, "returned"]]);
   await desktop();
   await page.goto(site);
-  await tag("returned").click();
+  await openTag("returned");
   await heading("40 notes").waitFor();
   const last = list().getByRole("link", { name: "returned 3", exact: true });
   await last.scrollIntoViewIfNeeded();
@@ -198,7 +195,7 @@ test("a tag chosen in a note opens the list at its top, and the list keeps its n
     };
     requestAnimationFrame(look);
   });
-  await tag("chosen").click();
+  await openTag("chosen");
   await heading("30 notes").waitFor();
   await focusIs("30 notes");
   await page.waitForFunction(() => (window as unknown as { listPlaces: number[] }).listPlaces.length > 5);
@@ -217,7 +214,7 @@ test("a tag chosen in a note opens the list at its top, and the list keeps its n
   // A step back to the entry that the choice made does not make it again.
   await list().getByRole("link", { name: "chosen 29", exact: true }).click();
   await page.locator("article .note-text").waitFor();
-  await tag("deeper").click();
+  await openTag("deeper");
   await chip("Remove deeper").click();
   await heading("All notes").waitFor();
   await list().getByRole("link", { name: "deeper 29", exact: true }).click();
@@ -227,32 +224,29 @@ test("a tag chosen in a note opens the list at its top, and the list keeps its n
   assert.equal(await chip(/^Remove/).count(), 0);
 });
 
-test("a tag chosen during an edit saves it first", async () => {
+test("the page of tags opened during an edit saves it first", async () => {
   fill([[1, "saving"]]);
   const id = create("Kept first\n\nbefore");
   await desktop();
   await edit(id);
   await type(" and after");
-  await moreTags().click();
-  await tag("saving").click();
+  await openTag("saving");
   await chip("Remove saving").waitFor();
   assert.match(contentOf(id), /before and after/);
 });
 
-test("a tag chosen during an edit that cannot be saved changes nothing", async () => {
+test("the page of tags opened during an edit that cannot be saved changes nothing", async () => {
   fill([[1, "refused"]]);
   const id = create("Refused\n\ntext");
   await desktop();
   await edit(id);
   await press("ControlOrMeta+a");
   await press("Backspace");
-  await moreTags().click();
-  await tag("refused").click();
+  await tagsPlace().click();
 
   await page.getByRole("alert").filter({ hasText: "This note is empty. Delete it?" }).waitFor();
   assert.equal(page.url(), `${site}/notes/${id}`);
-  assert.equal(await tag("All notes").getAttribute("aria-current"), "true");
-  assert.equal(await tag("refused").getAttribute("aria-current"), null);
+  assert.equal(await place("All notes").getAttribute("aria-current"), "true");
   await back().click();
   await heading("All notes").waitFor();
   assert.equal(await chip(/^Remove/).count(), 0);

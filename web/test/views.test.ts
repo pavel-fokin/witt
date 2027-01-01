@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { cli, create, openPage, page, press, read, site, type } from "./helpers.ts";
-import { back, boxOf, button, chip, desktop, dialog, fill, focusIs, heading, offered, phone, places, tag } from "./list-helpers.ts";
+import { back, boxOf, button, chip, desktop, dialog, fill, focusIs, heading, offered, openTag, phone, place, places } from "./list-helpers.ts";
 
 const saveButton = () => page.getByRole("button", { name: "Save view", exact: true });
 const actions = () => page.getByRole("button", { name: "View actions" });
@@ -48,7 +48,7 @@ test("a chosen tag is saved as a view, with its name offered, and the view opens
   assert.equal(await saveButton().count(), 0);
   assert.equal(await inPanel().count(), 0);
 
-  await tag("skill").click();
+  await openTag("skill");
   await saveButton().click();
   await focusIs("Name");
   assert.equal(await nameField().inputValue(), "skill");
@@ -58,14 +58,13 @@ test("a chosen tag is saved as a view, with its name offered, and the view opens
   await press("Enter");
   await focusIs("Навыки");
   assert.deepEqual(await names(inPanel()), ["Навыки"]);
-  // The view is marked, and not its tag.
   assert.deepEqual(await marked(), ["Навыки"]);
   assert.equal(await saveButton().count(), 0);
 
-  await tag("All notes").click();
+  await place("All notes").click();
   await heading("All notes").waitFor();
   assert.equal(await actions().count(), 0);
-  await tag("skill").click();
+  await openTag("skill");
   await heading("Навыки").waitFor();
   await chip("Remove skill").click();
   await heading("All notes").waitFor();
@@ -84,7 +83,7 @@ test("a view needs a name that no other has, and the focus goes back after Cance
   await make(["Taken", "other"]);
   await desktop();
   await page.goto(site);
-  await tag("named").click();
+  await openTag("named");
 
   await saveButton().click();
   await nameField().fill("  ");
@@ -109,7 +108,7 @@ test("a view that cannot be saved keeps its dialog and name", async () => {
   fill([[2, "offline"]]);
   await desktop();
   await page.goto(site);
-  await tag("offline").click();
+  await openTag("offline");
   await saveButton().click();
   await nameField().fill("Kept name");
   await page.route("**/api/views", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
@@ -125,7 +124,7 @@ test("a slow save does not close a dialog opened after it", async () => {
   fill([[2, "slow"], [2, "quick"]]);
   await desktop();
   await page.goto(site);
-  await tag("slow").click();
+  await openTag("slow");
   await saveButton().click();
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
@@ -136,7 +135,7 @@ test("a slow save does not close a dialog opened after it", async () => {
   await press("Enter");
   await press("Escape");
   await nameDialog().waitFor({ state: "hidden" });
-  await tag("quick").click();
+  await openTag("quick");
   await saveButton().click();
   await nameField().fill("Still typed");
   answer();
@@ -156,7 +155,7 @@ test("a tag added in a view keeps the person in it, and a press on the view brin
   await heading("Base").waitFor();
   await chip(/^Narrow to base and extra,/).click();
   await heading("4 notes").waitFor();
-  assert.deepEqual(await marked(), ["Base", "#extra"]);
+  assert.deepEqual(await marked(), ["Base"]);
   await saveButton().waitFor();
 
   await view("Base").click();
@@ -292,7 +291,6 @@ test("a view without notes stays, and one deleted elsewhere leaves the choice", 
   await page.getByText("No notes match").waitFor();
   await heading("Leaving").waitFor();
   assert.match((await view("Leaving").textContent())!, /0 notes/);
-  assert.equal(await tag("leaving").count(), 0);
 
   const [{ id }] = await (await api("GET", "")).json();
   await api("DELETE", `/${id}`);
@@ -323,7 +321,7 @@ test("a view opens from a note, and the untagged notes are no view", async () =>
   await view("From a note").click();
   await focusIs("From a note");
 
-  await tag("Untagged").click();
+  await openTag("Untagged");
   await chip("Remove Untagged").waitFor();
   assert.equal(await saveButton().count(), 0);
 });
@@ -336,7 +334,7 @@ test("on a narrow phone a long name and many views do not stretch the page", asy
   await page.goto(site);
   await button().click();
   const wider = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  await tag("narrow").click();
+  await openTag("narrow");
   await heading(long).waitFor();
   assert.equal(await wider(), 0);
   const right = (await boxOf(actions())).x + (await boxOf(actions())).width;

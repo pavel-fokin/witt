@@ -5,11 +5,19 @@ export const phone = () => openPage({ viewport: { width: 390, height: 844 }, has
 export const desktop = (width = 1100) => openPage({ viewport: { width, height: 760 } });
 export const button = () => page.getByRole("button", { name: "Panel", exact: true });
 export const dialog = () => page.getByRole("dialog", { name: "Panel" });
-export const places = () => page.getByRole("navigation", { name: "Places and tags" });
+export const places = () => page.getByRole("navigation", { name: "Places" });
 export const heading = (name: string) => page.getByRole("heading", { name, exact: true });
-export const tag = (name: string) => places().getByRole("button", { name: new RegExp(`^#?${name}\\b`) });
-/** The button for the tags that the short list leaves out. */
-export const moreTags = () => places().getByRole("button", { name: /^\d+ more tags$/ });
+/** A row of the panel that leads to a list. */
+export const place = (name: string) => places().getByRole("button", { name: new RegExp(`^${name}\\b`) });
+/** The way to the page of all tags. */
+export const tagsPlace = () => places().getByRole("link", { name: /^Tags/ });
+/** A row of that page. */
+export const tag = (name: string) => page.locator("main").getByRole("link", { name: new RegExp(`^#?${name} ?\\d+ notes?$`) });
+/** Goes to the list of a tag from the panel, which is open. */
+export const openTag = async (name: string) => {
+  await tagsPlace().click();
+  await tag(name).click();
+};
 export const chips = () => page.getByRole("group", { name: "Narrow by tag" });
 export const chip = (name: string | RegExp) => chips().getByRole("button", { name });
 export const offered = () => chips().getByRole("button").evaluateAll((buttons) => buttons.map((b) => b.firstElementChild!.textContent));

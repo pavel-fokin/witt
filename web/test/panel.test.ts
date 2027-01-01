@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cli, create, edit, page, press, read, site, text, type } from "./helpers.ts";
-import { back, boxOf, button, chip, desktop, dialog, fill, focused, focusIs, heading, moreTags, phone, places, scrolled, settled, shortcut, tag } from "./list-helpers.ts";
+import { back, boxOf, button, chip, desktop, dialog, fill, focused, focusIs, heading, openTag, phone, place, places, scrolled, settled, shortcut, tagsPlace } from "./list-helpers.ts";
 
 /** The first character of the first line under the header, and how far from the top it is. */
 const firstLine = () =>
@@ -62,7 +62,7 @@ test("on a phone the panel is a dialog that a choice, Escape, its button and a p
   await phone();
   await page.goto(site);
   await heading("All notes").waitFor();
-  assert.equal(await tag("All notes").count(), 0);
+  assert.equal(await place("All notes").count(), 0);
 
   await button().click();
   await dialog().waitFor();
@@ -82,15 +82,15 @@ test("on a phone the panel is a dialog that a choice, Escape, its button and a p
   assert.equal(await focused(), "Panel");
 
   await button().click();
-  await tag("phone").click();
+  await openTag("phone");
   await dialog().waitFor({ state: "hidden" });
   await heading("2 notes").waitFor();
   assert.equal(await focused(), "2 notes");
   assert.equal(await page.getByRole("status").filter({ hasText: "2 notes" }).count(), 1);
 
   await button().click();
-  assert.equal(await tag("phone").getAttribute("aria-current"), "true");
-  await tag("All notes").click();
+  assert.equal(await places().locator("[aria-current]").count(), 0);
+  await place("All notes").click();
   await heading("All notes").waitFor();
   assert.equal(await chip(/^Remove/).count(), 0);
 });
@@ -100,7 +100,7 @@ test("the panel opened by a press shows no focus ring, and by a key one that the
   await phone();
   await page.goto(site);
   const ring = () =>
-    tag("All notes").evaluate((row) => {
+    place("All notes").evaluate((row) => {
       const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(row);
       return { shown: outlineStyle !== "none", outside: parseFloat(outlineWidth) + parseFloat(outlineOffset) };
     });
@@ -140,7 +140,7 @@ test("the docked panel is hidden and shown, also by the shortcut, and stays so a
   await shortcut();
   await places().waitFor();
   assert.equal(await dialog().count(), 0);
-  await tag("All notes").focus();
+  await place("All notes").focus();
   await shortcut();
   await places().waitFor({ state: "hidden" });
   assert.equal(await focused(), "Panel");
@@ -316,18 +316,6 @@ test("the shortcut closes the user menu with the dialog", async () => {
   await page.waitForFunction(() => !document.querySelector(":popover-open"));
 });
 
-test("the panel marks a chosen tag without notes, and All notes whenever nothing is chosen", async () => {
-  const ids = fill([[1, "emptied"]]);
-  await desktop();
-  await page.goto(site);
-  assert.equal(await tag("All notes").getAttribute("aria-current"), "true");
-  await tag("emptied").click();
-  cli(["write", ids[0]], "No tag");
-  await heading("0 notes").waitFor();
-  assert.equal(await tag("emptied").getAttribute("aria-current"), "true");
-  assert.match((await tag("emptied").textContent())!, /0/);
-});
-
 for (const width of [800, 1100]) {
   test(`at ${width}px Markdown keeps its place about where it was as the panel is hidden and shown`, async () => {
     const paragraphs = Array.from({ length: 40 }, (_, i) => `Paragraph${i} ${"words that wrap onto more lines at another width ".repeat(7)}`);
@@ -377,7 +365,7 @@ test("the panel button is in the panel while it is shown, and at the left of the
     assert.ok((await boxOf(button())).x < (await boxOf(back())).x);
     assert.ok((await boxOf(button())).x < 40);
     // Nothing of the hidden panel can have the focus or is read out.
-    assert.equal(await tag("All notes").count(), 0);
+    assert.equal(await place("All notes").count(), 0);
     assert.ok(!(await page.locator(".panel-dock button").first().evaluate((row: HTMLElement) => (row.focus(), document.activeElement === row))));
 
     await back().click();
@@ -412,23 +400,29 @@ test("the trash is in the panel while it has notes, or while the person is there
   await page.getByText("No deleted notes.").waitFor();
   assert.match((await link.textContent())!, /0 notes$/);
 
-  await tag("All notes").click();
+  await place("All notes").click();
   await heading("All notes").waitFor();
   assert.equal(await link.count(), 0);
 });
 
-test("in the trash only Recently deleted is marked as current", async () => {
+test("in the trash, and on the page of tags, only its own row is marked as current", async () => {
   const [, id] = fill([[2, "binned"]]);
   await page.request.delete(`${site}/api/notes/${id}`);
   await desktop();
   await page.goto(site);
-  await tag("binned").click();
+  await openTag("binned");
   await page.getByRole("link", { name: "Recently deleted" }).click();
   await page.getByRole("heading", { name: "Recently deleted" }).waitFor();
   assert.equal(await places().locator("[aria-current]").count(), 1);
   assert.equal(await page.getByRole("link", { name: "Recently deleted" }).getAttribute("aria-current"), "page");
   await page.goBack();
   await chip("Remove binned").waitFor();
+
+  await place("All notes").click();
+  await tagsPlace().click();
+  await heading("Tags").waitFor();
+  assert.equal(await places().locator("[aria-current]").count(), 1);
+  assert.equal(await tagsPlace().getAttribute("aria-current"), "page");
 });
 
 test("Not synced is said once, at the bottom of the docked panel or over the list", async () => {
@@ -520,38 +514,4 @@ test("in the Mac app the tools of an edit and the find bar lie over the text wit
   await page.locator("article p").last().dblclick();
   await page.locator(".ProseMirror").waitFor();
   assert.equal(await right(page.getByRole("button", { name: "Done" })), await right(page.locator(".ProseMirror")));
-});
-
-test("the list of tags is short until it is opened, and shows a chosen tag either way", async () => {
-  // More of them than of any other tag in these tests.
-  const common = Array.from({ length: 8 }, (_, i) => `common${i}`);
-  const ids = [...fill([[40, common.join(" ")]]), ...fill([[1, "zz-rare"]])];
-  const names = () => places().getByRole("list", { name: "Tags" }).getByRole("button").evaluateAll((rows) => rows.map((row) => row.firstElementChild!.textContent));
-  const less = () => places().getByRole("button", { name: "Show less tags" });
-  await desktop();
-  await page.goto(site);
-
-  const short = common.map((name) => `#${name}`);
-  await moreTags().waitFor();
-  assert.deepEqual(await names(), short);
-  assert.equal(await moreTags().getAttribute("aria-expanded"), "false");
-  const hidden = parseInt((await moreTags().textContent())!);
-
-  await moreTags().focus();
-  await press("Enter");
-  await less().waitFor();
-  const all = await names();
-  assert.equal(all.length, short.length + hidden);
-  // The focus is on the first tag that came.
-  assert.ok((await focused())!.startsWith(all[short.length]));
-
-  await tag("zz-rare").click();
-  await less().click();
-  assert.deepEqual(await names(), [...short, "#zz-rare"]);
-  assert.equal(await tag("zz-rare").getAttribute("aria-current"), "true");
-  assert.equal(parseInt((await moreTags().textContent())!), hidden - 1);
-
-  await tag("All notes").click();
-  assert.deepEqual(await names(), short);
-  for (const id of ids) cli(["write", id], "No tag");
 });

@@ -37,7 +37,7 @@ const (
 // for later. A person who asks for one is told it is taken.
 var reserved = map[string]bool{
 	"login": true, "signup": true, "logout": true, "api": true, "mcp": true, "oauth": true, "assets": true,
-	"trash": true, "notes": true, "new": true, "settings": true, "admin": true,
+	"trash": true, "tags": true, "notes": true, "new": true, "settings": true, "admin": true,
 	"help": true,
 }
 

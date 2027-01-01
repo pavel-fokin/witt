@@ -151,15 +151,19 @@ export function countTags(notes: NoteSummary[]): Map<string, number> {
   return uses;
 }
 
+/** The tags without `untagged`, the most used first. */
+export const mostUsed = (uses: Map<string, number>) =>
+  [...uses.keys()].filter((tag) => tag !== untagged).sort((a, b) => uses.get(b)! - uses.get(a)! || a.localeCompare(b));
+
 export const nameOf = (tag: string) => (tag === untagged ? "Untagged" : tag);
 
 export const countNotes = (count: number) => (count === 1 ? "1 note" : `${count} notes`);
 
 /** The number alone for the eye, and what it counts for a screen reader. */
-export const NoteCount = ({ count }: { count: number }) => (
+export const Count = ({ count, of = "note" }: { count: number; of?: "note" | "tag" }) => (
   <>
     {count}
-    <span className="sr-only">{count === 1 ? " note" : " notes"}</span>
+    <span className="sr-only">{` ${of}${count === 1 ? "" : "s"}`}</span>
   </>
 );
 
@@ -222,7 +226,7 @@ export function TagRow() {
   const most = countTags(withTags(notes, chosen.slice(0, 1)));
 
   const press = (tag: string, button: HTMLButtonElement) => {
-    // The first tag opens its list as the panel does, with a step back to all notes.
+    // The first tag opens its list as a new choice, with a step back to all notes.
     if (chosen.length === 0) choose([tag]);
     else toggle(tag);
     // A tag that is gone would take the focus with it.

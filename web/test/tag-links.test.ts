@@ -2,18 +2,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create, edit, onWord, page, press, read, site, text } from "./helpers.ts";
-import { chip, focusIs, phone, scrolled, tag } from "./list-helpers.ts";
+import { chip, focusIs, openTag, phone, scrolled } from "./list-helpers.ts";
 import { changed, open, paragraphs } from "./review-helpers.ts";
 
 const links = () => page.locator("article").getByRole("link");
-const chosen = (name: string) => page.waitForFunction((name) => location.pathname === "/" && document.querySelector("nav [aria-current=true]")?.textContent?.includes(name), name);
+const chosen = (name: string) => page.waitForFunction((name) => location.pathname === "/" && !!document.querySelector(`[aria-label="Remove ${name}"]`), name);
 
 test("a press on a tag opens the list with that tag alone, and a step back returns to the place left", async () => {
   create("Another\n\n#wombat");
   const id = create(`Tagged\n\n${paragraphs(60).join("\n\n")}\n\n#other #Wombat`);
   await page.goto(site);
   create("Chosen before #before");
-  await tag("before").click();
+  await openTag("before");
   await page.getByRole("link", { name: /Chosen before/ }).first().click();
   await page.waitForURL(/notes/);
 

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentOf, create, done, page, press, site, text, type } from "./helpers.ts";
-import { button, chip, desktop, fill, heading, phone, tag } from "./list-helpers.ts";
+import { button, chip, desktop, fill, heading, openTag, phone, place } from "./list-helpers.ts";
 
 const newNote = () => page.getByRole("link", { name: "New note" });
 const written = async () => (await text().innerText()).trim();
@@ -16,7 +16,7 @@ test("a note made from the list has the chosen tags in its last line, and is the
     await device();
     await page.goto(site);
     if (device === phone) await button().click();
-    await tag("work").click();
+    await openTag("work");
     await chip(/^Narrow to work and plan/).click();
     await newNote().click();
     await text().waitFor();
@@ -39,7 +39,7 @@ test("a note with nothing but the given tags is not saved", async () => {
   fill([[1, "alone other"]]);
   await desktop();
   await page.goto(site);
-  await tag("alone").click();
+  await openTag("alone");
   await chip(/^Narrow to alone and other/).click();
   const before = await count();
 
@@ -80,7 +80,7 @@ test("the placeholder does not lie over the tags once the empty line is gone", a
   fill([[1, "over"]]);
   await desktop();
   await page.goto(site);
-  await tag("over").click();
+  await openTag("over");
   await newNote().click();
   await text().waitFor();
   await press("Delete");
@@ -93,8 +93,8 @@ test("a new note is empty from all notes, from the untagged ones and from an ope
   create("No tags at all");
   await desktop();
   await page.goto(site);
-  for (const name of ["All notes", "Untagged"]) {
-    await tag(name).click();
+  for (const open of [() => place("All notes").click(), () => openTag("Untagged")]) {
+    await open();
     await newNote().click();
     await text().waitFor();
     assert.equal(await written(), "");
@@ -102,7 +102,7 @@ test("a new note is empty from all notes, from the untagged ones and from an ope
     await newNote().waitFor();
   }
 
-  await tag("opened").click();
+  await openTag("opened");
   await page.getByRole("link", { name: /^From here/ }).click();
   await page.locator("article .note-text").waitFor();
   await newNote().click();
@@ -114,13 +114,13 @@ test("an unfinished new note opens as it was left, without the tags chosen now",
   fill([[1, "first"], [1, "second"]]);
   await desktop();
   await page.goto(site);
-  await tag("first").click();
+  await openTag("first");
   await newNote().click();
   await text().waitFor();
   await type("Unfinished");
   // As if the tab was closed: nothing is saved, and the draft stays.
   await page.goto(site);
-  await tag("second").click();
+  await openTag("second");
   await newNote().click();
   await text().waitFor();
   assert.match(await written(), /^Unfinished\s+#first$/);

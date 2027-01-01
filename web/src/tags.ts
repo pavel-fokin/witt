@@ -12,6 +12,9 @@ export const unfinishedTag = new RegExp(`${start}(${word})$`, "u");
 /** The tag that the text is, in small letters as the server makes them: one for each, so a Σ at the end of a word is a σ too. */
 export const nameIn = (text: string) => Array.from(text.slice(1), (letter) => [...letter.toLowerCase()][0]).join("");
 
+/** The name, or a part of it, that the person has typed for a tag, with the # or without. */
+export const nameTyped = (text: string) => nameIn(`#${text.trim().replace(/^#/, "")}`);
+
 /** What the page's tree calls a tag where a press on it leads to its notes. */
 export const tagElement = "note-tag";
 
