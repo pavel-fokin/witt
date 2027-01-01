@@ -196,7 +196,7 @@ func (n notes) write(r *http.Request) (int, any, error) {
 	var note core.Note
 	var err error
 	if merge {
-		note, err = a.Merge(r.Context(), id, *body.Base, body.Content, body.Reason)
+		note, err = a.Merge(r.Context(), id, *body.Base, body.Content, body.Overwrite, body.Reason)
 	} else {
 		note, err = a.Write(r.Context(), id, app.Base{Revision: body.Revision, Hash: body.Hash}, body.Content, body.Reason)
 	}

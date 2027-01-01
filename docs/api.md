@@ -266,8 +266,11 @@ request is safe.
 The page can send `"base": "<markdown>"`, the content that the edit started
 from, in place of `revision` and `hash`. The note then gets the lines that the
 edit changed, and keeps those that were changed in it since. Two additions at
-one place are both kept, but once if one has all lines of the other. The answer is 409 only if both changed the same lines.
-With an API token `base` has no effect: a program reads the note again, and
+one place are both kept, but once if one has all lines of the other. If both
+changed the same line, the answer is 409, or with `"overwrite": true` the line of
+the edit stays. The page sends that for what the person writes, and not for the
+to-dos they tick, so that none comes back that was deleted meanwhile. With an
+API token `base` and `overwrite` have no effect: a program reads the note again, and
 sees what its edit means there.
 
 ### `PATCH /api/notes/{id}`

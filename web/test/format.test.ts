@@ -609,19 +609,14 @@ test("opening and finishing the markdown makes no revision", async () => {
   assert.equal(revision(id), before);
 });
 
-test("the markdown says that the note was changed meanwhile", async () => {
+test("the markdown is merged with what was changed meanwhile, and its lines stay", async () => {
   const id = create("Meanwhile\n\ntext");
   await editSource(id);
   await toEnd();
   await type(" mine");
-  cli(["write", id], "Meanwhile\n\ntheirs");
-  await page.getByRole("button", { name: "Done" }).click();
-  await page.getByText("This note was changed while you were editing.").waitFor();
-  assert.equal(await source().inputValue(), "Meanwhile\n\ntext mine");
-
-  await page.getByRole("button", { name: "Save mine over it" }).click();
-  await page.locator("article .note-text").waitFor();
-  assert.equal(contentOf(id), "Meanwhile\n\ntext mine");
+  cli(["write", id], "Meanwhile\n\ntheir text\n\nmore");
+  await done();
+  assert.equal(contentOf(id), "Meanwhile\n\ntext mine\n\nmore");
 });
 
 test("the page scrolls and not the box, and stays where it was from reading to editing and back", async () => {

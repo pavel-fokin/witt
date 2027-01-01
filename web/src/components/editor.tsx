@@ -21,7 +21,7 @@ import { parse } from "./markdown";
 import { column, PageHeader, WayBack } from "./page-header";
 import { useListAddress } from "./tag-filter";
 import { TypingMenu } from "./typing-menu";
-import { Button, buttonClass } from "./ui/button";
+import { Button } from "./ui/button";
 import { IconButton } from "./ui/icon-button";
 
 type EditorProps = {
@@ -66,12 +66,12 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
     if (canLink()) flushSync(() => setLinking(true));
   };
 
-  const finish = async (overwrite = false) => {
+  const finish = async () => {
     if (finishing) return;
 
     setFinishing(true);
     lockText(true);
-    const result = await save(overwrite);
+    const result = await save();
     lockText(false);
     setFinishing(false);
     if (result.ok) onDone(markdown ? caret : caretInText(), result.note ?? saved);
@@ -215,34 +215,16 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
         {/* Stuck under the header, so the message shows even when the text is long and scrolled. */}
         {problem && (
           <div role="alert" className="sticky top-[calc(var(--seen-top)+3.75rem)] z-5 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-surface p-3 pl-4 text-sm">
-            {problem.conflict ? (
-              <>
-                <p className="flex-1 basis-60">
-                  <span className="font-medium text-accent">This note was changed while you were editing.</span> Your text is still here.
-                </p>
-                <div className="flex flex-wrap gap-1">
-                  <a href={`/notes/${id}/revisions`} target="_blank" rel="noreferrer" className={buttonClass("ghost")}>
-                    See their version
-                  </a>
-                  <Button variant="secondary" disabled={finishing} onClick={() => finish(true)}>
-                    Save mine over it
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <p className="flex-1 basis-60 font-medium text-accent">{problem.message}</p>
-                {problem.empty && (
-                  <div className="flex flex-wrap gap-1">
-                    <Button variant="ghost" disabled={finishing} onClick={restore}>
-                      Restore text
-                    </Button>
-                    <Button variant="secondary" disabled={finishing} onClick={deleteEmpty}>
-                      Delete note
-                    </Button>
-                  </div>
-                )}
-              </>
+            <p className="flex-1 basis-60 font-medium text-accent">{problem.message}</p>
+            {problem.empty && (
+              <div className="flex flex-wrap gap-1">
+                <Button variant="ghost" disabled={finishing} onClick={restore}>
+                  Restore text
+                </Button>
+                <Button variant="secondary" disabled={finishing} onClick={deleteEmpty}>
+                  Delete note
+                </Button>
+              </div>
             )}
             {/* Done leads nowhere now, and the header of a phone has no way back. The text waits in the draft. */}
             <div className="-ml-3 flex basis-full md:hidden">

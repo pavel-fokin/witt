@@ -85,6 +85,9 @@ type editJSON struct {
 	// Base is that content itself, from the page alone: with it, what was changed
 	// in the note meanwhile stays.
 	Base *string `json:"base"`
+	// Overwrite is for lines that were also changed meanwhile: those of the edit
+	// stay, and there is no conflict.
+	Overwrite bool `json:"overwrite"`
 }
 
 type patchJSON struct {

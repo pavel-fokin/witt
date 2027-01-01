@@ -30,7 +30,7 @@ export function useTicks(note: Note, saving: Saving, notify: (message: string, f
 
   /** Each save that fails gives a new problem, so this is run after each. */
   const onProblem = useEffectEvent(() => {
-    if (problem && !problem.conflict && problem.unavailable) {
+    if (problem?.unavailable) {
       if (!waiting.current) notify("Cannot reach the server. Keep this note open, and the ticks are saved when it is back.", true);
       waiting.current ??= { saved };
       return true;

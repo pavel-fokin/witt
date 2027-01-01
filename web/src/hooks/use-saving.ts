@@ -1,12 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useBlocker } from "react-router";
-import { createNote, deleteNote, getNote, HttpError, isUnavailable, mergeNote, sayWhy, updateNote, type Note } from "../api";
+import { createNote, deleteNote, getNote, getRevision, HttpError, isUnavailable, mergeNote, sayWhy, updateNote, type Note } from "../api";
 import { isChanged, readDraft, removeDraft, tagLine, writeDraft, type Draft } from "../drafts";
 import { keepLoaded } from "../loaders";
 import { markSeen } from "../seen";
 
-/** Why the last save failed. After a conflict, or with no text left, the person has to choose. With `unavailable` the same save may work later. */
-export type Problem = { conflict: true } | { conflict: false; message: string; empty?: boolean; unavailable?: boolean };
+/** Why the last save failed. With `empty` there is no text left, and the person has to choose. With `unavailable` the same save may work later. Only ticks can have a `conflict`. */
+export type Problem = { message: string; empty?: boolean; unavailable?: boolean; conflict?: boolean };
 
 const isConflict = (error: unknown) => error instanceof HttpError && error.status === 409;
 
@@ -19,7 +19,8 @@ const draftOf = (note?: Note, tags?: string[]): Draft => readDraft(note) ?? { te
  * the person is done: by `save`, on a move to another page, and on a switch to another window, where an agent may be
  * about to read the note. So the history has one entry for an edit, not one for every pause in the typing.
  *
- * What was changed in the note since the edit started stays, unless the edit changed the same lines: that is a conflict.
+ * What was changed in the note since the edit started stays, except in the lines that the edit changed too:
+ * there the last save wins, and the history has the other text. A tick does not win, or it would bring back a to-do that is gone.
  *
  * The to-dos ticked while the note is read are saved the same way, but make no draft: a draft opens the editor.
  *
@@ -69,22 +70,21 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
   const change = (content: string) => {
     ticking.current = false;
     keep({ ...live.current, text: { content } });
-    setProblem((last) => (last?.conflict ? last : null));
+    setProblem(null);
   };
 
   /** Makes `content` the text of the note, with what others changed in it. Until an answer comes, it is not known whether the note has it. */
-  const put = async (content: string, overwrite = false): Promise<Note> => {
+  const put = async (content: string): Promise<Note> => {
     const base = live.current.base!;
     keep({ ...live.current, sent: content });
-    const { revision, hash } = overwrite ? await getNote(base.id) : base;
     let result: Note;
     let merged = false;
     try {
-      result = await updateNote(base.id, { content, revision, hash });
+      result = await updateNote(base.id, { content, revision: base.revision, hash: base.hash });
     } catch (error) {
-      if (overwrite || !isConflict(error)) throw error;
+      if (!isConflict(error)) throw error;
 
-      result = await mergeNote(base.id, { content, base: base.content });
+      result = await mergeNote(base.id, { content, base: base.content, overwrite: !ticking.current });
       merged = true;
     }
 
@@ -94,6 +94,19 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     return result;
   };
 
+  /**
+   * Makes sure that the note got `content`, whose save had no answer. The same again changes nothing if it did. But if
+   * others have changed that text since, the same again would undo it: then the edit goes on from it.
+   */
+  const putAgain = async (content: string): Promise<Note> => {
+    const base = live.current.base!;
+    const next = await getRevision(base.id, String(base.revision + 1)).catch(() => null);
+    if (!next || isChanged({ text: { content }, base: { ...base, content: next.content } })) return put(content);
+
+    keep({ text: live.current.text, base: { id: base.id, revision: next.number, content } });
+    return getNote(base.id);
+  };
+
   const create = async (content: string): Promise<Note> => {
     const result = await createNote({ content });
     removeDraft();
@@ -101,7 +114,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     return result;
   };
 
-  const send = async (overwrite: boolean, number: number): Promise<{ ok: boolean; note?: Note }> => {
+  const send = async (number: number): Promise<{ ok: boolean; note?: Note }> => {
     const { text, base, sent } = live.current;
     if (!isUnsaved(live.current)) {
       // The problem would outlive the edit, and be told of as one of the ticks.
@@ -110,16 +123,16 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     }
 
     if (text.content.trim() === "") {
-      setProblem({ conflict: false, message: "This note is empty. Delete it?", empty: true });
+      setProblem({ message: "This note is empty. Delete it?", empty: true });
       return { ok: false };
     }
 
     try {
       let result: Note | undefined;
-      // The same text again changes nothing if the note got it. Without that, the merge would take it for the text of somebody else.
-      if (sent !== undefined && !overwrite) result = await put(sent);
+      // Otherwise the merge could take it for the text of somebody else.
+      if (sent !== undefined) result = await putAgain(sent);
       if (!base) result = await create(text.content);
-      else if (!result || isChanged({ ...live.current, text })) result = await put(text.content, overwrite);
+      else if (!result || isChanged({ ...live.current, text })) result = await put(text.content);
 
       setSaved(result);
       keepLoaded(result);
@@ -132,16 +145,15 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
       if (!isUnavailable(error) && !(error instanceof HttpError && error.status === 401)) keep({ ...live.current, sent: undefined });
       // The next save tries the same again, and tells how it went.
       if (number !== saves.current) return { ok: false };
-      if (isConflict(error)) setProblem({ conflict: true });
-      else setProblem({ conflict: false, message: sayWhy(error, "Your text is kept in this browser."), unavailable: isUnavailable(error) });
+      setProblem({ message: sayWhy(error, "Your text is kept in this browser."), unavailable: isUnavailable(error), conflict: isConflict(error) });
       return { ok: false };
     }
   };
 
-  /** Saves one at a time, so the next save knows the revision the last one made. `overwrite` saves on top of whatever the note is now. */
-  const save = (overwrite = false) => {
+  /** Saves one at a time, so the next save knows the revision the last one made. */
+  const save = () => {
     const number = ++saves.current;
-    const result = queue.current.then(() => send(overwrite, number));
+    const result = queue.current.then(() => send(number));
     queue.current = result;
     return result;
   };
@@ -153,7 +165,7 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     } catch (error) {
       // Deleted already, as in another tab.
       if (!(error instanceof HttpError && error.status === 404)) {
-        setProblem({ conflict: false, message: sayWhy(error, "Nothing was deleted."), empty: true });
+        setProblem({ message: sayWhy(error, "Nothing was deleted."), empty: true });
         return false;
       }
     }

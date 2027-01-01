@@ -127,10 +127,10 @@ export const updateNote = (id: string, input: NoteInput & { revision: number; ha
   request<Note>("PUT", `/notes/${encodeURIComponent(id)}`, input);
 
 /**
- * Saves an edit that started from the text `base` and keeps what was changed in the note since. The server answers 409 if
- * both changed the same lines. The answer can have more than `content`.
+ * Saves an edit that started from the text `base` and keeps what was changed in the note since. If both changed the same
+ * line, that of the edit stays with `overwrite`, and without it the server answers 409. The answer can have more than `content`.
  */
-export const mergeNote = (id: string, input: NoteInput & { base: string }) => request<Note>("PUT", `/notes/${encodeURIComponent(id)}`, input);
+export const mergeNote = (id: string, input: NoteInput & { base: string; overwrite: boolean }) => request<Note>("PUT", `/notes/${encodeURIComponent(id)}`, input);
 
 export const deleteNote = (id: string) => request<null>("DELETE", `/notes/${encodeURIComponent(id)}`);
 

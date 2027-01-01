@@ -21,4 +21,9 @@ func TestAnEditOfThePageKeepsWhatWasChangedMeanwhile(t *testing.T) {
 
 	c.refused(c.send("PUT", path, `{"content":"- [ ] oat milk\n- [ ] bread","base":"- [ ] soy milk\n- [ ] bread"}`, session...), 409)
 	equal(t, "revision after a conflict", c.is(c.send("GET", path, "", session...), 200)["revision"], any(3.0))
+
+	// The last one stays if it asks for that, and not if it is a program.
+	c.refused(c.send("PUT", path, `{"content":"- [ ] oat milk\n- [ ] bread","revision":1,"base":"- [ ] soy milk\n- [ ] bread","overwrite":true}`, token...), 409)
+	note = c.is(c.send("PUT", path, `{"content":"- [ ] oat milk\n- [ ] bread","base":"- [ ] soy milk\n- [ ] bread","overwrite":true}`, session...), 200)
+	equal(t, "content of the last one", note["content"], any("- [ ] oat milk\n- [x] bread"))
 }

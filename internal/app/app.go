@@ -392,11 +392,11 @@ func (a *App) Write(ctx context.Context, id string, base Base, content, reason s
 }
 
 // Merge is Write for an edit that started from the text base: what was changed
-// in the note since then stays, see core.Note.Merge. It returns a core.Error of
-// kind Conflict, and changes nothing, if both changed the same lines.
-func (a *App) Merge(ctx context.Context, id, base, content, reason string) (core.Note, error) {
+// in the note since then stays, see core.Note.Merge, which also tells what
+// overwrite does.
+func (a *App) Merge(ctx context.Context, id, base, content string, overwrite bool, reason string) (core.Note, error) {
 	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
-		return note.Merge(base, content, now)
+		return note.Merge(base, content, overwrite, now)
 	})
 }
 

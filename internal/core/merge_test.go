@@ -50,6 +50,8 @@ func TestMerge(t *testing.T) {
 		"the same line":                                      {"price 100", "price 90", "price 95", ""},
 		"a line that is gone":                                {"one\ntwo", "one", "one\nTWO", ""},
 		"a to-do that is gone":                               {list, "Shopping\n\n- [ ] bread\n- [ ] eggs", "Shopping\n\n- [x] milk\n- [ ] bread\n- [ ] eggs", ""},
+		"a tick of a to-do with another in its place":        {"- [ ] milk", "- [ ] tea", "- [x] milk", ""},
+		"a tick of a to-do with others in its place":         {"- [ ] milk\n- [ ] bread", "- [ ] call Ivan", "- [x] milk\n- [ ] bread", ""},
 		"a tick of a line that is no to-do any more":         {"- [ ] milk", "milk is at home", "- [x] milk", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -58,7 +60,7 @@ func TestMerge(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			changed, err := note.Merge(c.base, c.mine, now)
+			changed, err := note.Merge(c.base, c.mine, false, now)
 			if c.want == "" {
 				if e, ok := errors.AsType[Error](err); !ok || e.Kind != Conflict {
 					t.Errorf("error = %v, want a conflict", err)
@@ -73,6 +75,28 @@ func TestMerge(t *testing.T) {
 			}
 			if note.Content != c.want || changed != (c.want != c.saved) {
 				t.Errorf("merged = %q, changed %v, want %q", note.Content, changed, c.want)
+			}
+		})
+	}
+}
+
+func TestTheLastEditOfALineStays(t *testing.T) {
+	const flat = "Flat\n\nprice 100"
+	for name, c := range map[string]struct{ base, saved, mine, want string }{
+		"the same line":                         {flat, "Flat\n\nprice 90", "Flat\n\nprice 95", "Flat\n\nprice 95"},
+		"and a line added after it":             {flat, "Flat\n\nprice 90\ncall Ivan", "Flat\n\nprice 95", "Flat\n\nprice 95\ncall Ivan"},
+		"and a line added before it":            {flat, "Flat\n\ncall Ivan\nprice 90", "Flat\n\nprice 95", "Flat\n\ncall Ivan\nprice 95"},
+		"and both add a line":                   {flat, "Flat\n\nprice 90\ncall Ivan", "Flat\n\nprice 95\nSaturday", "Flat\n\nprice 95\ncall Ivan\nSaturday"},
+		"one of the lines that are gone":        {"one\ntwo\nthree\nfour", "four", "one\nTWO\nthree\nfour", "TWO\nfour"},
+		"a line that the last one takes out":    {"one\ntwo\nthree", "ONE\nTWO\nthree", "one\nthree", "ONE\nthree"},
+		"all that the last one takes out":       {"one\ntwo\nthree\nfour", "one\ntwo\nthree\nFOUR", "one", "one"},
+		"a new line in the place of those gone": {"one\ntwo", "zzz", "ONE\ntwo", "zzz\nONE"},
+		"a save repeated after a change of it":  {"T\n\nplan", "T\n\nfirst\nsecond plan", "T\n\nfirst\nsecond", "T\n\nfirst\nsecond"},
+		"a tick of it and another text for it":  {"- [ ] milk", "- [x] milk", "- [ ] oat milk", "- [x] oat milk"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, ok := mergeLines(c.base, c.saved, c.mine, true); !ok || got != c.want {
+				t.Errorf("merged = %q, %v, want %q", got, ok, c.want)
 			}
 		})
 	}
@@ -110,7 +134,7 @@ func TestMergeOfRandomTexts(t *testing.T) {
 		}
 		was, is := strings.Join(base, "\n"), strings.Join(other, "\n")
 		for _, pair := range [][2]string{{was, is}, {is, was}, {is, is}} {
-			if got, ok := mergeLines(was, pair[0], pair[1]); !ok || got != is {
+			if got, ok := mergeLines(was, pair[0], pair[1], false); !ok || got != is {
 				t.Fatalf("merge of %q and %q from %q = %q, %v", pair[0], pair[1], was, got, ok)
 			}
 		}
@@ -125,13 +149,16 @@ func TestMergeOfTextsTooLongToCompareIsAConflict(t *testing.T) {
 		}
 		return strings.Join(lines, "\n")
 	}
-	if _, ok := mergeLines(long("a"), long("b"), long("c")); ok {
+	if _, ok := mergeLines(long("a"), long("b"), long("c"), false); ok {
 		t.Error("merged")
+	}
+	if got, ok := mergeLines(long("a"), long("b"), long("c"), true); !ok || got != long("c") {
+		t.Error("the last one does not stay")
 	}
 	// A long text with a few changes is not too long.
 	text := long("a")
 	first, second := strings.Replace(text, "a1\n", "one\n", 1), strings.Replace(text, "a2998\n", "two\n", 1)
-	got, ok := mergeLines(text, first, second)
+	got, ok := mergeLines(text, first, second, false)
 	if want := strings.Replace(first, "a2998\n", "two\n", 1); !ok || got != want {
 		t.Error("a long text with two changes does not merge")
 	}

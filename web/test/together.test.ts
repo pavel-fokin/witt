@@ -37,17 +37,15 @@ test("an edit keeps the lines that others change meanwhile, also when it goes on
   assert.equal(contentOf(id), "Flat\n\nprice 90\n\nend one two three!");
 });
 
-test("an edit of a line that others changed too is a conflict", async () => {
+test("of a line that others changed too the last text stays, with their other lines, and the history has theirs", async () => {
   const id = create("Flat\n\nprice 100");
   await edit(id);
-  cli(["write", id], "Flat\n\nprice 90");
+  cli(["write", id], "Flat\n\nprice 90\ncall Ivan");
   await type("0");
-  await page.getByRole("button", { name: "Done" }).click();
-  await page.getByText("This note was changed while you were editing.").waitFor();
-  assert.equal(contentOf(id), "Flat\n\nprice 90");
-  await page.getByRole("button", { name: "Save mine over it" }).click();
-  await page.locator("article .note-text").waitFor();
-  assert.equal(contentOf(id), "Flat\n\nprice 1000");
+  await done();
+  await page.locator("article").getByText("call Ivan").waitFor();
+  assert.equal(contentOf(id), "Flat\n\nprice 1000\ncall Ivan");
+  assert.match(cli(["read", id, "--rev", "2"]), /price 90/);
 });
 
 test("text whose save had no answer is in the note once, also when the edit goes on and others change the note", async () => {
@@ -95,6 +93,26 @@ test("a page closed during a save opens the note with its text once, after other
   await text().waitFor();
   await done();
   assert.equal(contentOf(id), "List\n\na\nb\nby anna");
+});
+
+test("a save that had no answer does not undo what others made of its text", async () => {
+  const id = create("Flat\n\nprice 1");
+  await edit(id);
+  await page.route("**/api/notes/*", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await type("5");
+  const lost = page.waitForEvent("requestfailed");
+  await lookAway();
+  await lost;
+  await page.unroute("**/api/notes/*");
+  assert.equal(contentOf(id), "Flat\n\nprice 15");
+  cli(["write", id], "Flat\n\nprice 17");
+
+  await done();
+  assert.equal(contentOf(id), "Flat\n\nprice 17");
 });
 
 test("the history and the review tell another person from the one who reads, and keep their versions apart", async () => {
