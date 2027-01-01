@@ -281,7 +281,7 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
       </div>
 
       {offered.length > 0 && (
-        <div role="group" aria-label="Tags" className="flex flex-none gap-1.5 overflow-x-auto px-4 pt-3 pb-1 [scrollbar-width:none]">
+        <div role="group" aria-label="Tags" className="flex flex-none touch-pan-x touch-pinch-zoom gap-1.5 overflow-x-auto px-4 pt-3 pb-1 [scrollbar-width:none]">
           {offered.map((tag) => (
             <button key={tag} type="button" onMouseDown={keepFocus} onClick={() => askAgain(text, [...chosen, tag])} className={`${chip} max-w-48 truncate`}>
               {tag}

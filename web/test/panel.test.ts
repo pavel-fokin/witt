@@ -95,6 +95,51 @@ test("on a phone the panel is a dialog that a choice, Escape, its button and a p
   assert.equal(await chip(/^Remove/).count(), 0);
 });
 
+/**
+ * Points on the screen where a swipe would move the page in Safari. Unlike Chrome, it contains a scroll only in a box that has
+ * something to scroll, and a box with overflow: auto does not take over the touch-action from around it.
+ */
+const leaks = () =>
+  page.evaluate(() => {
+    const movesPage = (from: Element | null) => {
+      for (let element = from; element; element = element.parentElement) {
+        const { touchAction, overflowY, overscrollBehaviorY } = getComputedStyle(element);
+        if (!/auto|manipulation|pan-y/.test(touchAction)) return false;
+        if (overflowY === "auto" || overflowY === "scroll") return element.scrollHeight <= element.clientHeight || overscrollBehaviorY !== "contain";
+      }
+      return true;
+    };
+    const found: string[] = [];
+    for (let y = 2; y < innerHeight; y += 8) {
+      for (let x = 2; x < innerWidth; x += 24) if (movesPage(document.elementFromPoint(x, y))) found.push(`${x},${y}`);
+    }
+    return found;
+  });
+
+test("on a phone no swipe over the panel, its menu or the search moves the page under it", async () => {
+  fill([[2, "swipe"]]);
+  await phone();
+  await page.goto(site);
+
+  await button().click();
+  await place("All notes").waitFor();
+  assert.deepEqual(await leaks(), []);
+
+  await dialog().locator("[popovertarget]").first().click();
+  await dialog().getByRole("group", { name: "Theme" }).waitFor();
+  assert.deepEqual(await leaks(), []);
+  await press("Escape");
+
+  await dialog().getByRole("button", { name: "Search" }).click();
+  const search = page.getByRole("dialog", { name: "Search" });
+  await search.getByRole("group", { name: "Tags" }).waitFor();
+  assert.deepEqual(await leaks(), []);
+
+  await search.getByRole("combobox").fill("no note has this");
+  await search.getByText("Nothing found").waitFor();
+  assert.deepEqual(await leaks(), []);
+});
+
 test("the panel opened by a press shows no focus ring, and by a key one that the list does not clip", async () => {
   create("Ring\n\ntext");
   await phone();

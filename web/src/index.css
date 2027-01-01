@@ -157,6 +157,32 @@ dialog::backdrop {
   background-color: color-mix(in srgb, var(--graphite-950) 60%, transparent);
 }
 
+/* Safari contains a scroll only in what can scroll, so there a swipe over the panel or a sheet would move the page. */
+:is(.panel-dialog, .search-panel) {
+  /* A box with overflow: auto, as a popover is, does not get it from what is around it. */
+  &,
+  &::backdrop,
+  [popover] {
+    touch-action: pinch-zoom;
+  }
+
+  /* On touch the list can always scroll, by 1px when all of it is in sight. */
+  .scroll-list {
+    position: relative;
+    overscroll-behavior: contain;
+
+    @media (pointer: coarse) {
+      &::after {
+        position: absolute;
+        top: 100%;
+        width: 1px;
+        height: 1px;
+        content: "";
+      }
+    }
+  }
+}
+
 .toast {
   position: fixed;
   inset: auto 1rem max(1rem, env(safe-area-inset-bottom, 0px));
