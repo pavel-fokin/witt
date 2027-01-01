@@ -1,7 +1,7 @@
 /** Checks in Chrome what the person can do with a note after all of its text is erased. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contentOf, create, done, edit, openPage, page, press, site, text, type } from "./helpers.ts";
+import { contentOf, create, done, draftOf, edit, openPage, ownKey, page, press, site, text, type } from "./helpers.ts";
 
 const asked = () => page.getByRole("alert").filter({ hasText: "This note is empty. Delete it?" });
 const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -11,7 +11,6 @@ const erase = async () => {
   await button("Done").click();
   await asked().waitFor();
 };
-const draftOf = (id: string) => page.evaluate((id) => localStorage.getItem(`draft:${id}`), id);
 
 test("a note left empty is deleted, and the trash has its last saved text", async () => {
   await openPage({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
@@ -80,7 +79,7 @@ test("a slow deletion leaves the person on the page they went to", async () => {
   const deleted = page.waitForResponse((response) => response.request().method() === "DELETE");
   answer();
   await deleted;
-  await page.waitForFunction((id) => localStorage.getItem(`draft:${id}`) === null, id);
+  await page.waitForFunction((key) => localStorage.getItem(key) === null, ownKey(`draft:${id}`));
   await page.waitForTimeout(300);
   assert.equal(page.url(), `${site}/notes/${other}`);
 });

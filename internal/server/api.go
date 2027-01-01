@@ -78,7 +78,7 @@ func (n notes) user(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, userJSON{user.Username, n.signOut}, nil
+	return http.StatusOK, userJSON{user.ID.String(), user.Username, n.signOut}, nil
 }
 
 func (n notes) delete(r *http.Request) (int, any, error) {
@@ -184,13 +184,22 @@ func (n notes) write(r *http.Request) (int, any, error) {
 	if err := read(r, &body); err != nil {
 		return 0, nil, err
 	}
-	if body.Revision < 1 {
+	// A program is to read the note again and see what its edit means there.
+	merge := n.person && body.Base != nil
+	if !merge && body.Revision < 1 {
 		return 0, nil, errNoRevision
 	}
 	if body.Tags != nil {
 		return 0, nil, errTagsField
 	}
-	note, err := appOf(r).Write(r.Context(), chi.URLParam(r, "id"), app.Base{Revision: body.Revision, Hash: body.Hash}, body.Content, body.Reason)
+	a, id := appOf(r), chi.URLParam(r, "id")
+	var note core.Note
+	var err error
+	if merge {
+		note, err = a.Merge(r.Context(), id, *body.Base, body.Content, body.Reason)
+	} else {
+		note, err = a.Write(r.Context(), id, app.Base{Revision: body.Revision, Hash: body.Hash}, body.Content, body.Reason)
+	}
 	if err != nil {
 		return 0, nil, err
 	}

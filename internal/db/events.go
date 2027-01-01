@@ -283,13 +283,12 @@ func (s store) TextEventID(ctx context.Context, userID, noteID uuid.UUID, number
 }
 
 func (s store) ReadCounts(ctx context.Context, userID, noteID uuid.UUID) ([]core.ReadCount, error) {
-	// The ids of a person are left out: they are one, whichever they had.
 	rows, err := s.q.QueryContext(ctx, `
 		SELECT json_extract(actor, '$.type') AS type,
-			CASE WHEN json_extract(actor, '$.type') = 'user' THEN '' ELSE COALESCE(json_extract(actor, '$.id'), '') END AS name,
+			COALESCE(json_extract(actor, '$.id'), '') AS name,
 			COUNT(*) AS count, MAX(created_at)
 		FROM events WHERE user_id = ? AND subject_type = 'note' AND subject_id = ? AND kind = 'note.read'
-		GROUP BY type, name ORDER BY type != 'user', count DESC, type, name`, userID, noteID)
+		GROUP BY type, name ORDER BY type != 'user', name != ?, count DESC, type, name`, userID, noteID, userID.String())
 	return scanAll(rows, err, func(r row) (c core.ReadCount, err error) {
 		err = r.Scan(&c.Actor.Type, &c.Actor.ID, &c.Count, timeColumn{&c.LastAt})
 		return c, err
@@ -300,12 +299,13 @@ func (s store) UnreadNotes(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, 
 	rows, err := s.q.QueryContext(ctx, `
 		WITH reads AS (
 			SELECT json_extract(payload, '$.text_event_id') AS text_id, created_at
-			FROM events WHERE user_id = ? AND kind = 'note.read' AND json_extract(actor, '$.type') = 'user'
+			FROM events WHERE user_id = ?1 AND kind = 'note.read' AND json_extract(actor, '$.type') = 'user' AND json_extract(actor, '$.id') = ?1
 		)
 		SELECT notes.id FROM notes JOIN events AS text ON text.id = notes.text_event_id
-		WHERE notes.user_id = ? AND text.source IN ('cli', 'api')
+		WHERE notes.user_id = ?1
+			AND (text.source IN ('cli', 'api') OR json_extract(text.actor, '$.type') = 'user' AND json_extract(text.actor, '$.id') != ?1)
 			AND text.created_at > (SELECT MIN(created_at) FROM reads)
-			AND text.id NOT IN (SELECT text_id FROM reads)`, userID, userID)
+			AND text.id NOT IN (SELECT text_id FROM reads)`, userID)
 	return scanAll(rows, err, func(r row) (id uuid.UUID, err error) {
 		err = r.Scan(&id)
 		return id, err

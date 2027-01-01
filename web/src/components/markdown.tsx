@@ -87,7 +87,7 @@ const urlTransform = (url: string) => (pageOf(url) ? url : defaultUrlTransform(u
 
 /**
  * Renders GitHub-flavoured markdown, with formulas between $ or $$; raw HTML in the text stays text. With `previous`, shows what changed since that text.
- * With `places`, shows old and new together where agents changed the text. With `tickable` its to-dos can be ticked: the box that
+ * With `places`, shows old and new together where others changed the text. With `tickable` its to-dos can be ticked: the box that
  * a change event comes from has in `data-at` where the words of its to-do are in the text. With `tagLinks` a press on a tag opens the list of its notes.
  */
 export const Markdown = memo(function Markdown({ text, previous, places, tickable, tagLinks }: { text: string; previous?: string; places?: Place[]; tickable?: boolean; tagLinks?: boolean }) {

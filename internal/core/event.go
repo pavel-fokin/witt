@@ -161,7 +161,7 @@ func (n Note) ReadEvent(textEventID uuid.UUID, actor Actor, source string, at ti
 
 // ReadCount is how often one author has read a note, and when last.
 type ReadCount struct {
-	Actor  Actor // without an id for a person, who is one wherever they read
+	Actor  Actor
 	Count  int
 	LastAt time.Time
 }

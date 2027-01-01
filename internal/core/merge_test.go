@@ -1,0 +1,138 @@
+package core
+
+import (
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func TestMerge(t *testing.T) {
+	const list = "Shopping\n\n- [ ] milk\n- [ ] bread\n- [ ] eggs"
+	for name, c := range map[string]struct{ base, saved, mine, want string }{
+		"ticks of different to-dos": {list,
+			"Shopping\n\n- [x] milk\n- [ ] bread\n- [ ] eggs", "Shopping\n\n- [ ] milk\n- [x] bread\n- [ ] eggs",
+			"Shopping\n\n- [x] milk\n- [x] bread\n- [ ] eggs"},
+		"ticks that overlap": {list,
+			"Shopping\n\n- [x] milk\n- [x] bread\n- [ ] eggs", "Shopping\n\n- [ ] milk\n- [x] bread\n- [x] eggs",
+			"Shopping\n\n- [x] milk\n- [x] bread\n- [x] eggs"},
+		"both add at the end": {list, list + "\n- [ ] cheese", list + "\n- [ ] tea\n- [ ] salt",
+			list + "\n- [ ] cheese\n- [ ] tea\n- [ ] salt"},
+		"both add the same": {list, list + "\n- [ ] tea", list + "\n- [ ] tea", list + "\n- [ ] tea"},
+		"one adds what the other did, and more": {list, list + "\n- [ ] salt\n- [ ] tea\n- [ ] jam", list + "\n- [ ] tea",
+			list + "\n- [ ] salt\n- [ ] tea\n- [ ] jam"},
+		"and the other way round for what is added": {list, list + "\n- [ ] tea", list + "\n- [ ] tea\n- [ ] jam",
+			list + "\n- [ ] tea\n- [ ] jam"},
+		"one ticks the last and adds, the other ticks it too": {list,
+			"Shopping\n\n- [ ] milk\n- [ ] bread\n- [x] eggs\n- [ ] tea", "Shopping\n\n- [ ] milk\n- [ ] bread\n- [x] eggs",
+			"Shopping\n\n- [ ] milk\n- [ ] bread\n- [x] eggs\n- [ ] tea"},
+		"one ticks and the other writes the to-do anew": {list,
+			"Shopping\n\n- [ ] milk, two\n- [ ] bread\n- [ ] eggs", "Shopping\n\n- [x] milk\n- [ ] bread\n- [ ] eggs",
+			"Shopping\n\n- [x] milk, two\n- [ ] bread\n- [ ] eggs"},
+		"and the other way round": {list,
+			"Shopping\n\n- [x] milk\n- [ ] bread\n- [ ] eggs", "Shopping\n\n- [ ] milk, two\n- [ ] bread\n- [ ] eggs",
+			"Shopping\n\n- [x] milk, two\n- [ ] bread\n- [ ] eggs"},
+		"a to-do added above the one that is ticked": {list,
+			"Shopping\n\n- [ ] tea\n- [ ] milk\n- [ ] bread\n- [ ] eggs", "Shopping\n\n- [x] milk\n- [ ] bread\n- [ ] eggs",
+			"Shopping\n\n- [ ] tea\n- [x] milk\n- [ ] bread\n- [ ] eggs"},
+		"one of two alike is ticked":                         {"- [ ] egg\n- [ ] egg", "- [ ] egg\n- [x] egg", "- [x] egg\n- [ ] egg", "- [x] egg\n- [x] egg"},
+		"different paragraphs":                               {"one\n\ntwo\n\nthree", "ONE\n\ntwo\n\nthree", "one\n\ntwo\n\nTHREE", "ONE\n\ntwo\n\nTHREE"},
+		"lines side by side":                                 {"one\ntwo", "ONE\ntwo", "one\nTWO", "ONE\nTWO"},
+		"one takes a line out and the other changes another": {"one\ntwo\nthree", "one\nthree", "one\ntwo\nTHREE", "one\nTHREE"},
+		"blank lines around are no change":                   {"one\ntwo", "ONE\ntwo", "\none\nTWO\n\n", "ONE\nTWO"},
+		"nothing was saved meanwhile":                        {"one", "one", "two", "two"},
+		"nothing is changed":                                 {"one", "two", "one", "two"},
+		"the same line":                                      {"price 100", "price 90", "price 95", ""},
+		"a line that is gone":                                {"one\ntwo", "one", "one\nTWO", ""},
+		"a to-do that is gone":                               {list, "Shopping\n\n- [ ] bread\n- [ ] eggs", "Shopping\n\n- [x] milk\n- [ ] bread\n- [ ] eggs", ""},
+		"a tick of a line that is no to-do any more":         {"- [ ] milk", "milk is at home", "- [x] milk", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := time.Now()
+			note, err := NewNote(uuid.New(), c.saved, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed, err := note.Merge(c.base, c.mine, now)
+			if c.want == "" {
+				if e, ok := errors.AsType[Error](err); !ok || e.Kind != Conflict {
+					t.Errorf("error = %v, want a conflict", err)
+				}
+				if note.Content != c.saved || note.Revision != 1 {
+					t.Errorf("the note is now %q at revision %d", note.Content, note.Revision)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if note.Content != c.want || changed != (c.want != c.saved) {
+				t.Errorf("merged = %q, changed %v, want %q", note.Content, changed, c.want)
+			}
+		})
+	}
+}
+
+// Whatever two edits are, each alone gives its own text, and a diff makes one
+// text of the other.
+func TestMergeOfRandomTexts(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	words := []string{"a", "b", "- [ ] c", "- [x] c", "", "d"}
+	text := func() []string {
+		lines := make([]string, 1+random.IntN(8))
+		for i := range lines {
+			lines[i] = words[random.IntN(len(words))]
+		}
+		return lines
+	}
+	for range 20_000 {
+		base, other := text(), text()
+		hunks, ok := diffLines(base, other)
+		if !ok {
+			t.Fatal("too long")
+		}
+		var made []string
+		at := 0
+		for _, h := range hunks {
+			if h.from < at || h.to < h.from {
+				t.Fatalf("hunks of %q to %q are out of order: %v", base, other, hunks)
+			}
+			made = append(append(made, base[at:h.from]...), h.lines...)
+			at = h.to
+		}
+		if made = append(made, base[at:]...); !slices.Equal(made, other) {
+			t.Fatalf("diff of %q to %q makes %q: %v", base, other, made, hunks)
+		}
+		was, is := strings.Join(base, "\n"), strings.Join(other, "\n")
+		for _, pair := range [][2]string{{was, is}, {is, was}, {is, is}} {
+			if got, ok := mergeLines(was, pair[0], pair[1]); !ok || got != is {
+				t.Fatalf("merge of %q and %q from %q = %q, %v", pair[0], pair[1], was, got, ok)
+			}
+		}
+	}
+}
+
+func TestMergeOfTextsTooLongToCompareIsAConflict(t *testing.T) {
+	long := func(word string) string {
+		lines := make([]string, 3000)
+		for i := range lines {
+			lines[i] = fmt.Sprint(word, i)
+		}
+		return strings.Join(lines, "\n")
+	}
+	if _, ok := mergeLines(long("a"), long("b"), long("c")); ok {
+		t.Error("merged")
+	}
+	// A long text with a few changes is not too long.
+	text := long("a")
+	first, second := strings.Replace(text, "a1\n", "one\n", 1), strings.Replace(text, "a2998\n", "two\n", 1)
+	got, ok := mergeLines(text, first, second)
+	if want := strings.Replace(first, "a2998\n", "two\n", 1); !ok || got != want {
+		t.Error("a long text with two changes does not merge")
+	}
+}

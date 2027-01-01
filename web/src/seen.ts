@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from "react";
+import { ownKey } from "./account";
 import type { NoteSummary } from "./api";
 
 /** The revision of each note that the person opened last in this browser. */
 type Seen = Record<string, number>;
 
-const key = "seen";
+const seenKey = () => ownKey("seen");
+const reviewedKey = () => ownKey("reviewed");
+
 const changed = new EventTarget();
 
 let raw: string | null = null;
@@ -13,7 +16,7 @@ let seen: Seen = {};
 /** The same object until the storage changes, as `useSyncExternalStore` needs. */
 function read(): Seen {
   try {
-    const stored = localStorage.getItem(key);
+    const stored = localStorage.getItem(seenKey());
     if (stored !== raw) {
       raw = stored;
       const value: unknown = JSON.parse(stored ?? "{}");
@@ -30,7 +33,7 @@ export function markSeen({ id, revision }: Pick<NoteSummary, "id" | "revision">)
   if ((read()[id] ?? 0) >= revision) return;
 
   try {
-    localStorage.setItem(key, JSON.stringify({ ...read(), [id]: revision }));
+    localStorage.setItem(seenKey(), JSON.stringify({ ...read(), [id]: revision }));
   } catch {
     // Blocked or full: the mark stays until the next time.
   }
@@ -38,11 +41,9 @@ export function markSeen({ id, revision }: Pick<NoteSummary, "id" | "revision">)
   changed.dispatchEvent(new Event("change"));
 }
 
-const reviewKey = "reviewed";
-
 /**
- * Where the count of a note's changes starts: what agents did after the revision `base` is shown. `viewed` is the
- * revision whose changes the person has looked at: once an agent goes past it, the count starts there anew.
+ * Where the count of a note's changes starts: what others did after the revision `base` is shown. `viewed` is the
+ * revision whose changes the person has looked at: once somebody goes past it, the count starts there anew.
  */
 export type Reading = { base: number; viewed?: number };
 
@@ -51,7 +52,7 @@ const unstored: Record<string, Reading> = {};
 
 function readings(): Record<string, Reading> {
   try {
-    return JSON.parse(localStorage.getItem(reviewKey) ?? "{}") ?? {};
+    return JSON.parse(localStorage.getItem(reviewedKey()) ?? "{}") ?? {};
   } catch {
     // Blocked or broken.
     return {};
@@ -65,7 +66,7 @@ export function reading(id: string): Reading | undefined {
 
 export function keepReading(id: string, next: Reading) {
   try {
-    localStorage.setItem(reviewKey, JSON.stringify({ ...readings(), [id]: next }));
+    localStorage.setItem(reviewedKey(), JSON.stringify({ ...readings(), [id]: next }));
     delete unstored[id];
   } catch {
     unstored[id] = next;
@@ -80,7 +81,7 @@ export function startCounting(notes: NoteSummary[]) {
 
   const last = read();
   try {
-    localStorage.setItem(reviewKey, JSON.stringify({ ...Object.fromEntries(added.map(({ id, revision }) => [id, { base: last[id] ?? revision }])), ...known }));
+    localStorage.setItem(reviewedKey(), JSON.stringify({ ...Object.fromEntries(added.map(({ id, revision }) => [id, { base: last[id] ?? revision }])), ...known }));
   } catch {
     // Blocked or full: the count starts when the note is opened.
   }
@@ -110,7 +111,7 @@ function subscribe(update: () => void) {
   };
 }
 
-/** Tells whether an agent has made or changed a note since the person read it. The server learns of a read some seconds after the note is opened, and this browser at once. */
+/** Tells whether somebody else has made or changed a note since the person read it. The server learns of a read some seconds after the note is opened, and this browser at once. */
 export function useChangedSinceRead() {
   const last = useSyncExternalStore(subscribe, read);
 

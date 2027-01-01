@@ -1,4 +1,4 @@
-/** What agents changed in a note since the person saw it: the places, each with how it was before. */
+/** What others, mostly agents, changed in a note since the person saw it: the places, each with how it was before. */
 import type { RevisionSummary } from "./api";
 import { common, isDefinition, look, type Node as Block } from "./changes";
 
@@ -22,13 +22,13 @@ export type Node = Omit<Block, "children"> & {
 export type Unit = { node: Node; parent: Node; source: string };
 
 /**
- * A place that agents changed: the units of the text from `at`, `length` of them, and what was there before. Without
+ * A place that others changed: the units of the text from `at`, `length` of them, and what was there before. Without
  * units the text was removed there, and without `old` it was added. `by` is the latest revision that touched it, and
  * `id` stays the same while later revisions come.
  */
 export type Place = { id: string; at: number; length: number; old: Unit[]; by: RevisionSummary };
 
-/** A version of the note. With `by` it is the work of that agent revision, any other is where the count starts or the person's own edit. */
+/** A version of the note. With `by` it is the work of somebody else in that revision, any other is where the count starts or the person's own edit. */
 export type Step = { text: string; by?: RevisionSummary };
 
 /**
@@ -118,7 +118,7 @@ function touches({ at, length, old }: Place, { a0, a1, b0, b1 }: Hunk, added: Un
   return (a0 < at && at < a1) || back || (byAgent && (a0 === a1 || b0 === b1));
 }
 
-/** What the places of one version are in the next one, which the agent revision `by` made, or else the person. */
+/** What the places of one version are in the next one, which somebody else made in the revision `by`, or else the person. */
 function step(places: Place[], before: Unit[], now: Unit[], newId: () => string, by?: RevisionSummary): Place[] {
   const hunks = hunksOf(before, now);
   // The changes that share a place go together.
@@ -177,7 +177,7 @@ function step(places: Place[], before: Unit[], now: Unit[], newId: () => string,
   return next.sort((a, b) => a.at - b.at || a.length - b.length || a.was - b.was).map(({ was: _, ...place }) => place);
 }
 
-/** The places of the last version that agents changed since the first one, and not the person after them. In the order of the text. */
+/** The places of the last version that others changed since the first one, and not the person after them. In the order of the text. */
 export function placesOf(steps: Step[], parse: (text: string) => Node): Place[] {
   let units: Unit[] = [];
   let places: Place[] = [];

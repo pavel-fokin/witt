@@ -234,7 +234,8 @@ func (a *App) Read(ctx context.Context, id string) (note core.Note, err error) {
 	return note, err
 }
 
-// Revision returns a note as it was in a revision, and the revision itself.
+// Revision returns a note as it was in a revision, and the revision itself, with
+// its author as nameActors has it.
 func (a *App) Revision(ctx context.Context, id string, number int) (note core.Note, revision core.Revision, err error) {
 	err = a.view(ctx, func(s core.Store, user core.User) error {
 		latest, err := a.note(ctx, s, user, id)
@@ -245,8 +246,11 @@ func (a *App) Revision(ctx context.Context, id string, number int) (note core.No
 		if errors.Is(err, core.ErrNotFound) {
 			return core.Errorf(core.NotFound, "the note %q has no revision %d, the last is %d", id, number, latest.Revision)
 		}
+		if err != nil {
+			return err
+		}
 		note = latest.At(revision)
-		return err
+		return nameActors(ctx, s, user)(&revision.Actor)
 	})
 	if err != nil {
 		return core.Note{}, core.Revision{}, err
@@ -254,15 +258,24 @@ func (a *App) Revision(ctx context.Context, id string, number int) (note core.No
 	return note, revision, nil
 }
 
-// History returns the revisions of a note, the newest first.
+// History returns the revisions of a note, the newest first, with their authors
+// as nameActors has them.
 func (a *App) History(ctx context.Context, id string) (revisions []core.Revision, err error) {
 	err = a.view(ctx, func(s core.Store, user core.User) error {
 		note, err := a.note(ctx, s, user, id)
 		if err != nil {
 			return err
 		}
-		revisions, err = s.Revisions(ctx, user.ID, note.ID)
-		return err
+		if revisions, err = s.Revisions(ctx, user.ID, note.ID); err != nil {
+			return err
+		}
+		name := nameActors(ctx, s, user)
+		for i := range revisions {
+			if err := name(&revisions[i].Actor); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return revisions, err
 }
@@ -293,21 +306,59 @@ func (a *App) RecordRead(ctx context.Context, id string, revision int) error {
 	})
 }
 
-// Reads returns how often each author has read a note, the person first.
+// Reads returns how often each author has read a note, the App's user first.
+// The authors are as nameActors has them.
 func (a *App) Reads(ctx context.Context, id string) (reads []core.ReadCount, err error) {
 	err = a.view(ctx, func(s core.Store, user core.User) error {
 		note, err := a.note(ctx, s, user, id)
 		if err != nil {
 			return err
 		}
-		reads, err = s.ReadCounts(ctx, user.ID, note.ID)
-		return err
+		if reads, err = s.ReadCounts(ctx, user.ID, note.ID); err != nil {
+			return err
+		}
+		name := nameActors(ctx, s, user)
+		for i := range reads {
+			if err := name(&reads[i].Actor); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return reads, err
 }
 
-// Unread returns the ids of the notes that an agent has made or changed and the
-// person has not read since, see core.Store.
+// anotherPerson stands for the name of a person that this witt does not know. No
+// username has a space.
+const anotherPerson = "another person"
+
+// nameActors returns a function that gives an actor the id that people know it
+// by. A person gets their username, and the user who asks gets none.
+func nameActors(ctx context.Context, s core.Store, user core.User) func(*core.Actor) error {
+	names := map[string]string{user.ID.String(): ""}
+	return func(actor *core.Actor) error {
+		if actor.Type != core.ActorUser {
+			return nil
+		}
+		name, found := names[actor.ID]
+		if !found {
+			var err error
+			name, err = s.Username(ctx, actor.ID)
+			if errors.Is(err, core.ErrNotFound) {
+				name, err = anotherPerson, nil
+			}
+			if err != nil {
+				return err
+			}
+			names[actor.ID] = name
+		}
+		actor.ID = name
+		return nil
+	}
+}
+
+// Unread returns the ids of the notes that somebody else has made or changed and
+// the App's user has not read since, see core.Store.
 func (a *App) Unread(ctx context.Context) (ids []uuid.UUID, err error) {
 	err = a.view(ctx, func(s core.Store, user core.User) error {
 		ids, err = s.UnreadNotes(ctx, user.ID)
@@ -337,6 +388,15 @@ func (a *App) Write(ctx context.Context, id string, base Base, content, reason s
 			return changed, base.check(before)
 		}
 		return changed, err
+	})
+}
+
+// Merge is Write for an edit that started from the text base: what was changed
+// in the note since then stays, see core.Note.Merge. It returns a core.Error of
+// kind Conflict, and changes nothing, if both changed the same lines.
+func (a *App) Merge(ctx context.Context, id, base, content, reason string) (core.Note, error) {
+	return a.change(ctx, id, reason, func(note *core.Note, now time.Time) (bool, error) {
+		return note.Merge(base, content, now)
 	})
 }
 

@@ -28,6 +28,8 @@ type Store interface {
 	// User returns ErrNotFound if no user has the username, which it takes as
 	// stored, in lowercase.
 	User(ctx context.Context, username string) (User, error)
+	// Username returns the username of the user with the id, or ErrNotFound.
+	Username(ctx context.Context, userID string) (string, error)
 	// CreateUser stores the user with the password hash, if it has one.
 	CreateUser(ctx context.Context, user User) error
 	// SetCredentials gives the user another username and password hash. It
@@ -113,12 +115,13 @@ type Store interface {
 	// TextEventID returns the id of the event that gave a note the revision with
 	// the number, or ErrNotFound.
 	TextEventID(ctx context.Context, userID, noteID uuid.UUID, number int) (uuid.UUID, error)
-	// ReadCounts returns how often each author has read a note: the person
-	// first, then the others, the one who read most first.
+	// ReadCounts returns how often each author has read a note: the user first,
+	// then other persons, then the others, each time the one who read most first.
 	ReadCounts(ctx context.Context, userID, noteID uuid.UUID) ([]ReadCount, error)
 	// UnreadNotes returns the ids of the user's notes whose latest text came
-	// through the CLI or the API and was not read by the person. A text from
-	// before the first recorded read of the person is not among them.
+	// through the CLI or the API, or from another person, and was not read by the
+	// user. A text from before the first recorded read of the user is not among
+	// them.
 	UnreadNotes(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 
 	// InTx runs fn with a Store whose changes are all kept, or all undone if fn

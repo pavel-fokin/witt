@@ -346,6 +346,9 @@ func TestTextChangedOnBothSides(t *testing.T) {
 	}
 	for i, event := range mine {
 		got := revisions[i]
+		if event.Actor.Type == core.ActorUser {
+			event.Actor.ID = "" // the one who asks
+		}
 		if got.Content != event.Payload.Content || got.Reason != event.Payload.Reason || got.Source != event.Source ||
 			got.Actor != event.Actor || !got.CreatedAt.Equal(event.CreatedAt) {
 			t.Errorf("revision %d of the copy = %+v, want it as made: %+v", i+1, got, event)

@@ -5,7 +5,7 @@ export type NoteSummary = {
   revision: number;
   hash: string;
   updatedAt: string;
-  /** In the lists: an agent made or changed it, and the person has not read that on any device. */
+  /** In the lists: somebody else made or changed it, and the person has not read that on any device. */
   unread?: boolean;
 };
 
@@ -14,7 +14,7 @@ export type Note = NoteSummary & { content: string };
 /** A note in the trash. */
 export type DeletedNote = NoteSummary & { deletedAt: string };
 
-/** Who did something. An agent has a name if it is known, and the person no id: they are one wherever they are. */
+/** Who did something. `id` is the name of an agent, if it is known, and of another person. The one whose page this is has none. */
 export type Actor = { type: "user" | "agent" | "witt" | "unknown"; id?: string };
 
 export type RevisionSummary = {
@@ -69,7 +69,7 @@ async function request<T>(method: string, path: string, body?: unknown, signal?:
 
 const get = <T>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, signal);
 
-export const getUser = (signal?: AbortSignal) => get<{ username: string; signOut: boolean }>("/user", signal);
+export const getUser = (signal?: AbortSignal) => get<{ id: string; username: string; signOut: boolean }>("/user", signal);
 
 /** A note in the list. One found by a query tells what was found: a piece of its text, and the words as the note has them. */
 export type FoundNote = NoteSummary & { excerpt?: string; matched?: string[] };
@@ -98,7 +98,7 @@ export type ReadCount = {
   lastAt: string;
 };
 
-/** The person first, then the others, the one who read most first. */
+/** The person first, then other people, then the others, each time the one who read most first. */
 export const getReads = (id: string, signal?: AbortSignal) => get<ReadCount[]>(`/notes/${encodeURIComponent(id)}/reads`, signal);
 
 /** Says that the person has read a revision of a note. */
@@ -125,6 +125,12 @@ export const createNote = (input: NoteInput) => request<Note>("POST", "/notes", 
  */
 export const updateNote = (id: string, input: NoteInput & { revision: number; hash?: string }) =>
   request<Note>("PUT", `/notes/${encodeURIComponent(id)}`, input);
+
+/**
+ * Saves an edit that started from the text `base` and keeps what was changed in the note since. The server answers 409 if
+ * both changed the same lines. The answer can have more than `content`.
+ */
+export const mergeNote = (id: string, input: NoteInput & { base: string }) => request<Note>("PUT", `/notes/${encodeURIComponent(id)}`, input);
 
 export const deleteNote = (id: string) => request<null>("DELETE", `/notes/${encodeURIComponent(id)}`);
 

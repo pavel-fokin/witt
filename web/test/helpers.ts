@@ -18,6 +18,8 @@ export const apiToken = "a-token-of-the-api-for-the-tests";
 
 let server: ChildProcess | undefined;
 export let site: string;
+/** The id of the person. */
+let user: string;
 let browser: Browser | undefined;
 // The session of the person who signed up, which every page carries.
 let session: { name: string; value: string };
@@ -51,6 +53,8 @@ before(async () => {
   const [pair] = signedUp.headers.getSetCookie()[0]?.split(";") ?? [];
   assert.ok(pair?.startsWith("witt_session="), `sign-up gave no session: ${signedUp.status}`);
   session = { name: "witt_session", value: pair.slice("witt_session=".length) };
+  const answer = await fetch(`${site}/api/user`, { headers: { Authorization: `Bearer ${apiToken}` } });
+  ({ id: user } = (await answer.json()) as { id: string });
   browser = await chromium.launch({ channel: "chrome" });
 });
 
@@ -111,6 +115,13 @@ export const done = async () => {
   await page.getByRole("button", { name: "Done" }).click();
   await page.locator("article .note-text").waitFor();
 };
+
+/** The key in the storage of the browser for what the page keeps of the person. */
+export const ownKey = (key: string) => `${user}/${key}`;
+
+/** What the browser keeps of an unsaved edit of a note, null without one. */
+export const draftOf = (id: string) => page.evaluate((key) => localStorage.getItem(key), ownKey(`draft:${id}`));
+export const putDraft = (id: string, draft: string) => page.evaluate(([key, draft]) => localStorage.setItem(key, draft), [ownKey(`draft:${id}`), draft]);
 
 export const text = () => page.locator("[contenteditable=true]");
 

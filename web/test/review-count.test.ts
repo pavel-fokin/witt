@@ -1,7 +1,7 @@
 /** Checks in Chrome which changes of agents the counter of a note counts and calls new, as a person sees them, also when something goes wrong. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contentOf, create, done, onWord, page, press, read, text, type } from "./helpers.ts";
+import { contentOf, create, done, onWord, ownKey, page, press, read, text, type } from "./helpers.ts";
 import { agent, changed, close, count, counter, current, open, panel, places, poll, reason, unread } from "./review-helpers.ts";
 
 test("a note first opened here has no changes, and later ones are counted and new, also after a reload", async () => {
@@ -66,7 +66,7 @@ test("a note that the browser has seen starts at the revision seen last", async 
   const id = create("Note\n\none\n\ntwo");
   agent(id, "Note\n\none!\n\ntwo");
   agent(id, "Note\n\none!\n\ntwo!");
-  await page.addInitScript((id) => localStorage.getItem("reviewed") ?? localStorage.setItem("seen", JSON.stringify({ [id]: 2 })), id);
+  await page.addInitScript(([id, reviewed, seen]) => localStorage.getItem(reviewed) ?? localStorage.setItem(seen, JSON.stringify({ [id]: 2 })), [id, ownKey("reviewed"), ownKey("seen")]);
   await read(id);
   assert.equal(await count(), "1 change");
   await open();
@@ -162,10 +162,10 @@ test("a revision of an unknown author is not a change", async () => {
 
 for (const [name, script] of [
   ["blocked", () => Object.defineProperty(window, "localStorage", { get: () => { throw new DOMException("blocked"); } })],
-  ["broken", () => ["seen", "reviewed"].forEach((key) => localStorage.setItem(key, "null"))],
+  ["broken", (keys: string[]) => keys.forEach((key) => localStorage.setItem(key, "null"))],
 ] as const) {
   test(`${name} storage does not break the page, and the changes are counted and viewed`, async () => {
-    await page.addInitScript(script);
+    await page.addInitScript(script, [ownKey("seen"), ownKey("reviewed")]);
     const id = create("Note\n\none");
     await read(id);
     await page.waitForLoadState("networkidle");
@@ -184,8 +184,8 @@ for (const [name, script] of [
 
 test("a revision lowered by a sync does not lose the changes that come later", async () => {
   for (const [key, value] of [
-    ["reviewed", { base: 9, viewed: 9 }],
-    ["seen", 9],
+    [ownKey("reviewed"), { base: 9, viewed: 9 }],
+    [ownKey("seen"), 9],
   ] as const) {
     const id = create("Note\n\none");
     await read(id);

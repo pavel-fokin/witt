@@ -128,7 +128,7 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
     if (attempt === copyAttempt.current) notify(copied ? `${what} copied` : "Copy failed", !copied);
   };
 
-  const { content, onTick } = useTicks(note, saving, (message) => notify(message, true));
+  const { content, onTick } = useTicks(note, saving, notify);
 
   // Before the paint, so the text stays where it was.
   const returnToPlace = useEffectEvent(() => place && scrollToPlace(article.current!, place));

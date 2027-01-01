@@ -16,7 +16,7 @@ type ButtonProps = {
   onClick: () => void;
 };
 
-/** How many places agents changed, which opens and closes the review of them. */
+/** How many places others changed, which opens and closes the review of them. */
 export function ReviewButton({ ref, count, unread, open, controls, onClick }: ButtonProps) {
   return (
     <button

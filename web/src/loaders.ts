@@ -1,3 +1,4 @@
+import { startAccount } from "./account";
 import { useRouteLoaderData, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
 import { getNote, getNotes, getRevision, getTokens, getTrash, getRevisions, getUser, getViews, HttpError, isUnavailable, type Note } from "./api";
 
@@ -36,6 +37,8 @@ export function loadRoot({ request }: LoaderFunctionArgs) {
       getTrash(request.signal),
       getViews(request.signal),
     ]);
+    // Nothing of another account is shown on this page while it is loaded anew.
+    if (!startAccount(user.id)) await new Promise(() => {});
 
     return { ...user, notes, deleted, views };
   });

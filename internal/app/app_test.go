@@ -313,12 +313,11 @@ func TestImportFailingInTheMiddleChangesNothing(t *testing.T) {
 func TestImportedRevisionsByThePersonAreByTheUserHere(t *testing.T) {
 	a, _ := newApp(t)
 	there := core.Actor{Type: core.ActorUser, ID: uuid.NewString()}
-	here := core.Actor{Type: core.ActorUser, ID: userOf(t, a).ID.String()}
 	theirs := core.Revision{Number: 1, Content: "one", Source: core.SourceWeb, Actor: there, CreatedAt: at(1)}
 	if _, err := a.Import(t.Context(), []core.NoteHistory{archived("abc234", theirs)}); err != nil {
 		t.Fatal(err)
 	}
-	theirs.Actor = here
+	theirs.Actor.ID = "" // the user here
 	checkHistory(t, a, "abc234", theirs)
 }
 
@@ -465,14 +464,14 @@ func TestChangesHaveAnAuthor(t *testing.T) {
 	if err := store.CreateUser(t.Context(), other); err != nil {
 		t.Fatal(err)
 	}
-	person := core.Actor{Type: core.ActorUser, ID: userOf(t, a).ID.String()}
+	person := core.Actor{Type: core.ActorUser} // without an id: the one who asks
 	agent := core.Actor{Type: core.ActorAgent, ID: "claude-code"}
 	for name, c := range map[string]struct {
 		app  *App
 		want core.Actor
 	}{
 		"the page and the app": {web, person},
-		"a session":            {web.ForUser(other), core.Actor{Type: core.ActorUser, ID: other.ID.String()}},
+		"a session":            {web.ForUser(other), person},
 		"the API token":        {web.ForUser(other).WithSource(core.SourceAPI), core.Actor{Type: core.ActorAgent}},
 		"the CLI":              {a, core.Actor{Type: core.ActorUnknown}},
 		"an agent in the CLI":  {a.WithActor(agent), agent},

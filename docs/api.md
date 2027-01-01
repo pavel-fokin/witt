@@ -214,8 +214,9 @@ A summary in the trash has one more field, `"deletedAt":
 ```
 
 `reason` is `""` if none was given. `source` is `cli`, `web`, `api`, or
-`""` for revisions made before it was recorded. `actor` is as in Events,
-but the person has no `id`. `length` is that of the content, in characters.
+`""` for revisions made before it was recorded. `actor` is as in Events, but
+the `id` of a person is their username, `another person` if witt does not
+know them, and the person who asks has none. `length` is that of the content, in characters.
 
 `Revision` is a `RevisionSummary` with the note as it was in it:
 `title`, `tags` and `content`.
@@ -261,6 +262,13 @@ edit. Answers 200 with the `Note` as it is after the write. Content that
 does not differ makes no revision. If the content is already what is
 sent, the answer is 200 whatever the revision and hash, so a repeated
 request is safe.
+
+The page can send `"base": "<markdown>"`, the content that the edit started
+from, in place of `revision` and `hash`. The note then gets the lines that the
+edit changed, and keeps those that were changed in it since. Two additions at
+one place are both kept, but once if one has all lines of the other. The answer is 409 only if both changed the same lines.
+With an API token `base` has no effect: a program reads the note again, and
+sees what its edit means there.
 
 ### `PATCH /api/notes/{id}`
 
@@ -316,7 +324,9 @@ content. With an API token that is recorded as a read, see Reads.
 
 ### `GET /api/user`
 
-Returns `{"username": "local", "signOut": false}`, the owner of the notes.
+Returns `{"id": "0198f0c2-7d1e-7c3a-9a55-0f6f3c1b2a90", "username": "local",
+"signOut": false}`, the owner of the notes. The `id` stays when the username
+changes.
 `signOut` is true for a signed-in session, which `POST /logout` ends,
 and false with an API token and in the desktop app, which has no sign-in.
 
@@ -361,16 +371,17 @@ With an API token they are a 404.
 
 Says that the person has read a revision: `{"revision": 5}`. The page
 sends it once for each time a note or an old revision is opened, when it
-has been on the screen for 5 seconds, and again for each text that an agent
-gives the note meanwhile, once that has been there as long. If the server
+has been on the screen for 5 seconds, and again for each text that
+somebody else gives the note meanwhile, once that has been there as long. If the server
 cannot take it, the page tries again while the note is open. The author is the person, and the
 source `web`. Answers 204 with no body, or 404 for no such note or
 revision.
 
 ### `GET /api/notes/{id}/reads`
 
-Returns how often each author has read the note, the person first, then
-the one who read most. `[]` if nobody has.
+Returns how often each author has read the note: the person who asks first,
+then other people, then the agents, each time the one who read most first.
+`[]` if nobody has.
 
 ```json
 [
@@ -379,14 +390,13 @@ the one who read most. `[]` if nobody has.
 ]
 ```
 
-`actor` is as in Events, but the person has no `id`: they are one,
-wherever they read.
+`actor` is as in `RevisionSummary`.
 
 ### Unread notes
 
 In `GET /api/notes` a note is `"unread": true` if its latest text came
-through the CLI or the API, a new note included, and the person has not read
-that text on any device. A text from before the first read of the person that
+through the CLI or the API, a new note included, or from another person, and
+the person has not read that text on any device. A text from before the first read of the person that
 witt has is not marked: nobody knows whether it was read.
 
 ## Views

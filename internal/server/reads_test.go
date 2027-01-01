@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
@@ -155,10 +156,54 @@ func TestReadsAreCountedByAuthor(t *testing.T) {
 	record(core.Actor{Type: core.ActorUnknown}, 1)
 	record(core.Actor{Type: core.ActorAgent}, 3)
 	record(core.Actor{Type: core.ActorAgent, ID: "claude-code"}, 4)
-	// The person is one, whichever id they had, and comes first.
+	// The person comes first, and then the others, by their names if witt knows them.
 	record(core.Actor{Type: core.ActorUser, ID: userOf(t, c.app).ID.String()}, 1)
-	record(core.Actor{Type: core.ActorUser, ID: uuid.NewString()}, 1)
-	sameReads(t, "counts", c.counts(id), "user  2", "agent claude-code 4", "agent  3", "agent codex 2", "unknown  1")
+	record(c.another("anna"), 2)
+	record(core.Actor{Type: core.ActorUser, ID: uuid.NewString()}, 3)
+	sameReads(t, "counts", c.counts(id), "user  1", "user another person 3", "user anna 2",
+		"agent claude-code 4", "agent  3", "agent codex 2", "unknown  1")
+}
+
+// another makes another user, and returns them as an author.
+func (c *client) another(username string) core.Actor {
+	c.t.Helper()
+	user := core.NewUser(username, time.Now())
+	if err := c.db.CreateUser(c.t.Context(), user); err != nil {
+		c.t.Fatal(err)
+	}
+	return core.Actor{Type: core.ActorUser, ID: user.ID.String()}
+}
+
+func TestWhatAnotherPersonWritesIsUnreadAndHasTheirName(t *testing.T) {
+	c := newClient(t, built)
+	id := c.create("one")
+	anna := c.app.WithActor(c.another("anna"))
+	c.send("POST", "/api/notes/"+id+"/reads", `{"revision":1}`)
+	unread := func() bool {
+		t.Helper()
+		return c.list(c.send("GET", "/api/notes", ""), 200)[0]["unread"] == true
+	}
+	equal(t, "unread", unread(), false)
+
+	time.Sleep(2 * time.Millisecond) // the times have milliseconds
+	if _, err := anna.Write(t.Context(), id, app.Base{}, "two", ""); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "unread after a change", unread(), true)
+	// What she has read, the person has not.
+	if err := anna.RecordRead(t.Context(), id, 2); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "unread after a read of hers", unread(), true)
+	c.send("POST", "/api/notes/"+id+"/reads", `{"revision":2}`)
+	equal(t, "unread after a read", unread(), false)
+
+	revisions := c.list(c.send("GET", "/api/notes/"+id+"/revisions", ""), 200)
+	hers, own := revisions[0]["actor"].(map[string]any), revisions[1]["actor"].(map[string]any)
+	equal(t, "her name", hers["id"], any("anna"))
+	equal(t, "own name", own["id"], nil)
+	hers = c.is(c.send("GET", "/api/notes/"+id+"/revisions/2", ""), 200)["actor"].(map[string]any)
+	equal(t, "her name in the revision", hers["id"], any("anna"))
 }
 
 func TestUnreadNotes(t *testing.T) {

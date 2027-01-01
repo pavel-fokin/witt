@@ -8,7 +8,7 @@ const readAfter = 5000;
  * Tells the server that the person has read a note, once for each time it is opened, when it has been on the screen for
  * 5 seconds in all: time in a hidden tab does not count. `opening` tells one opening from the next: the note and the
  * revision in the address. `revision` and `hash` are those of the text on the screen, which can change while it is open.
- * With `unread` it is by an agent and new to the person, and has 5 seconds of its own. The hash tells it from another
+ * With `unread` it is by somebody else and new to the person, and has 5 seconds of its own. The hash tells it from another
  * text that a sync puts under the same number.
  */
 export function useReadMark(id: string, { revision, hash }: { revision: number; hash?: string }, opening = id, unread = false) {

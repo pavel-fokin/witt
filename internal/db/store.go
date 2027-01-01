@@ -40,6 +40,11 @@ func (s store) User(ctx context.Context, username string) (core.User, error) {
 	return scanUser(s.q.QueryRowContext(ctx, selectUsers+`WHERE username = ?`, username))
 }
 
+func (s store) Username(ctx context.Context, userID string) (username string, err error) {
+	err = s.q.QueryRowContext(ctx, `SELECT username FROM users WHERE id = ?`, userID).Scan(&username)
+	return username, notFound(err)
+}
+
 func (s store) CreateUser(ctx context.Context, user core.User) error {
 	_, err := s.q.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)`,
 		user.ID, user.Username, nullable(user.PasswordHash), formatTime(user.CreatedAt))

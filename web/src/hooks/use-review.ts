@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { placesOf, type Place, type Step } from "../agent-changes";
 import { getRevision, getRevisions, type Note, type RevisionSummary } from "../api";
+import { isAnotherPerson } from "../author";
 import { parse } from "../components/markdown";
 import { keepReading, reading, startReading } from "../seen";
 
@@ -10,32 +11,32 @@ const keyOf = ({ id, revision, hash }: Note) => `${id}:${revision}:${hash}`;
 /** Each needs its text, and a comparison with it. */
 const mostRevisions = 50;
 
-/** What agents changed in one text of the note since the revision `base`. `latest` is the last agent revision in it. */
+/** What others, agents or people, changed in one text of the note since the revision `base`. `latest` is the last revision of theirs in it. */
 export type Review = { revision: number; content: string; base: number; latest: number; places: Place[] };
 
-/** Loads only the texts that the walk needs: each agent's revision, and the one before it. */
-async function load(note: Note, agents: RevisionSummary[], signal: AbortSignal): Promise<Place[]> {
-  if (!agents.length) return [];
+/** Loads only the texts that the walk needs: each revision by others, and the one before it. */
+async function load(note: Note, others: RevisionSummary[], signal: AbortSignal): Promise<Place[]> {
+  if (!others.length) return [];
 
-  const numbers = new Set(agents.flatMap(({ number }) => [number - 1, number]));
+  const numbers = new Set(others.flatMap(({ number }) => [number - 1, number]));
   numbers.delete(note.revision);
   const texts = new Map([[note.revision, note.content]]);
   await Promise.all([...numbers].map(async (number) => texts.set(number, (await getRevision(note.id, String(number), signal)).content)));
 
   const steps: Step[] = [];
-  agents.forEach((by, index) => {
-    // Where the count starts, and then the person's own edits between two agents.
-    if (by.number - 1 !== agents[index - 1]?.number) steps.push({ text: texts.get(by.number - 1)! });
+  others.forEach((by, index) => {
+    // Where the count starts, and then the person's own edits between two of others.
+    if (by.number - 1 !== others[index - 1]?.number) steps.push({ text: texts.get(by.number - 1)! });
     steps.push({ text: texts.get(by.number)!, by });
   });
-  // And those after the last agent.
-  if (agents.at(-1)!.number !== note.revision) steps.push({ text: note.content });
+  // And those after the last of others.
+  if (others.at(-1)!.number !== note.revision) steps.push({ text: note.content });
 
   return placesOf(steps, parse);
 }
 
 /**
- * The changes of agents in the note, for the counter and the review, and the moment the note is read: it is marked as seen
+ * The changes of others in the note, for the counter and the review, and the moment the note is read: it is marked as seen
  * here, after the start of the count was taken from what was seen before. It is loaded again only when the note itself
  * changes, not on every poll. Until the new one has come, `data` is that of the text before. Without it, because it could
  * not be loaded, the note has no changes to show; one that is under review stays as it is until a load succeeds.
@@ -75,11 +76,12 @@ export function useReview(note: Note, { onReplace, onGone }: { onReplace: () => 
       if (signal.aborted) return;
 
       // The first revision is the note itself, not a change. Of those without a source nobody knows who made them.
-      const agents = revisions.filter(({ number, source }) => number > 1 && number <= note.revision && (source === "cli" || source === "api")).sort((a, b) => a.number - b.number);
+      const byOthers = ({ source, actor }: RevisionSummary) => source === "cli" || source === "api" || isAnotherPerson(actor);
+      const others = revisions.filter((revision) => revision.number > 1 && revision.number <= note.revision && byOthers(revision)).sort((a, b) => a.number - b.number);
       const { base, viewed } = reading(note.id)!;
       // Changes that the person has looked at give way to those that came after. Not while they are looking.
-      const from = !reviewing.current && viewed !== undefined && agents.some(({ number }) => number > viewed) ? viewed : base;
-      const since = agents.filter(({ number }) => number > from).slice(-mostRevisions);
+      const from = !reviewing.current && viewed !== undefined && others.some(({ number }) => number > viewed) ? viewed : base;
+      const since = others.filter(({ number }) => number > from).slice(-mostRevisions);
 
       const places = await load(note, since, signal);
       if (signal.aborted) return;

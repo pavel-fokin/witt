@@ -9,6 +9,7 @@ import (
 )
 
 type userJSON struct {
+	ID       string `json:"id"`
 	Username string `json:"username"`
 	SignOut  bool   `json:"signOut"` // whether the request is by a session, which can end
 }
@@ -19,7 +20,7 @@ type openedJSON struct {
 }
 
 type readCountJSON struct {
-	Actor  core.Actor `json:"actor"` // without an id for the person
+	Actor  core.Actor `json:"actor"` // a person by their username, the one who asks without an id
 	Count  int        `json:"count"`
 	LastAt string     `json:"lastAt"`
 }
@@ -34,7 +35,7 @@ type noteSummaryJSON struct {
 }
 
 // foundJSON is a summary that tells what a query has found in the note, and the
-// person whether an agent has changed it since they read it.
+// person whether somebody else has changed it since they read it.
 type foundJSON struct {
 	noteSummaryJSON
 	Unread  bool     `json:"unread,omitempty"`
@@ -57,7 +58,7 @@ type revisionSummaryJSON struct {
 	Number    int        `json:"number"`
 	Reason    string     `json:"reason"`
 	Source    string     `json:"source"`
-	Actor     core.Actor `json:"actor"` // without an id for the person
+	Actor     core.Actor `json:"actor"` // a person by their username, the one who asks without an id
 	CreatedAt string     `json:"createdAt"`
 	Length    int        `json:"length"` // of the content, in characters
 }
@@ -81,6 +82,9 @@ type editJSON struct {
 	newNoteJSON
 	Revision int    `json:"revision"`
 	Hash     string `json:"hash"` // of the content the edit started from, "" to not check
+	// Base is that content itself, from the page alone: with it, what was changed
+	// in the note meanwhile stays.
+	Base *string `json:"base"`
 }
 
 type patchJSON struct {
@@ -112,11 +116,7 @@ func toNote(n core.Note) noteJSON {
 }
 
 func toRevisionSummary(r core.Revision) revisionSummaryJSON {
-	actor := r.Actor
-	if actor.Type == core.ActorUser {
-		actor.ID = ""
-	}
-	return revisionSummaryJSON{r.Number, r.Reason, r.Source, actor, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
+	return revisionSummaryJSON{r.Number, r.Reason, r.Source, r.Actor, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
 }
 
 func toReadCount(c core.ReadCount) readCountJSON {

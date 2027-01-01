@@ -1,13 +1,14 @@
+import { ownKey } from "./account";
 import type { Note } from "./api";
 
 /** What is in the editor. */
 export type Text = { content: string };
 
-/** The state of the note an edit started from or last saved. The server refuses a save if the note has moved on since. A draft from before the hash was kept has none. */
+/** The state of the note an edit started from or last saved. If the note has moved on since, a save is merged into it. A draft from before the hash was kept has none. */
 export type Base = Pick<Note, "id" | "revision" | "content"> & { hash?: string };
 
-/** An edit that is not saved yet. A new note has no base, and may have the tags that it was opened with. */
-export type Draft = { text: Text; base?: Base; tags?: string[] };
+/** An edit that is not saved yet. A new note has no base, and may have the tags that it was opened with. `sent` is the text of a save that had no answer. */
+export type Draft = { text: Text; base?: Base; tags?: string[]; sent?: string };
 
 // The server drops the blank lines around a note.
 const trimBlankLines = (text: string) => text.replace(/^\s*$|^\s*\n|\n\s*$/g, "");
@@ -23,7 +24,7 @@ export function isChanged({ text: { content }, base, tags }: Draft): boolean {
   return content.split(/\s+/).some((word) => word && !given.includes(word));
 }
 
-const key = (base?: { id: string }) => `draft:${base?.id ?? "new"}`;
+const key = (base?: { id: string }) => ownKey(`draft:${base?.id ?? "new"}`);
 
 /** A draft from before tags were in the text: what was typed and the note it started from have them apart. */
 type OldDraft = { text: { content: string; tags: string }; base?: Base & { tags: string[] } };

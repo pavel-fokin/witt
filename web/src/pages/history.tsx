@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link, Outlet, useNavigationType, useOutletContext, useParams } from "react-router";
 import type { RevisionSummary } from "../api";
-import { nameOf } from "../author";
+import { isAnotherPerson, nameOf } from "../author";
 import { firstSeen } from "../caret";
 import { chevron, cross, Icon } from "../components/icon";
 import { Back, column, PageHeader, PageTitle } from "../components/page-header";
@@ -141,7 +141,10 @@ function Sitting({ versions, shown, opened }: { versions: RevisionSummary[]; sho
       {/* Folded, it stands for the version shown. */}
       <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)} className={`${row} cursor-pointer ${!unfolded && has(shown) ? "bg-selected" : ""}`}>
         <Time of={last} />
-        <span className="min-w-0 flex-1 text-faint">{`Written in the browser, ${versions.length}\u00a0versions`}</span>
+        <span className="min-w-0 flex-1 text-faint">
+          {`Written in the browser, ${versions.length}\u00a0versions`}
+          <Author of={last} />
+        </span>
         <Icon d={chevron} className={`size-3.5 self-center text-faint ${unfolded ? "-rotate-90" : "rotate-90"}`} />
       </button>
       {unfolded && (
@@ -183,12 +186,18 @@ const Time = ({ of: { createdAt } }: { of: RevisionSummary }) => (
   </time>
 );
 
-/** Why the version was made and, if an agent made it, which one. */
+/** Who made the version, if it was not the person. */
+function Author({ of: { actor } }: { of: RevisionSummary }) {
+  if (actor.type !== "agent" && !isAnotherPerson(actor)) return null;
+  return <span className="block text-sm wrap-anywhere text-faint pointer-fine:text-xs">{nameOf(actor)}</span>;
+}
+
+/** Why the version was made and who by. */
 function Summary({ of: version }: { of: RevisionSummary }) {
   return (
     <span className="min-w-0">
       <Why of={version} />
-      {version.actor.type === "agent" && <span className="block text-sm wrap-anywhere text-faint pointer-fine:text-xs">{nameOf(version.actor)}</span>}
+      <Author of={version} />
     </span>
   );
 }
@@ -227,14 +236,14 @@ const isPlainEdit = ({ source, reason }: RevisionSummary) => source === "web" &&
 
 /**
  * Cuts a list, newest first, into sittings. The page saves whenever the person looks away from it, so edits in the
- * browser less than half an hour apart are one sitting. Any other version is on its own.
+ * browser less than half an hour apart are one sitting, if one person made them. Any other version is on its own.
  */
 function sittings(items: RevisionSummary[]): RevisionSummary[][] {
   const result: RevisionSummary[][] = [];
 
   for (const item of items) {
     const next = result.at(-1)?.at(-1);
-    const together = next && isPlainEdit(next) && isPlainEdit(item) && Date.parse(next.createdAt) - Date.parse(item.createdAt) < 30 * 60_000;
+    const together = next && isPlainEdit(next) && isPlainEdit(item) && next.actor.id === item.actor.id && Date.parse(next.createdAt) - Date.parse(item.createdAt) < 30 * 60_000;
 
     if (together) result.at(-1)!.push(item);
     else result.push([item]);
