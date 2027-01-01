@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { NavLink, useLoaderData, useRevalidator } from "react-router";
 import { createToken, isConnection, revokeToken, sayWhy, type NewToken, type Token } from "../api";
+import { ConnectChatGPT } from "../components/connect-chatgpt";
 import { column, PageHeader } from "../components/page-header";
 import { PlaceHeading } from "../components/page-heading";
 import { Button } from "../components/ui/button";
@@ -97,6 +98,7 @@ export function Access() {
             </ul>
           )}
         </section>
+        <ConnectChatGPT />
         {connected.length > 0 && (
           <section className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold tracking-tight">Connected apps</h2>

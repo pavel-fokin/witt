@@ -118,7 +118,8 @@ ChatGPT needs no token, but a hosted witt. Add a custom MCP server there
 with the same address and OAuth as the authentication. It opens a page of
 witt, where you sign in or create an account, and press Allow. It then has
 access for 90 days, or until you revoke it in `Settings`. Other apps cannot
-connect this way. See `docs/api.md`.
+connect this way. To see the instructions again, open `Connect ChatGPT`
+in `Settings` under `Access`. See `docs/api.md`.
 
 Only you delete notes, from the page of a note in `witt serve` or the app.
 A deleted note stays in Recently deleted for 30 days, where you can restore it.
@@ -135,12 +136,14 @@ agent follows when asked. One tagged `archived` may be out of date: agents
 rely on the other notes first. It stays in the lists and is found as any note.
 
 On the page, choose tags and press `Save view` to give the choice a name.
-The view is then in the panel, and shows the notes that have all its tags.
-A view with all the tags of another one and more, such as `#witt #idea`
-next to `#witt`, is not in the panel: it is over the list when you are in
-the other one. Views are on every device that syncs. `Tags` in the panel
-shows all tags and leads to the notes without any. The search also finds a
-tag by the start of its name.
+The panel lists all views in the order you saved them. Each view shows the
+notes that have all its tags. Choose those same tags in any order to open
+the view. New notes you start from the list already have its tags.
+Views are on every device that syncs.
+
+Open `Tags` in the panel to see all tags or find notes without tags. Type
+`#` in the editor to see the most used tags. The search also finds a tag
+by the start of its name.
 
 Notes live in a SQLite database, `~/.witt/witt.db`, with every revision
 of them. To back them up, copy that file, or run `witt export notes.zip`

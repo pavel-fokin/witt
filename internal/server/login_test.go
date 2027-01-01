@@ -349,7 +349,7 @@ func TestLanding(t *testing.T) {
 	c := accountsClient(t, Hosted)
 	res := c.send("GET", "/", "")
 	c.is(res, 200)
-	for _, want := range []string{`href="/login"`, `href="/signup"`, "https://" + loginHost + "/mcp"} {
+	for _, want := range []string{`href="/login"`, `href="/signup"`, "https://" + loginHost + "/mcp", "Save this to witt with the tag #idea."} {
 		if !strings.Contains(res.body, want) {
 			t.Errorf("the landing page lacks %s", want)
 		}

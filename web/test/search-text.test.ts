@@ -6,7 +6,7 @@ import { back, button, desktop, dialog, focusIs, heading, phone, scrolled } from
 import { paragraphs } from "./review-helpers.ts";
 
 const search = () => page.getByRole("dialog", { name: "Search" });
-const field = () => page.getByRole("combobox", { name: "Search notes" });
+const field = () => page.getByRole("combobox", { name: "Search notes or tags" });
 const status = (text: string | RegExp) => search().getByRole("status").filter({ hasText: text }).waitFor();
 const option = (name: string | RegExp) => search().getByRole("option", { name });
 const titles = () => search().getByRole("option").evaluateAll((rows) => rows.map((row) => row.querySelector("span span")!.textContent));
@@ -86,7 +86,7 @@ test("a note opens at the passage, Find in note starts with it, and a step back 
     await status("30 notes");
     assert.equal(await list.evaluate((element) => element.scrollTop), at);
     assert.equal((await search().getByRole("option", { selected: true }).innerText()).split("\n")[0], title);
-    await focusIs("Search notes");
+    await focusIs("Search notes or tags");
     // The answer that comes again changes nothing.
     await page.waitForTimeout(400);
     assert.equal(await list.evaluate((element) => element.scrollTop), at);
@@ -192,7 +192,7 @@ test("tags stay in one row while typing, and nothing found offers to ask for les
   await status("2 notes");
   assert.deepEqual(await tags().allInnerTexts(), ["numbat", "marsupial"]);
   await tags().filter({ hasText: "marsupial" }).click();
-  await focusIs("Search notes");
+  await focusIs("Search notes or tags");
   await status("1 note");
 
   await field().fill("numbat two");
@@ -329,7 +329,7 @@ test("with the keyboard of a phone the field and the end of the results stay in 
   await page.goto(site);
   await watchMoves();
   await openOnPhone();
-  await focusIs("Search notes");
+  await focusIs("Search notes or tags");
   await stayed();
   await type("ibex");
   await status("20 notes");

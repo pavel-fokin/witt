@@ -1,16 +1,22 @@
 import { Link } from "react-router";
+import { tagLine } from "../drafts";
 import { useChangedSinceRead } from "../seen";
 import { groupByTime } from "../time";
-import { useFilteredNotes } from "./tag-filter";
+import { useCurrentView, useFilteredNotes } from "./tag-filter";
 
 /** The notes by the time they changed, all or those with the chosen tags. */
 export function NoteList() {
   const found = useFilteredNotes();
+  const current = useCurrentView();
   const isChanged = useChangedSinceRead();
 
   return (
     <>
-      {found.length === 0 && <p className="px-3 py-2 text-sm text-faint">No notes match</p>}
+      {found.length === 0 && (
+        <p className="px-3 py-2 text-sm wrap-anywhere text-faint">
+          {current ? `No notes yet. New notes in this view automatically get ${tagLine(current.tags)}.` : "No notes match"}
+        </p>
+      )}
       {groupByTime(found).map(({ label, items }) => (
         <section key={label} className="mb-5">
           <h2 className="px-3 pb-1.5 text-sm font-medium text-faint">{label}</h2>

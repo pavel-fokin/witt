@@ -13,6 +13,25 @@ const linked = () => {
   return { target, id: create(`Linked\n\nsee [the target](witt://notes/${target}), then`) };
 };
 
+test("a bare # offers the most used tags and still lets a space start a heading", async () => {
+  create("Topics #home #work #trip #plans #study #ideas");
+  create("Another #work");
+  const id = create("Tag suggestions");
+  await edit(id);
+  await press("Enter");
+  await type("#");
+  await menu("Tags").waitFor();
+  assert.deepEqual(await menu("Tags").getByRole("option").allInnerTexts(), ["#work", "#home", "#ideas", "#plans", "#study"]);
+  await type(" Heading");
+  assert.equal(await menu("Tags").count(), 0);
+  await press("Enter");
+  await type("#");
+  await menu("Tags").waitFor();
+  await press("Enter");
+  await done();
+  assert.match(contentOf(id), /# Heading\s+#work$/);
+});
+
 test("a note is chosen by its title after [[", async () => {
   const target = create("# witt: состояние\n\nтекст");
   const id = create("Own title\n\nsee");

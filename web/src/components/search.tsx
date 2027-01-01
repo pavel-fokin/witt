@@ -257,7 +257,7 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
           inputMode="search"
           enterKeyHint={isTouch() ? "search" : "go"}
           role="combobox"
-          aria-label="Search notes"
+          aria-label="Search notes or tags"
           aria-expanded={byName.length + shown.length > 0}
           aria-controls={`${id}-list`}
           aria-activedescendant={idOf(at)}
@@ -267,7 +267,7 @@ function Panel({ dialog, open, session }: { dialog: React.RefObject<HTMLDialogEl
           spellCheck={false}
           // A longer text that is pasted is cut: its start finds the note.
           maxLength={500}
-          placeholder="Search notes"
+          placeholder="Search notes or tags"
           value={text}
           onChange={(event) => ask(event.target.value, chosen)}
           onKeyDown={onKeyDown}

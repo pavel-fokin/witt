@@ -11,9 +11,7 @@ const nameField = () => page.getByRole("textbox", { name: "Name" });
 const submit = () => page.getByRole("dialog").getByRole("button", { name: "Save", exact: true });
 const inPanel = () => places().getByRole("list", { name: "Views" }).getByRole("button");
 const view = (name: string) => inPanel().filter({ hasText: name });
-const nested = () => page.getByRole("group", { name: /^Views in / });
-const nestedView = (name: string) => nested().getByRole("button", { name: new RegExp(`^${name}\\b`) });
-const names = (buttons: ReturnType<typeof inPanel>) => buttons.evaluateAll((all) => all.map((one) => one.firstChild!.textContent));
+const names = () => inPanel().evaluateAll((all) => all.map((one) => one.firstChild!.textContent));
 /** What the panel marks as where the person is. */
 const marked = () => places().locator("[aria-current=true]").evaluateAll((rows) => rows.map((row) => row.firstElementChild!.textContent));
 
@@ -40,6 +38,14 @@ beforeEach(async () => {
   for (const { id } of await (await api("GET", "")).json()) await api("DELETE", `/${id}`);
 });
 
+test("an empty view explains its tags even when there are no notes at all", async () => {
+  await make(["Reading", "books", "work"]);
+  await desktop();
+  await page.goto(site);
+  await view("Reading").click();
+  await page.getByText("New notes in this view automatically get #books #work.").waitFor();
+});
+
 test("a chosen tag is saved as a view, with its name offered, and the view opens from the panel and by its tag", async () => {
   fill([[3, "skill"]]);
   await desktop();
@@ -57,7 +63,7 @@ test("a chosen tag is saved as a view, with its name offered, and the view opens
   assert.equal(await nameField().inputValue(), "Навыки");
   await press("Enter");
   await focusIs("Навыки");
-  assert.deepEqual(await names(inPanel()), ["Навыки"]);
+  assert.deepEqual(await names(), ["Навыки"]);
   assert.deepEqual(await marked(), ["Навыки"]);
   assert.equal(await saveButton().count(), 0);
 
@@ -74,7 +80,7 @@ test("a chosen tag is saved as a view, with its name offered, and the view opens
 
   await page.reload();
   await heading("Навыки").waitFor();
-  assert.deepEqual(await names(inPanel()), ["Навыки"]);
+  assert.deepEqual(await names(), ["Навыки"]);
   assert.deepEqual(await marked(), ["Навыки"]);
 });
 
@@ -101,7 +107,7 @@ test("a view needs a name that no other has, and the focus goes back after Cance
   assert.equal(await nameField().inputValue(), "named");
   await press("Escape");
   await focusIs("Save view");
-  assert.deepEqual(await names(inPanel()), ["Taken"]);
+  assert.deepEqual(await names(), ["Taken"]);
 });
 
 test("a view that cannot be saved keeps its dialog and name", async () => {
@@ -146,7 +152,7 @@ test("a slow save does not close a dialog opened after it", async () => {
   await page.unroute("**/api/views");
 });
 
-test("a tag added in a view keeps the person in it, and a press on the view brings them back", async () => {
+test("adding a tag clears the selection until the tags match a view", async () => {
   fill([[11, "base"], [4, "base extra"]]);
   await make(["Base", "base"]);
   await desktop();
@@ -155,7 +161,7 @@ test("a tag added in a view keeps the person in it, and a press on the view brin
   await heading("Base").waitFor();
   await chip(/^Narrow to base and extra,/).click();
   await heading("4 notes").waitFor();
-  assert.deepEqual(await marked(), ["Base"]);
+  assert.deepEqual(await marked(), []);
   await saveButton().waitFor();
 
   await view("Base").click();
@@ -164,57 +170,48 @@ test("a tag added in a view keeps the person in it, and a press on the view brin
   assert.equal(await chip(/^Remove/).count(), 1);
 });
 
-test("the views inside a view stand over the list while the person is in it, and not in the panel", async () => {
-  fill([[11, "outer"], [3, "outer sub"], [2, "outer sub deep"], [2, "sub"]]);
-  await make(["Outer", "outer"], ["Sub too", "sub"], ["Inner", "sub", "outer"]);
+test("all views stay in creation order and only an exact match is marked, in either tag order", async () => {
+  fill([[3, "work"], [2, "work idea"], [1, "work idea plan"]]);
+  await make(["Projects", "idea", "work"], ["Work", "work"], ["Ideas", "idea"]);
   for (const open of [phone, desktop]) {
     await open();
     await page.goto(site);
     await heading("All notes").waitFor();
-    assert.equal(await nested().count(), 0);
     if (open === phone) await button().click();
-    assert.deepEqual(await names(inPanel()), ["Outer", "Sub too"]);
-    await view("Outer").click();
-    await heading("Outer").waitFor();
-    assert.deepEqual(await names(nested().getByRole("button")), ["All", "Inner"]);
-    assert.equal(await nestedView("All").getAttribute("aria-current"), "true");
-    const before = await boxOf(nestedView("Inner"));
-
-    await nestedView("Inner").click();
-    await heading("Inner").waitFor();
-    assert.equal(await nestedView("Inner").getAttribute("aria-current"), "true");
-    assert.deepEqual(await boxOf(nestedView("Inner")), before);
-    // The tags of the view come first among the chips.
-    assert.deepEqual((await offered()).slice(0, 2), ["outer", "sub"]);
+    assert.deepEqual(await names(), ["Projects", "Work", "Ideas"]);
+    await view("Work").click();
+    await heading("Work").waitFor();
+    assert.equal(await page.getByRole("group", { name: /^Views in / }).count(), 0);
+    await chip(/and idea,/).click();
+    await heading("Projects").waitFor();
     if (open === phone) await button().click();
-    // The person is still where they came in, though all tags of the other are chosen too.
-    assert.deepEqual(await marked(), ["Outer"]);
-    if (open === phone) await press("Escape");
-
-    await nestedView("All").click();
-    await heading("Outer").waitFor();
+    assert.deepEqual(await marked(), ["Projects"]);
+    await view("Projects").click();
+    await heading("Projects").waitFor();
+    assert.deepEqual((await offered()).slice(0, 2), ["idea", "work"]);
   }
 
-  // One that has the focus and is deleted elsewhere gives it to the heading.
-  await make(["Gone soon", "outer", "deep"]);
-  await nestedView("Gone soon").focus();
-  const gone = (await (await api("GET", "")).json()).find((one: { name: string }) => one.name === "Gone soon");
-  await api("DELETE", `/${gone.id}`);
-  await focusIs("Outer");
+  await chip(/and plan,/).click();
+  await saveAs("Plans");
+  await focusIs("Plans");
+  assert.deepEqual(await names(), ["Projects", "Work", "Ideas", "Plans"]);
+  assert.deepEqual(await marked(), ["Plans"]);
+});
 
-  // One saved in a view goes there.
-  await nestedView("Inner").click();
-  await chip(/and deep,/).click();
-  await saveAs("Deepest");
-  await focusIs("Deepest");
-  assert.deepEqual(await names(nested().getByRole("button")), ["All", "Inner", "Deepest"]);
-  assert.deepEqual(await names(inPanel()), ["Outer", "Sub too"]);
-
-  // Without the outer view its views come to the panel, but for the one that is inside another.
-  await nestedView("All").click();
-  await act("Delete view");
-  await heading("16 notes").waitFor();
-  assert.deepEqual(await names(inPanel()), ["Sub too"]);
+test("a poll that removes the focused view leaves focus on the heading or in the open panel", async () => {
+  for (const open of [desktop, phone]) {
+    await make(["Gone", "gone"]);
+    await open();
+    await page.goto(site);
+    await heading("All notes").waitFor();
+    if (open === phone) await button().click();
+    await view("Gone").focus();
+    const [{ id }] = await (await api("GET", "")).json();
+    await api("DELETE", `/${id}`);
+    await view("Gone").waitFor({ state: "detached" });
+    if (open === phone) assert.ok(await place("All notes").evaluate((row) => row === document.activeElement));
+    else await focusIs("All notes");
+  }
 });
 
 test("a view is renamed and deleted from its menu, and Undo brings it back to its place", async () => {
@@ -238,6 +235,7 @@ test("a view is renamed and deleted from its menu, and Undo brings it back to it
     await focusIs("Changed");
 
     await act("Delete view");
+    await page.getByText("View deleted. Your notes are unchanged.").first().waitFor();
     // The choice stays, now without a name.
     await focusIs("2 notes");
     await chip("Remove first").waitFor();
@@ -247,7 +245,7 @@ test("a view is renamed and deleted from its menu, and Undo brings it back to it
     await focusIs("Changed");
     assert.equal(await page.getByRole("button", { name: "Undo" }).count(), 0);
     if (open === phone) await button().click();
-    assert.deepEqual(await names(inPanel()), ["Changed", "Second"]);
+    assert.deepEqual(await names(), ["Changed", "Second"]);
     if (open === phone) await press("Escape");
 
     await act("Rename view");
@@ -288,7 +286,7 @@ test("a view without notes stays, and one deleted elsewhere leaves the choice", 
   await page.goto(site);
   await view("Leaving").click();
   for (const id of ids) cli(["write", id], "No tag");
-  await page.getByText("No notes match").waitFor();
+  await page.getByText("New notes in this view automatically get #leaving.").waitFor();
   await heading("Leaving").waitFor();
   assert.match((await view("Leaving").textContent())!, /0 notes/);
 
@@ -329,7 +327,7 @@ test("a view opens from a note, and the untagged notes are no view", async () =>
 test("on a narrow phone a long name and many views do not stretch the page", async () => {
   fill([[2, "narrow"], [11, "narrow wide"]]);
   const long = "A very long name of a view that cannot fit in any row of a phone";
-  await make([long, "narrow"], ...Array.from({ length: 12 }, (_, i): [string, ...string[]] => [`Nested view ${i}`, "narrow", `n${i}`]));
+  await make([long, "narrow"], ...Array.from({ length: 12 }, (_, i): [string, ...string[]] => [`Saved view ${i}`, "narrow", `n${i}`]));
   await openPage({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
   await page.goto(site);
   await button().click();
@@ -340,8 +338,9 @@ test("on a narrow phone a long name and many views do not stretch the page", asy
   const right = (await boxOf(actions())).x + (await boxOf(actions())).width;
   assert.ok(right <= 320, `the menu button ends at ${right}`);
 
-  await nestedView("Nested view 11").click();
-  await heading("Nested view 11").waitFor();
+  await button().click();
+  await view("Saved view 11").click();
+  await heading("Saved view 11").waitFor();
   assert.equal(await wider(), 0);
   await chip(/^Remove n11/).click();
   await chip(/and wide,/).click();

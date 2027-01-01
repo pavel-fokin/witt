@@ -4,7 +4,6 @@ import type { NoteSummary } from "../api";
 import { useArrival, type Handover } from "../hooks/use-handover";
 import { addressOf, keepList, listBefore, tagsIn, untagged } from "../lists";
 import { useRoot } from "../loaders";
-import { placeAmong } from "../views";
 import { cross, Icon } from "./icon";
 import { focusHeading, Heading } from "./page-heading";
 
@@ -130,13 +129,17 @@ export function useFilteredNotes(): NoteSummary[] {
   return withTags(notes, chosen);
 }
 
-/** Where the chosen tags are among the saved views. */
-export const useViews = () => placeAmong(useRoot().views, useFilter().chosen);
+/** Choosing the same tags in any order opens the same view. */
+export function useCurrentView() {
+  const { views } = useRoot();
+  const { chosen } = useFilter();
+  return views.find((view) => view.tags.length === chosen.length && view.tags.every((tag) => chosen.includes(tag)));
+}
 
 /** What the list is called: by its view, or as all notes. Tags that are no view give it no name. */
 export function useListName(): string | undefined {
   const { chosen } = useFilter();
-  const { current } = useViews();
+  const current = useCurrentView();
 
   return chosen.length === 0 ? "All notes" : current?.name;
 }

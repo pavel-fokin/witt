@@ -6,8 +6,8 @@ const word = String.raw`[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*`;
 /** A tag, by the rules of `FindTags` on the server: it has a letter, and comes after a space, a bracket or nothing. */
 export const tag = new RegExp(String.raw`${start}(?=[\p{N}-]*\p{L})${word}(?!_*[\p{L}\p{M}\p{N}-])`, "gu");
 
-/** A tag that is not finished, at the end of the text before the caret. Its group is the tag without the #. */
-export const unfinishedTag = new RegExp(`${start}(${word})$`, "u");
+/** A tag that is not finished, at the end of the text before the caret. Its group is empty just after #, then the letters typed. */
+export const unfinishedTag = new RegExp(`${start}(${word}|)$`, "u");
 
 /** The tag that the text is, in small letters as the server makes them: one for each, so a Σ at the end of a word is a σ too. */
 export const nameIn = (text: string) => Array.from(text.slice(1), (letter) => [...letter.toLowerCase()][0]).join("");

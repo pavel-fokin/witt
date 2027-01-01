@@ -28,7 +28,11 @@ export function Tags() {
             </li>
           ))}
         </ul>
-        {tags.length === 0 && <p className="px-3 py-2 text-sm text-faint">No tags yet. Write one in a note, such as #idea.</p>}
+        {tags.length === 0 && (
+          <p className="px-3 py-2 text-sm text-faint">
+            No tags yet. Write #idea in a note or ask your agent to add it. Select #idea to see all notes with that tag.
+          </p>
+        )}
       </div>
     </>
   );

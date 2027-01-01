@@ -10,13 +10,42 @@ const opened = () => page.locator("article .note-text").waitFor();
 const option = (name: string | RegExp) => page.getByRole("dialog", { name: "Search" }).getByRole("option", { name });
 const search = async (typed: string) => {
   await press("ControlOrMeta+k");
-  await focusIs("Search notes");
+  await focusIs("Search notes or tags");
   await type(typed);
 };
 
 // Each test has only its own notes.
 beforeEach(async () => {
   for (const line of cli(["search"]).split("\n").filter(Boolean)) await page.request.delete(`${site}/api/notes/${line.split("\t")[0]}`);
+});
+
+test("the hosted page keeps the ChatGPT instructions after sign-up and after the first note", async () => {
+  await page.goto(site);
+  await heading("No notes yet").waitFor();
+  const connect = page.getByText("Connect ChatGPT");
+  assert.equal(await connect.count(), 0);
+
+  const host = "https://witt.example";
+  await page.route(`${host}/**`, async (route) => {
+    const response = await page.request.get(site + new URL(route.request().url()).pathname);
+    await route.fulfill({ response });
+  });
+  // HTTPS alone does not mean this server accepts connections from ChatGPT.
+  const metadata = `${host}/.well-known/oauth-protected-resource/mcp`;
+  const answered = page.waitForResponse(metadata);
+  await page.goto(host);
+  await answered;
+  assert.equal(await connect.count(), 0);
+
+  await page.route(metadata, (route) => route.fulfill({ json: { resource: `${host}/mcp` } }));
+  await page.reload();
+  await connect.click();
+  await page.getByText(`${host}/mcp`).waitFor();
+  await page.getByText("Save this to witt with the tag #idea.").waitFor();
+  create("First note");
+  await page.goto(`${host}/settings/access`);
+  await connect.click();
+  await page.getByText(`${host}/mcp`).waitFor();
 });
 
 test("the panel says how many tags there are, and the page shows them, the most used first", async () => {
@@ -41,11 +70,13 @@ test("the panel says how many tags there are, and the page shows them, the most 
   await note("Without a tag").waitFor();
 });
 
-test("the page without any tag says how to make one", async () => {
+test("the first note makes Tags available even before the first tag", async () => {
+  create("From ChatGPT");
   await desktop();
-  await page.goto(`${site}/tags`);
-  await page.getByText("No tags yet.").waitFor();
-  // The person is there, so its row is too.
+  await page.goto(site);
+  await tagsPlace().click();
+  await tag("Untagged").waitFor();
+  await page.getByText("Write #idea in a note").waitFor();
   assert.equal(await tagsPlace().textContent(), "Tags0 tags");
 });
 
@@ -143,7 +174,7 @@ test("where no note is found Enter opens the first tag, and in a list the headin
   await note("apart 1").focus();
   await search("apart");
   await page.getByRole("group", { name: "Tags" }).getByRole("button", { name: "apart" }).click();
-  await page.getByRole("combobox", { name: "Search notes" }).fill("zone");
+  await page.getByRole("combobox", { name: "Search notes or tags" }).fill("zone");
   await page.getByRole("status").filter({ hasText: "No notes match" }).waitFor();
   await option("#zone 3 notes").and(page.locator("[aria-selected=true]")).waitFor();
   await press("Enter");

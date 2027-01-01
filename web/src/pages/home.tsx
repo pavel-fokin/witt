@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { Link } from "react-router";
+import { ConnectChatGPT } from "../components/connect-chatgpt";
 import { compose, Icon } from "../components/icon";
 import { openKeyboard } from "../components/keyboard-field";
 import { NoteList } from "../components/note-list";
@@ -7,9 +8,9 @@ import { column, listColumn, PageHeader, PageTitle } from "../components/page-he
 import { PanelContext } from "../components/panel";
 import { SearchButton } from "../components/search";
 import { SyncStatus } from "../components/sync-status";
-import { ListHeading, TagRow, useFilter } from "../components/tag-filter";
+import { ListHeading, TagRow, useCurrentView, useFilter } from "../components/tag-filter";
 import { buttonClass } from "../components/ui/button";
-import { ViewActions, ViewRow } from "../components/views";
+import { ViewActions } from "../components/views";
 import { useDesktop } from "../hooks/use-desktop";
 import type { NewNoteState } from "../hooks/use-handover";
 import { useRoot } from "../loaders";
@@ -18,6 +19,7 @@ import { useRoot } from "../loaders";
 export function Home() {
   const { notes } = useRoot();
   const { chosen } = useFilter();
+  const current = useCurrentView();
   const { docked } = useContext(PanelContext);
   const desktop = useDesktop();
   // A note scrolled to lands below what stays under the header: the row of tags, and "Not synced" when it is there.
@@ -35,8 +37,7 @@ export function Home() {
         {!docked && <SyncStatus className="px-5 md:px-3" />}
         <TagRow />
       </div>
-      <ViewRow />
-      {notes.length > 0 ? (
+      {notes.length > 0 || current ? (
         <nav
           aria-label="Notes"
           className={`flex-1 px-1 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] md:pb-16 ${listColumn} ${room}`}
@@ -50,6 +51,7 @@ export function Home() {
             <Icon d={compose} />
             New note
           </Link>
+          <ConnectChatGPT />
         </div>
       )}
     </>

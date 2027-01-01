@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link, NavLink, useLocation, useMatch } from "react-router";
 import { firstShown, scrollToPlace } from "../caret";
@@ -11,7 +11,7 @@ import { cross, Icon, panel, search } from "./icon";
 import { focusHeading } from "./page-heading";
 import { OpenSearch } from "./search";
 import { SyncStatus } from "./sync-status";
-import { Count, useFilter, useViews, withTags } from "./tag-filter";
+import { Count, useCurrentView, useFilter, withTags } from "./tag-filter";
 import { IconButton, headerIconClass } from "./ui/icon-button";
 import { row, UserMenu } from "./user-menu";
 
@@ -161,9 +161,9 @@ export function PanelDialog() {
 
 /** `dock` is the panel beside the page, not the one in the dialog. */
 function PanelContent({ dock = false }: { dock?: boolean }) {
-  const { notes, deleted, username, signOut } = useRoot();
+  const { notes, views, deleted, username, signOut } = useRoot();
   const { chosen, choose } = useFilter();
-  const { top, parent } = useViews();
+  const current = useCurrentView();
   const { dialog, docked, close } = useContext(PanelContext);
   const openSearch = useContext(OpenSearch);
   // The tags, the trash and the settings are places of their own, with none of the notes in the list.
@@ -173,8 +173,18 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   const listed = !inTags && !inTrash && !inSettings;
   const tags = new Set(notes.flatMap((note) => note.tags)).size;
   // With nothing in it, a page has a row only while the person is there.
-  const showTags = tags > 0 || inTags;
+  const showTags = notes.length > 0 || inTags;
   const showTrash = deleted.length > 0 || inTrash;
+
+  // A poll can remove the view that has the focus. In a modal panel the page heading is out of reach.
+  const focusedView = useRef(false);
+  const places = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!focusedView.current || document.activeElement !== document.body) return;
+    focusedView.current = false;
+    if (docked) focusHeading();
+    if (document.activeElement === document.body) moveFocus(places.current!.querySelector("button"), false);
+  }, [views, docked]);
 
   /** Closes the dialog, if the panel is in it, and says where the focus goes from there. */
   const leaveDialog = (focus: () => void) => {
@@ -249,12 +259,12 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
       </div>
 
       {/* Relative, so that its sr-only texts scroll in it and do not stretch the page. */}
-      <nav aria-label="Places" className="scroll-list relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
+      <nav ref={places} aria-label="Places" className="scroll-list relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
         {placeRow("All notes", notes.length, listed && chosen.length === 0, () => pick([]))}
-        {top.length > 0 && (
-          <ul aria-label="Views">
-            {top.map((view) => (
-              <li key={view.id}>{placeRow(view.name, withTags(notes, view.tags).length, listed && view === parent, () => pick(view.tags))}</li>
+        {views.length > 0 && (
+          <ul aria-label="Views" onFocus={() => (focusedView.current = true)} onBlur={() => (focusedView.current = false)}>
+            {views.map((view) => (
+              <li key={view.id}>{placeRow(view.name, withTags(notes, view.tags).length, listed && view === current, () => pick(view.tags))}</li>
             ))}
           </ul>
         )}

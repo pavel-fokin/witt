@@ -5,7 +5,7 @@ import { cli, create, edit, page, press, read, site, text, type } from "./helper
 import { boxOf, button, desktop, dialog, focusIs, heading, phone, place, shortcut } from "./list-helpers.ts";
 
 const search = () => page.getByRole("dialog", { name: "Search" });
-const searchField = () => page.getByRole("combobox", { name: "Search notes" });
+const searchField = () => page.getByRole("combobox", { name: "Search notes or tags" });
 const searchRow = () => page.getByRole("button", { name: "Search", exact: true });
 const panelSearch = () => dialog().getByRole("button", { name: "Search" });
 const headerSearch = () => page.locator("main header").getByRole("button", { name: "Search" });
@@ -35,7 +35,8 @@ test("the Search row of the docked panel opens the search, and no page header ha
 
   await searchRow().click();
   await search().waitFor();
-  await focusIs("Search notes");
+  assert.equal(await searchField().getAttribute("placeholder"), "Search notes or tags");
+  await focusIs("Search notes or tags");
   await press("Escape");
   await search().waitFor({ state: "hidden" });
 });
@@ -46,7 +47,7 @@ test("an edit has the focus back after a search opened from the panel", async ()
   await edit(id);
   await type(" and");
   await searchRow().click();
-  await focusIs("Search notes");
+  await focusIs("Search notes or tags");
   await press("Escape");
   await search().waitFor({ state: "hidden" });
   await type(" after");
@@ -62,7 +63,8 @@ test("on a phone Search closes the panel and opens the search, ready to type", a
   // The header of the list has a button of its own, which has the focus back.
   await headerSearch().tap();
   await search().waitFor();
-  await focusIs("Search notes");
+  assert.equal(await searchField().getAttribute("placeholder"), "Search notes or tags");
+  await focusIs("Search notes or tags");
   await press("Escape");
   await search().waitFor({ state: "hidden" });
   await focusIs("Search");
@@ -76,7 +78,7 @@ test("on a phone Search closes the panel and opens the search, ready to type", a
     await panelSearch().tap();
     await type("phonef");
     await dialog().waitFor({ state: "hidden" });
-    await focusIs("Search notes");
+    await focusIs("Search notes or tags");
     assert.equal(await searchField().inputValue(), "phonef");
 
     await press("Escape");
