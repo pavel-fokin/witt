@@ -20,10 +20,11 @@ may have notes with the same id.
 - `GET /signup` and `POST /signup` are the page and the form that make an
   account from `username` and `password`, and sign the person in. A
   username has 1 to 39 lowercase letters, digits or hyphens, with no
-  hyphen at either end or two in a row, and a few names that are paths
-  of the server are not given (`api`, `login`, `signup`, `logout` and
-  others). Uppercase letters are made lowercase. A password has at least
-  15 characters. Anyone who reaches the server can create an account.
+  hyphen at either end or two in a row, and a few names are not given:
+  paths of the server, such as `api` and `login`, and those that seem to
+  speak for witt, such as `support`. Uppercase letters are made lowercase.
+  A password has at least 15 characters. Anyone who reaches the server can
+  create an account.
 - `GET /login` and `POST /login` are the sign-in page and form. A wrong
   username or password gets the same answer, 401, which does not say
   which.

@@ -99,7 +99,7 @@ func TestUsernames(t *testing.T) {
 	if _, err := a.SignUp(t.Context(), strings.Repeat("a", 39), password, false); err != nil {
 		t.Errorf("39 characters: %v", err)
 	}
-	for _, name := range []string{"api", "login", "TRASH", "settings"} {
+	for _, name := range []string{"api", "login", "TRASH", "settings", "privacy", "Witt"} {
 		_, err := a.SignUp(t.Context(), name, password, false)
 		wantKind(t, err, core.Conflict, "That username is taken.")
 	}

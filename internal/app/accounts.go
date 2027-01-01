@@ -33,12 +33,15 @@ const (
 	MaxFormSize = 4096
 )
 
-// reserved are the names of paths of the server and the page, and a few kept
-// for later. A person who asks for one is told it is taken.
+// reserved are the names of paths of the server and the page, a few kept for
+// later, and those that would seem to speak for witt. A person who asks for one
+// is told it is taken.
 var reserved = map[string]bool{
 	"login": true, "signup": true, "logout": true, "api": true, "mcp": true, "oauth": true, "assets": true,
 	"trash": true, "tags": true, "notes": true, "new": true, "settings": true, "admin": true,
-	"help": true,
+	"help": true, "about": true, "privacy": true, "terms": true, "pricing": true, "docs": true, "blog": true,
+	"download": true, "account": true,
+	"witt": true, "support": true, "security": true, "root": true, "system": true,
 }
 
 var validUsername = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
