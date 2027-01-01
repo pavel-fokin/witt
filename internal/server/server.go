@@ -91,14 +91,13 @@ func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 			r.Handle("/api/events", acc.protectToken("sync", bearerChallenge, events(), db.ScopeSync))
 			o := newOAuth(acc, cfg.Host)
 			o.routes(r)
+			r.Get("/", acc.landing(acc.protect(pages), o.resource()))
 			mcpChallenge = o.challenge()
 		}
 		r.Get("/login", acc.showForm(signInForm))
 		r.Post("/login", acc.signIn)
-		if !hosted {
-			r.Get("/signup", acc.showForm(signUpForm))
-			r.Post("/signup", acc.signUp)
-		}
+		r.Get("/signup", acc.showForm(signUpForm))
+		r.Post("/signup", acc.signUp)
 		r.Post("/logout", acc.signOut)
 		// What a client looks for and is not there must not look like the sign-in page.
 		r.Handle("/.well-known/*", http.NotFoundHandler())

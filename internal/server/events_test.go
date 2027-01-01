@@ -523,7 +523,7 @@ func TestEachTokenOpensOnlyItsOwn(t *testing.T) {
 		c.refused(c.send("GET", path, "", s.headers...), 401)
 	}
 	c.refused(c.send("POST", "/api/notes", `{"content":"x"}`, s.headers...), 401)
-	c.is(c.send("GET", "/", "", s.headers...), 303)
+	c.is(c.send("GET", "/notes/abc234", "", s.headers...), 303)
 	equal(t, "notes", len(c.list(c.send("GET", "/api/notes", "", api...), 200)), 0)
 	c.refused(c.send("PUT", "/api/events", give, s.headers...), 405)
 }

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { Place } from "../agent-changes";
+import { nameOf } from "../author";
 import { formatDateTime } from "../time";
 import { chevron, cross, Icon } from "./icon";
 import { buttonClass } from "./ui/button";
@@ -108,8 +109,8 @@ type PanelProps = {
 };
 
 /**
- * The panel at the bottom of a review: why the current change was made and when, and the way to the others. It marks the
- * current one in the text, and after it in the page it leaves as much room as it covers.
+ * The panel at the bottom of a review: why the current change was made, by whom and when, and the way to the others. It
+ * marks the current one in the text, and after it in the page it leaves as much room as it covers.
  */
 export function ReviewPanel({ id, article, places, finding, onCloseFind, onClose }: PanelProps) {
   const panel = useRef<HTMLElement>(null);
@@ -173,7 +174,9 @@ export function ReviewPanel({ id, article, places, finding, onCloseFind, onClose
       <aside ref={panel} id={id} aria-label="Changes" tabIndex={-1} className="review-panel">
         <div className="max-h-[30dvh] min-w-0 flex-1 overflow-y-auto pr-4 wrap-break-word">
           <p className={`text-base leading-snug font-medium ${by.reason ? "" : "text-muted"}`}>{by.reason || "No reason given"}</p>
-          <p className="text-xs text-faint">{formatDateTime(by.createdAt)}</p>
+          <p className="text-xs text-faint">
+            {nameOf(by.actor)} · {formatDateTime(by.createdAt)}
+          </p>
         </div>
         {/* The lowest row on a phone, so the buttons stay in place when the reason wraps. */}
         <div className="flex flex-none items-center">

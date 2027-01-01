@@ -166,12 +166,22 @@ func TestOAuthAfterSigningIn(t *testing.T) {
 	c.is(res, 303)
 	equal(t, "sent to", res.header.Get("Location"), "/login"+query)
 
-	// A wrong password keeps the query.
-	for _, res := range []response{c.send("GET", "/login"+query, ""), c.form("/login"+query, "alice", "wrong")} {
-		if !strings.Contains(html.UnescapeString(res.body), "/login"+query) {
-			t.Errorf("no %s in the page: %s", "/login"+query, res.body)
+	// The pages keep the query for each other, also after a wrong password, and say what the person came for.
+	for _, res := range []response{c.send("GET", "/login"+query, ""), c.form("/login"+query, "alice", "wrong"), c.send("GET", "/signup"+query, ""), c.form("/signup"+query, "bob", "short")} {
+		for _, want := range []string{"/login" + query, "/signup" + query, "To connect ChatGPT"} {
+			if !strings.Contains(html.UnescapeString(res.body), want) {
+				t.Errorf("no %s in the page: %s", want, res.body)
+			}
 		}
 	}
+	for _, path := range []string{"/login", "/login?client_id=another"} {
+		if strings.Contains(c.send("GET", path, "").body, "ChatGPT") {
+			t.Errorf("%s speaks of ChatGPT to a person who did not come from it", path)
+		}
+	}
+	res = c.form("/signup"+query, "bob", loginPassword)
+	c.is(res, 303)
+	equal(t, "after making an account", res.header.Get("Location"), page)
 	res = c.form("/login"+query, "alice", loginPassword)
 	c.is(res, 303)
 	equal(t, "after signing in", res.header.Get("Location"), page)

@@ -52,7 +52,7 @@ func serve(ctx context.Context, a *app.App, store *db.DB, args []string) error {
 	}
 	fmt.Println("witt is at", url)
 	if !local && config.Mode == server.Local {
-		fmt.Fprintln(os.Stderr, "witt: warning: anyone on the network can sign up here, and the connection is not encrypted")
+		fmt.Fprintln(os.Stderr, "witt: warning: anyone on the network can create an account here, and the connection is not encrypted")
 	}
 
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}

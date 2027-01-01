@@ -21,7 +21,7 @@ import (
 const (
 	hostedCookie       = "__Host-witt_session"
 	localCookie        = "witt_session"
-	sessionAge         = 24 * time.Hour
+	sessionAge         = 30 * 24 * time.Hour
 	attemptLimit       = 10
 	attemptWindow      = time.Minute
 	sessionUnavailable = "Could not access your session. Try again."
@@ -36,13 +36,19 @@ var publicHostname = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9]
 
 // form is a page with a username and a password, and a link to the other.
 type form struct {
-	Title, Action, Autocomplete, OtherText, OtherHref string
-	Message                                           string
+	Title                           string // of the page and its button
+	Heading, Action, Autocomplete   string
+	NewAccount                      bool // whether it says the rules for a username and a password
+	OtherText, OtherLink, OtherHref string
+	App                             string // the app that waits for access, if one sent the person
+	Message                         string
 }
 
 var (
-	signInForm = form{Title: "Sign in", Action: "/login", Autocomplete: "current-password", OtherText: "Create an account", OtherHref: "/signup"}
-	signUpForm = form{Title: "Sign up", Action: "/signup", Autocomplete: "new-password", OtherText: "Sign in to an account", OtherHref: "/login"}
+	signInForm = form{Title: "Sign in", Heading: "Sign in to witt", Action: "/login", Autocomplete: "current-password",
+		OtherText: "New to witt?", OtherLink: "Create an account", OtherHref: "/signup"}
+	signUpForm = form{Title: "Create account", Heading: "Create your witt account", Action: "/signup", Autocomplete: "new-password", NewAccount: true,
+		OtherText: "Already have an account?", OtherLink: "Sign in", OtherHref: "/login"}
 )
 
 func renderForm(w http.ResponseWriter, status int, f form, message string) {
@@ -54,21 +60,21 @@ func renderForm(w http.ResponseWriter, status int, f form, message string) {
 // its form can send the person to, also by a redirect.
 func renderPage(w http.ResponseWriter, status int, name string, data any, formAction string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; manifest-src 'self'; style-src 'unsafe-inline'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
 	w.WriteHeader(status)
 	_ = pageTemplates.ExecuteTemplate(w, name, data)
 }
 
-// formFor returns the form for a request. If it came from the page where an app
-// asks for access, see oauth, the form keeps the query of that page, and after
-// signing in the person is back there. The hosted server has no sign-up to link
-// to.
-func (s *accounts) formFor(r *http.Request, f form) form {
-	if s.hosted {
-		f.OtherText = ""
-	}
+// continuing returns the form for a request. If it came from the page where an
+// app asks for access, see oauth, the query of that page goes along from form to
+// form, and after signing in the person is back there.
+func (f form) continuing(r *http.Request) form {
 	if asksForAccess(r) {
 		f.Action += "?" + r.URL.RawQuery
+		f.OtherHref += "?" + r.URL.RawQuery
+	}
+	if r.URL.Query().Get("client_id") == appID {
+		f.App = appTitle
 	}
 	return f
 }
@@ -196,6 +202,19 @@ func (s *accounts) protect(next http.Handler) http.Handler {
 	})
 }
 
+// landing serves the page that says what witt is to a person without a session,
+// and the notes to one with it. mcpAddress is what an agent connects to.
+func (s *accounts) landing(notes http.Handler, mcpAddress string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// An error is for the notes to answer: they ask for the session too.
+		if _, found, err := s.sessionUser(r); found || err != nil {
+			notes.ServeHTTP(w, r)
+			return
+		}
+		renderPage(w, http.StatusOK, "landing.html", struct{ MCPAddress string }{mcpAddress}, "'none'")
+	}
+}
+
 func hostedHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -208,7 +227,7 @@ func hostedHeaders(next http.Handler) http.Handler {
 // on.
 func (s *accounts) showForm(f form) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		f := s.formFor(r, f)
+		f := f.continuing(r)
 		_, found, err := s.sessionUser(r)
 		if err != nil {
 			log.Printf("check session: %v", err)
@@ -250,7 +269,7 @@ func unavailable(w http.ResponseWriter, f form, doing string, err error) {
 }
 
 func (s *accounts) signIn(w http.ResponseWriter, r *http.Request) {
-	f := s.formFor(r, signInForm)
+	f := signInForm.continuing(r)
 	username, password, ok := readForm(w, r, f)
 	if !ok {
 		return
@@ -275,14 +294,16 @@ func (s *accounts) signIn(w http.ResponseWriter, r *http.Request) {
 	s.startSession(w, r, user, f)
 }
 
-// signUp makes an account. The hosted server does not have it, as anyone could.
+// signUp makes an account. On the hosted server it never takes the
+// installation's user: behind a proxy on the same computer, everyone seems to
+// be there.
 func (s *accounts) signUp(w http.ResponseWriter, r *http.Request) {
-	f := s.formFor(r, signUpForm)
+	f := signUpForm.continuing(r)
 	username, password, ok := readForm(w, r, f)
 	if !ok {
 		return
 	}
-	user, err := s.base.SignUp(r.Context(), username, password, fromThisComputer(r))
+	user, err := s.base.SignUp(r.Context(), username, password, !s.hosted && fromThisComputer(r))
 	if e, ok := errors.AsType[core.Error](err); ok {
 		renderForm(w, statusOf(e.Kind), f, e.Message)
 		return

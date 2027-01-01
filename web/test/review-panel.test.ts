@@ -13,6 +13,7 @@ test("the panel has the reason, the place and the steps, which go round", async 
   assert.equal(await panel().evaluate((element) => getComputedStyle(element).outlineStyle), "none");
   assert.equal(await position(), "2 of 2, changed");
   assert.equal(await reason(), "why not");
+  assert.match(await panel().locator("p").nth(1).innerText(), /^\w.* · .*\d/);
   await next();
   assert.equal(await position(), "1 of 2, changed");
   assert.equal(await reason(), "No reason given");

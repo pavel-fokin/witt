@@ -341,7 +341,7 @@ If it was never synced:
 3. `witt import notes.zip`
 
 Notes in the trash are not exported: they stay in the old file. An account
-for `witt serve` is in the old database too, so sign up again from this
+for `witt serve` is in the old database too, so create it again from this
 computer.
 
 ## Serve
@@ -354,24 +354,23 @@ the address to open, and runs until interrupted with Ctrl-C or SIGTERM.
   reach. A port of 0 picks a free one, and the printed address has it.
   For an address such as `0.0.0.0` that means any, the printed address
   uses `localhost`.
-- The page asks for a sign-in. The first visit from this computer has
-  a sign-up, which gives the notes made with the CLI their owner: the
-  username and password. From another device, a sign-up makes a new,
-  empty account. Once the notes are claimed, a sign-up from this
-  computer makes a new account too. For an address that is not loopback,
-  `serve` warns on stderr that anyone on the network can sign up, and
-  that the connection is not encrypted.
+- The page asks for a sign-in. The first account created from this computer
+  gives the notes made with the CLI their owner: the username and password.
+  One created from another device is new and empty. Once the notes are
+  claimed, one created from this computer is new too. For an address that
+  is not loopback, `serve` warns on stderr that anyone on the network can
+  create an account, and that the connection is not encrypted.
 - A username has 1 to 39 letters, digits or hyphens, does not start or
   end with a hyphen or have two in a row, and is kept in lowercase. A
   password has at least 15 characters.
 - `WITT_PUBLIC_HOST`, a domain name, alone makes the server hosted: see
-  `docs/api.md`. A hosted server has no sign-up.
-- `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give the installation's
-  user the first username and password, as a sign-up would, for a
-  server that is upgraded or new. `WITT_LOGIN_USER` must fit the username
-  rules (a-z, 0-9, single hyphens, not a reserved name; uppercase becomes
-  lowercase), or `serve` refuses to start. They go together. Once the user has a
-  password they are not read, and `serve` warns about that on stderr.
+  `docs/api.md`.
+- `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give the installation's user
+  the first username and password, for a server that is upgraded or new.
+  `WITT_LOGIN_USER` must fit the username rules (a-z, 0-9, single hyphens,
+  not a reserved name; uppercase becomes lowercase), or `serve` refuses to
+  start. They go together. Once the user has a password they are not read,
+  and `serve` warns about that on stderr.
 - `WITT_API_TOKEN`, at least 32 printable characters without spaces,
   lets a program use the API and the MCP server as the installation's
   user, with `Authorization: Bearer`. Without the variable no such token works.

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -53,16 +52,9 @@ func cookieOf(t *testing.T, res response) *http.Cookie {
 	return cookie
 }
 
-// signUp makes an account and returns the headers of its session. The hosted
-// server has no sign-up, so there the account is made without it.
+// signUp makes an account and returns the headers of its session.
 func (c *client) signUp(username string, headers ...string) []string {
 	c.t.Helper()
-	if c.host == loginHost {
-		if _, err := c.app.SignUp(c.t.Context(), username, loginPassword, false); err != nil {
-			c.t.Fatal(err)
-		}
-		return c.signIn(username, headers...)
-	}
 	return c.session(c.form("/signup", username, loginPassword, headers...), headers)
 }
 
@@ -99,11 +91,7 @@ func TestSignUpSignInAndOut(t *testing.T) {
 			c.is(c.send("GET", "/", "", session...), 200)
 
 			// A signed-in person is sent to the notes.
-			paths := []string{"/login"}
-			if mode == Local {
-				paths = append(paths, "/signup")
-			}
-			for _, path := range paths {
+			for _, path := range []string{"/login", "/signup"} {
 				res := c.send("GET", path, "", session...)
 				c.is(res, 303)
 				equal(t, path+" redirect", res.header.Get("Location"), "/")
@@ -157,7 +145,7 @@ func TestSignUpRefuses(t *testing.T) {
 	}
 	// The form fields are for a new password, and each page links to the other.
 	res := c.send("GET", "/signup", "")
-	for _, want := range []string{`autocomplete="new-password"`, `href="/login"`, `name="username"`} {
+	for _, want := range []string{`autocomplete="new-password"`, `href="/login"`, `name="username"`, "Up to 39 letters", "At least 15 characters."} {
 		if !strings.Contains(res.body, want) {
 			t.Errorf("sign-up page lacks %s", want)
 		}
@@ -170,10 +158,9 @@ func TestSignUpRefuses(t *testing.T) {
 func TestNotSignedIn(t *testing.T) {
 	for _, mode := range []Mode{Local, Hosted} {
 		c := accountsClient(t, mode)
-		res := c.send("GET", "/", "")
+		res := c.send("GET", "/notes/abc234", "")
 		c.is(res, 303)
 		equal(t, "redirect", res.header.Get("Location"), "/login")
-		c.is(c.send("GET", "/notes/abc234", ""), 303)
 		c.refused(c.send("GET", "/api/notes", ""), 401)
 		c.refused(c.send("POST", "/api/notes", `{"content":"blocked"}`), 401)
 		c.refused(c.send("GET", "/api/notes", "", "Cookie", localCookie+"="+"nonsense", "Cookie", hostedCookie+"=nonsense"), 401)
@@ -181,6 +168,9 @@ func TestNotSignedIn(t *testing.T) {
 		// The public files stay public.
 		c.is(c.send("GET", "/manifest.webmanifest", ""), 200)
 		c.is(c.send("GET", "/apple-touch-icon.png", ""), 200)
+		if csp := c.send("GET", "/login", "").header.Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self'") {
+			t.Errorf("the policy blocks the icon: %s", csp)
+		}
 	}
 }
 
@@ -340,21 +330,36 @@ func TestClaimNeedsThisComputer(t *testing.T) {
 	}
 }
 
-func TestHostedHasNoSignUp(t *testing.T) {
+// Behind a proxy on the same computer, everyone seems to be there.
+func TestHostedNeverClaims(t *testing.T) {
 	c := accountsClient(t, Hosted)
-	// Not even from this computer, which could take the installation's user.
-	here := []string{"RemoteAddr", "127.0.0.1:5000"}
-	c.is(c.form("/signup", "visitor", loginPassword, here...), 405)
-	if _, err := c.db.User(t.Context(), "visitor"); !errors.Is(err, core.ErrNotFound) {
-		t.Errorf("user = %v, want none", err)
+	if _, err := c.app.Create(t.Context(), "made by the CLI", ""); err != nil {
+		t.Fatal(err)
 	}
-	res := c.send("GET", "/signup", "", here...)
-	c.is(res, 303)
-	equal(t, "redirect", res.header.Get("Location"), "/login")
-	for _, res := range []response{c.send("GET", "/login", ""), c.form("/login", "visitor", loginPassword)} {
-		if strings.Contains(res.body, "<a ") {
-			t.Errorf("the sign-in page has a link: %s", res.body)
+	session := c.signUp("visitor", "RemoteAddr", "127.0.0.1:5000")
+	equal(t, "notes of a visitor", len(c.list(c.send("GET", "/api/notes", "", session...), 200)), 0)
+	user, err := c.db.Installation(t.Context())
+	if err != nil || user.PasswordHash != "" {
+		t.Errorf("installation user = %+v, %v", user, err)
+	}
+}
+
+func TestLanding(t *testing.T) {
+	equal(t, "local", accountsClient(t, Local).send("GET", "/", "").header.Get("Location"), "/login")
+	c := accountsClient(t, Hosted)
+	res := c.send("GET", "/", "")
+	c.is(res, 200)
+	for _, want := range []string{`href="/login"`, `href="/signup"`, "https://" + loginHost + "/mcp"} {
+		if !strings.Contains(res.body, want) {
+			t.Errorf("the landing page lacks %s", want)
 		}
+	}
+	// It is at the one address, and only for a person without a session.
+	equal(t, "a note", c.send("GET", "/notes/abc234", "").header.Get("Location"), "/login")
+	notes := c.send("GET", "/", "", c.signUp("alice")...)
+	c.is(notes, 200)
+	if notes.body == res.body {
+		t.Error("a signed-in person gets the landing page")
 	}
 }
 
@@ -389,7 +394,7 @@ func TestTokenActsAsItsUser(t *testing.T) {
 	c.refused(c.send("GET", "/api/notes", "", append(other, "Authorization", "Bearer wrong")...), 401)
 	c.refused(c.send("GET", "/api/notes", "", "Host", "localhost", "Authorization", "Bearer "+testToken), 403)
 	// The token does not open the page.
-	c.is(c.send("GET", "/", "", token...), 303)
+	c.is(c.send("GET", "/notes/abc234", "", token...), 303)
 
 	// Without a token in the database, the header finds no one.
 	if err := c.db.DeleteTokens(t.Context(), userOf(c.t, c.app).ID, db.ScopeAPI); err != nil {

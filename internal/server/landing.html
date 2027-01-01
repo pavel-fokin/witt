@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    {{template "meta"}}
+    <title>witt</title>
+    <meta name="description" content="Notes that you and your AI agents share. You see what an agent changed, and can undo it.">
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#fff, #000);
+        --selected: light-dark(#eceef0, #1d2126);
+        --text: light-dark(#0e1114, #e6e9eb);
+        --muted: light-dark(#3b4047, #d4d8dc);
+        --faint: light-dark(#525960, #b2b8bf);
+        --accent: light-dark(#003caf, #71a2ff);
+        --now: light-dark(#c3d5f7, #1c3a6e);
+        --tag: light-dark(#002c87, #a5c5ff);
+        --line: light-dark(#d4d8dc, #25292f);
+        font: 1rem/1.5 system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      * { box-sizing: border-box; margin: 0; }
+      body { max-inline-size: 62rem; margin-inline: auto; padding-inline: 1.25rem; }
+      a { color: inherit; text-underline-offset: 4px; }
+      h2 { line-height: 1.3; }
+      ol, ul { padding-inline-start: 1.25rem; color: var(--muted); }
+      li::marker { color: var(--faint); }
+      code { font-family: ui-monospace, Menlo, monospace; font-size: 0.875em; overflow-wrap: anywhere; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+      header { display: flex; align-items: center; justify-content: space-between; padding-block: 1.25rem; }
+      .logo { display: block; block-size: 1.5rem; fill: currentColor; }
+      .dot { fill: var(--accent); }
+      header a { padding-block: 0.5rem; text-decoration: none; }
+      header a:hover { text-decoration: underline; }
+
+      .hero { padding-block: 3.5rem 2.75rem; }
+      h1 { max-inline-size: 13ch; font-size: 2.5rem; font-weight: 700; line-height: 1.05; letter-spacing: -0.035em; text-wrap: balance; }
+      .hero p { max-inline-size: 34rem; margin-block: 1.25rem 1.75rem; font-size: 1.125rem; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+      .button { display: inline-block; border-radius: 0.5rem; padding: 0.7rem 1.15rem; background: var(--text); color: var(--bg); font-weight: 600; text-decoration: none; }
+      .button:hover { opacity: 0.88; }
+
+      /* One note over a week. The chosen day shows its version, without a script. */
+      fieldset { display: grid; min-inline-size: 0; border: 1px solid var(--line); border-radius: 0.75rem; padding: 0; overflow: hidden; }
+      .days { display: grid; align-content: start; gap: 2px; border-block-end: 1px solid var(--line); padding: 0.5rem; }
+      .days label { position: relative; border-radius: 0.5rem; padding: 0.6rem 0.75rem; }
+      .days label:hover, .days label:has(:checked) { background: var(--selected); }
+      /* Forced colors take the background away. */
+      @media (forced-colors: active) { .days label:has(:checked) { outline: 1px solid; outline-offset: -1px; } }
+      .days label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+      .days input { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer; }
+      .who { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.9375rem; font-weight: 600; }
+      .day { color: var(--faint); font-size: 0.8125rem; font-weight: 400; line-height: 1.7; }
+      .said { display: block; color: var(--faint); font-size: 0.875rem; line-height: 1.45; }
+
+      .note { display: flex; flex-direction: column; min-inline-size: 0; padding: 1.5rem 1.25rem 1.25rem; }
+      .note h2 { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em; }
+      .note ul { margin-block: 0.75rem; }
+      .note li { margin-block-end: 0.5rem; }
+      .tag { color: var(--tag); }
+      del { color: var(--faint); text-decoration-thickness: 1px; }
+      ins { border-radius: 2px; background: var(--now); box-shadow: 0 0 0 2px var(--now); color: var(--text); text-decoration: none; }
+      /* All three lie in one place, so that the longest gives the height and a choice moves nothing. */
+      .why { display: grid; margin-block-start: auto; padding-block-start: 1.25rem; }
+      .why p { grid-area: 1 / 1; visibility: hidden; border-block-start: 1px solid var(--line); padding-block-start: 0.85rem; color: var(--muted); font-size: 0.9375rem; }
+      .why strong { color: var(--text); font-weight: 600; }
+      fieldset:has(#monday:checked) .monday, fieldset:has(#thursday:checked) .thursday, fieldset:has(#saturday:checked) .saturday { visibility: visible; }
+      fieldset:not(:has(#thursday:checked)) .on-thursday, fieldset:not(:has(#saturday:checked)) .on-saturday, fieldset:has(#saturday:checked) .before-saturday { display: none; }
+
+      .more { display: grid; gap: 2.5rem; padding-block-start: 3.5rem; }
+      .more h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -0.01em; }
+      .more :is(ol, ul) { display: grid; gap: 0.6rem; margin-block-start: 0.9rem; }
+
+      footer { margin-block-start: 3.5rem; border-block-start: 1px solid var(--line); padding-block: 1.5rem 2rem; color: var(--faint); font-size: 0.9375rem; }
+
+      @media (width >= 44rem) {
+        body { padding-inline: 2rem; }
+        .hero { padding-block: 5rem 3.5rem; }
+        h1 { font-size: clamp(3.25rem, 8vw, 5rem); }
+        .hero p { font-size: 1.1875rem; }
+        fieldset { grid-template-columns: 17rem minmax(0, 1fr); }
+        .days { border-block-end: 0; border-inline-end: 1px solid var(--line); }
+        .note { min-block-size: 23rem; padding: 2rem 2rem 1.5rem; }
+        .more { grid-template-columns: 1fr 1fr; padding-block-start: 4.5rem; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      {{template "logo"}}
+      <a href="/login">Sign in</a>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>The notes you and your agents share</h1>
+        <p>Save a decision in ChatGPT. Claude Code reads it on Thursday and corrects a detail. You see what changed, and fix the rest from your phone.</p>
+        <a class="button" href="/signup">Create an account</a>
+      </section>
+      <fieldset aria-label="One note over a week">
+        <div class="days">
+          <label><input type="radio" name="day" id="monday"><span class="who">ChatGPT <span class="day">Monday</span></span><span class="said">“Save what we decided to witt.”</span></label>
+          <label><input type="radio" name="day" id="thursday" checked><span class="who">Claude Code <span class="day">Thursday</span></span><span class="said">“Build the cancellation. The rules are in witt.”</span></label>
+          <label><input type="radio" name="day" id="saturday"><span class="who">You <span class="day">Saturday</span></span><span class="said">On your phone, no agent involved.</span></label>
+        </div>
+        <div class="note">
+          <h2>Booking page: what we decided</h2>
+          <ul>
+            <li>Guests pay a <span class="before-saturday">20%</span><span class="on-saturday"><del>20%</del> <ins>30%</ins></span> deposit, the rest on arrival</li>
+            <li>Free cancellation up to 48 hours before<ins class="on-thursday">, in the time zone of the venue</ins><span class="on-saturday">, in the time zone of the venue</span></li>
+            <li>No guest accounts, a link in the email is enough</li>
+          </ul>
+          <p class="tag">#booking</p>
+          <div class="why" aria-live="polite">
+            <p class="monday"><strong>ChatGPT made this note.</strong> It is plain Markdown, and you can edit it like any other.</p>
+            <p class="thursday"><strong>Claude Code changed one line.</strong> Its reason: “48 hours” gave two answers for a guest in another time zone.</p>
+            <p class="saturday"><strong>You changed the deposit.</strong> The next agent that reads the note gets 30%.</p>
+          </div>
+        </div>
+      </fieldset>
+      <div class="more">
+        <section>
+          <h2>Connect ChatGPT</h2>
+          <ol>
+            <li>In ChatGPT on the web, add <code>{{.MCPAddress}}</code> as a custom MCP server.</li>
+            <li>ChatGPT opens witt. Sign in or create an account, and press Allow.</li>
+            <li>Tell it: “Save this to witt.”</li>
+            <li>Open the note here, then ask ChatGPT to change a line in it. You see what changed.</li>
+          </ol>
+        </section>
+        <section>
+          <h2>Good to know</h2>
+          <ul>
+            <li>An agent cannot delete a note, and you can restore any earlier version.</li>
+            <li>The server and the agents you connect can read your notes. Do not keep passwords here.</li>
+            <li>If you forget your password, there is no reset yet.</li>
+          </ul>
+        </section>
+      </div>
+    </main>
+    <footer><a href="https://github.com/pavel-fokin/witt">GitHub</a></footer>
+  </body>
+</html>

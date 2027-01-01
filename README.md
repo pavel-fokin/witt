@@ -78,16 +78,17 @@ witt serve                                             # the notes in a browser,
 ```
 
 `witt serve` asks for a sign-in. On the first visit from this computer,
-sign up: the account gets the notes you made with the CLI. From another
-device a sign-up makes a new, empty account. A username is like GitHub's:
-letters, digits and single hyphens, at most 39. Set `WITT_PUBLIC_HOST` to
-the domain to host it. A hosted witt has no sign-up: `WITT_LOGIN_USER` and
-`WITT_LOGIN_PASSWORD` give its account the credentials, and are ignored with
-a warning once it has a password. `WITT_LOGIN_USER` must fit the username
-rules (a-z, 0-9, single hyphens, not a reserved name; uppercase becomes
-lowercase), or `serve` refuses to start. `WITT_SYNC_TOKEN` is for sync: it
-opens only the exchange of events, `/api/events`. See `docs/cli.md` and
-`docs/api.md`.
+create an account: it gets the notes you made with the CLI. An account
+created from another device is new and empty. A username is like GitHub's:
+letters, digits and single hyphens, at most 39. There is no way to change or
+reset a password. Set `WITT_PUBLIC_HOST` to the domain to host it. Anyone
+who opens a hosted witt can create an account there, which never gets the
+notes that exist: `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give the
+account with those its credentials, and are ignored with a warning once it
+has a password. `WITT_LOGIN_USER` must fit the username rules (a-z, 0-9,
+single hyphens, not a reserved name; uppercase becomes lowercase), or
+`serve` refuses to start. `WITT_SYNC_TOKEN` is for sync: it opens only the
+exchange of events, `/api/events`. See `docs/cli.md` and `docs/api.md`.
 
 To give a program, such as an agent's adapter, your notes, open `Settings`
 in the menu with your username and make a token for it. Its name is in the
@@ -113,10 +114,11 @@ codex mcp add witt --url https://witt.example.com/mcp --bearer-token-env-var WIT
 In Claude on the web, add a custom connector with the same address and the
 token as an API key, sent as `Authorization: Bearer`.
 
-ChatGPT needs no token, but a hosted witt. Add a custom MCP server there with
-the same address and OAuth as the authentication. It opens a page of witt,
-where you sign in and press Allow. It then has access for 90 days, or until you
-revoke it in `Settings`. Other apps cannot connect this way. See `docs/api.md`.
+ChatGPT needs no token, but a hosted witt. Add a custom MCP server there
+with the same address and OAuth as the authentication. It opens a page of
+witt, where you sign in or create an account, and press Allow. It then has
+access for 90 days, or until you revoke it in `Settings`. Other apps cannot
+connect this way. See `docs/api.md`.
 
 Only you delete notes, from the page of a note in `witt serve` or the app.
 A deleted note stays in Recently deleted for 30 days, where you can restore it.
@@ -208,5 +210,5 @@ A backup of the whole `~/.witt` folder includes the token.
 
 `just install` builds this checkout, with what [Install](#install) lists.
 `just dev` runs the server and the web page with reload, on notes of its
-own in `.dev`; it also needs `watchexec`. Sign up at the page's address on
-this computer to see the `.dev` notes. `just test` runs the tests.
+own in `.dev`; it also needs `watchexec`. Create an account at the page's
+address on this computer to see the `.dev` notes. `just test` runs the tests.

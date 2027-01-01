@@ -259,9 +259,9 @@ func (a *App) SignIn(ctx context.Context, username, password string) (core.User,
 }
 
 // ApplyEnvCredentials gives the installation's user the username and password
-// from the environment, as a sign-up does. If the user already has a password,
-// it changes nothing and returns ErrHasPassword, so that the caller can warn
-// that the variables are not read.
+// from the environment, as SignUp with claim does. If the user already has a
+// password, it changes nothing and returns ErrHasPassword, so that the caller
+// can warn that the variables are not read.
 func (a *App) ApplyEnvCredentials(ctx context.Context, username, password string) error {
 	user, err := a.store.Installation(ctx)
 	if err != nil {

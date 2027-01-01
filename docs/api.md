@@ -23,17 +23,17 @@ may have notes with the same id.
   hyphen at either end or two in a row, and a few names that are paths
   of the server are not given (`api`, `login`, `signup`, `logout` and
   others). Uppercase letters are made lowercase. A password has at least
-  15 characters. Anyone who reaches the local server can sign up. The
-  hosted server has no sign-up, see The hosted server.
+  15 characters. Anyone who reaches the server can create an account.
 - `GET /login` and `POST /login` are the sign-in page and form. A wrong
   username or password gets the same answer, 401, which does not say
   which.
 - `POST /logout` ends the session and sends the person to `/login`. The
   session's cookie does not work again.
-- A person who is signed in and opens `/login`, or `/signup` on the local
-  server, is sent to `/`. If the page where an app asks for access sent them there, they go
+- A person who is signed in and opens `/login` or `/signup` is sent to
+  `/`. If the page where an app asks for access sent them there, they go
   back to it, see Connecting an app.
-- A page without a session is sent to `/login`. The API and any request
+- A page without a session is sent to `/login`, but `/` of the hosted
+  server is then a page that says what witt is. The API and any request
   that is not a `GET` get 401.
 - After 10 failed sign-ins within a minute for one username, wherever they
   come from, sign-ins for that username are refused with 429 and
@@ -41,16 +41,16 @@ may have notes with the same id.
   from signing in for as long as they go on. Sessions and tokens that exist
   still work.
 - Only four passwords are checked at the same time. Up to 100 other sign-ins
-  and sign-ups wait, and any more get 503.
-- A session lasts 24 hours. The cookie is `HttpOnly` and
+  and new accounts wait, and any more get 503.
+- A session lasts 30 days from the sign-in. The cookie is `HttpOnly` and
   `SameSite=Lax`.
 
 The first time witt runs on a computer, it makes a user without a
-password for the CLI and the desktop app. On the local server, a sign-up
-from the same computer (a loopback address) gives that user the chosen
-username and password, if it has none yet, so that the notes made with
-the CLI are the account's. A sign-up from another address makes a new
-account. The hosted server never does this.
+password for the CLI and the desktop app. On the local server, an account
+created from the same computer (a loopback address) is that user with the
+chosen username and password, if it has none yet, so that the notes made
+with the CLI are the account's. One created from another address is new. The
+hosted server never does this: all accounts created there are new.
 
 ### The local server
 
@@ -67,18 +67,19 @@ variables are for it:
 | Variable              | What it is                                              |
 | --------------------- | ------------------------------------------------------- |
 | `WITT_PUBLIC_HOST`    | The domain name it serves, such as `witt.example.com`   |
-| `WITT_LOGIN_USER`     | The username for the installation's user, which a new server needs to have an account |
-| `WITT_LOGIN_PASSWORD` | Its password, at least 15 characters                    |
+| `WITT_LOGIN_USER`     | Optional: the username for the installation's user      |
+| `WITT_LOGIN_PASSWORD` | Optional: its password, at least 15 characters          |
 | `WITT_API_TOKEN`      | Optional: a token for programs, at least 32 printable ASCII characters without spaces |
 | `WITT_SYNC_TOKEN`     | Optional: the token for the exchange of events, by the same rules |
 
-`WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` go together. They only give
-the user of the installation, the one the CLI uses, a username and a
-password while it has none, as a sign-up would: the notes that exist
-stay with it. When it has a password already, the variables are not
-read, and `witt serve` prints a warning. They are how an existing hosted
-witt keeps its sign-in, and how a new one gets its account. Nobody can sign
-up there: `/signup` is not a page, and the accounts that exist go on working.
+`WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` go together. They only give the
+user of the installation, the one the CLI uses, a username and a password
+while it has none: the notes that exist stay with it. When it has a password
+already, the variables are not read, and `witt serve` prints a warning. They
+are how an existing hosted witt keeps its sign-in, and how a new one gets
+its first account. Set them before others can reach a new server: once
+somebody has taken the username on the page, `witt serve` refuses to start
+with it. Anyone else creates an account on the page.
 
 A hosted server answers only requests whose `Host` is
 `WITT_PUBLIC_HOST`, and refuses any other with 403. The session cookie is
@@ -157,7 +158,7 @@ these: restart the server.
 | 415    | A body that is not `application/json`                       |
 | 500    | Something failed on the server                              |
 | 429    | Too many failed sign-ins (the page only)                    |
-| 503    | The session could not be checked, or too many sign-ins wait |
+| 503    | The session could not be checked, or too many sign-ins and new accounts wait |
 
 - A note id is the 6-character id, such as `7k3mx9`, exactly as written.
 - Times are UTC in the form `2026-12-16T10:15:30.000Z`.
@@ -509,10 +510,10 @@ app: any other needs an API token.
   `GET /.well-known/oauth-protected-resource/mcp`, which names the server
   that gives tokens. `GET /.well-known/oauth-authorization-server` says how.
 - `GET /oauth/authorize` is the page that asks the person whether the app
-  can have access, after they sign in. Allow and Cancel both send them back
-  to the app, with `code` or `error=access_denied`, the `state` of the app,
-  and `iss`. A request of another app, or with another return address, gets a
-  page with 400 and is sent nowhere.
+  can have access, after they sign in or create an account. Allow and Cancel
+  both send them back to the app, with `code` or `error=access_denied`, the
+  `state` of the app, and `iss`. A request of another app, or with another
+  return address, gets a page with 400 and is sent nowhere.
 - `POST /oauth/token` exchanges the code for a token, once. The code works
   for a minute, and a restart of the server or a newer code of the same person
   ends it. Errors have the codes of OAuth, such as

@@ -1,5 +1,6 @@
 {{template "head" .}}  <body>
     <main>
+      {{template "logo"}}
       <h1>{{.Title}}</h1>
       <form method="post" action="{{.Action}}">
         {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}

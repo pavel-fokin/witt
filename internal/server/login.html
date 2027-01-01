@@ -1,19 +1,23 @@
 {{template "head" .}}  <body>
     <main>
-      <h1>{{.Title}} to witt</h1>
+      {{template "logo"}}
+      <h1>{{.Heading}}</h1>
       <form method="post" action="{{.Action}}">
+        {{if .App}}<p>To connect {{.App}}, sign in or create an account. Next, you choose whether to allow it.</p>{{end}}
         {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
         <div>
           <label for="username">Username</label>
-          <input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required>
+          <input id="username" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required{{if .NewAccount}} aria-describedby="username-rules"{{end}}>
+          {{if .NewAccount}}<p id="username-rules" class="hint">Up to 39 letters, digits and single hyphens.</p>{{end}}
         </div>
         <div>
           <label for="password">Password</label>
-          <input id="password" name="password" type="password" autocomplete="{{.Autocomplete}}" enterkeyhint="go" required>
+          <input id="password" name="password" type="password" autocomplete="{{.Autocomplete}}" enterkeyhint="go" required{{if .NewAccount}} aria-describedby="password-rules"{{end}}>
+          {{if .NewAccount}}<p id="password-rules" class="hint">At least 15 characters.</p>{{end}}
         </div>
         <button type="submit">{{.Title}}</button>
       </form>
-      {{if .OtherText}}<p><a href="{{.OtherHref}}">{{.OtherText}}</a></p>{{end}}
+      <p>{{.OtherText}} <a href="{{.OtherHref}}">{{.OtherLink}}</a></p>
     </main>
   </body>
 </html>

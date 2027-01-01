@@ -168,7 +168,7 @@ func TestServeWarnsAboutTheNetwork(t *testing.T) {
 	}
 	s.stop(t, syscall.SIGINT)
 	contains(t, s.stderr.String(), "anyone on the network")
-	contains(t, s.stderr.String(), "sign up")
+	contains(t, s.stderr.String(), "create an account")
 }
 
 func TestServeRefuses(t *testing.T) {
