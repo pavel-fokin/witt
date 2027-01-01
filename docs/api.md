@@ -23,23 +23,25 @@ may have notes with the same id.
   hyphen at either end or two in a row, and a few names that are paths
   of the server are not given (`api`, `login`, `signup`, `logout` and
   others). Uppercase letters are made lowercase. A password has at least
-  15 characters. Anyone who reaches the server can sign up.
+  15 characters. Anyone who reaches the local server can sign up. The
+  hosted server has no sign-up, see The hosted server.
 - `GET /login` and `POST /login` are the sign-in page and form. A wrong
   username or password gets the same answer, 401, which does not say
   which.
 - `POST /logout` ends the session and sends the person to `/login`. The
   session's cookie does not work again.
-- A person who is signed in and opens `/login` or `/signup` is sent to
-  `/`. If the page where an app asks for access sent them there, they go
+- A person who is signed in and opens `/login`, or `/signup` on the local
+  server, is sent to `/`. If the page where an app asks for access sent them there, they go
   back to it, see Connecting an app.
 - A page without a session is sent to `/login`. The API and any request
   that is not a `GET` get 401.
-- After 10 failed sign-ins within a minute for one username from one
-  address, that address is refused for that username with 429 and
-  `Retry-After: 60`. Sign-ups from one address are counted the same way.
-  Other addresses, and other usernames from that address, are not
-  affected. Only four passwords are checked at the same time, and the other
-  sign-ins and sign-ups wait.
+- After 10 failed sign-ins within a minute for one username, wherever they
+  come from, sign-ins for that username are refused with 429 and
+  `Retry-After: 60`. So someone who knows a username can keep its person
+  from signing in for as long as they go on. Sessions and tokens that exist
+  still work.
+- Only four passwords are checked at the same time. Up to 100 other sign-ins
+  and sign-ups wait, and any more get 503.
 - A session lasts 24 hours. The cookie is `HttpOnly` and
   `SameSite=Lax`.
 
@@ -65,8 +67,8 @@ variables are for it:
 | Variable              | What it is                                              |
 | --------------------- | ------------------------------------------------------- |
 | `WITT_PUBLIC_HOST`    | The domain name it serves, such as `witt.example.com`   |
-| `WITT_LOGIN_USER`     | Optional: the username for the installation's user      |
-| `WITT_LOGIN_PASSWORD` | Optional: its password, at least 15 characters          |
+| `WITT_LOGIN_USER`     | The username for the installation's user, which a new server needs to have an account |
+| `WITT_LOGIN_PASSWORD` | Its password, at least 15 characters                    |
 | `WITT_API_TOKEN`      | Optional: a token for programs, at least 32 printable ASCII characters without spaces |
 | `WITT_SYNC_TOKEN`     | Optional: the token for the exchange of events, by the same rules |
 
@@ -75,15 +77,13 @@ the user of the installation, the one the CLI uses, a username and a
 password while it has none, as a sign-up would: the notes that exist
 stay with it. When it has a password already, the variables are not
 read, and `witt serve` prints a warning. They are how an existing hosted
-witt keeps its sign-in, and how a new one gets its first account. Anyone
-else signs up on the page.
+witt keeps its sign-in, and how a new one gets its account. Nobody can sign
+up there: `/signup` is not a page, and the accounts that exist go on working.
 
 A hosted server answers only requests whose `Host` is
 `WITT_PUBLIC_HOST`, and refuses any other with 403. The session cookie is
-`__Host-witt_session`, with `Secure`. The client's address, for the
-limit on attempts, is the last entry of `X-Forwarded-For`, which the
-proxy writes. Answers have `Cache-Control: no-store`, but those of `/mcp`
-`no-cache`.
+`__Host-witt_session`, with `Secure`. Answers have `Cache-Control:
+no-store`, but those of `/mcp` `no-cache`.
 
 ### API tokens
 
@@ -156,8 +156,8 @@ these: restart the server.
 | 409    | The note was changed after the revision the edit started from, or another view has the name |
 | 415    | A body that is not `application/json`                       |
 | 500    | Something failed on the server                              |
-| 429    | Too many failed sign-ins or sign-ups (the pages only)        |
-| 503    | The session could not be checked (sign-in only)             |
+| 429    | Too many failed sign-ins (the page only)                    |
+| 503    | The session could not be checked, or too many sign-ins wait |
 
 - A note id is the 6-character id, such as `7k3mx9`, exactly as written.
 - Times are UTC in the form `2026-12-16T10:15:30.000Z`.

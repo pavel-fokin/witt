@@ -81,12 +81,13 @@ witt serve                                             # the notes in a browser,
 sign up: the account gets the notes you made with the CLI. From another
 device a sign-up makes a new, empty account. A username is like GitHub's:
 letters, digits and single hyphens, at most 39. Set `WITT_PUBLIC_HOST` to
-the domain to host it. `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give
-the first account its credentials, and are ignored with a warning once it
-has a password. `WITT_LOGIN_USER` must fit the username rules (a-z, 0-9,
-single hyphens, not a reserved name; uppercase becomes lowercase), or
-`serve` refuses to start. `WITT_SYNC_TOKEN` is for sync: it opens only the
-exchange of events, `/api/events`. See `docs/cli.md` and `docs/api.md`.
+the domain to host it. A hosted witt has no sign-up: `WITT_LOGIN_USER` and
+`WITT_LOGIN_PASSWORD` give its account the credentials, and are ignored with
+a warning once it has a password. `WITT_LOGIN_USER` must fit the username
+rules (a-z, 0-9, single hyphens, not a reserved name; uppercase becomes
+lowercase), or `serve` refuses to start. `WITT_SYNC_TOKEN` is for sync: it
+opens only the exchange of events, `/api/events`. See `docs/cli.md` and
+`docs/api.md`.
 
 To give a program, such as an agent's adapter, your notes, open `Settings`
 in the menu with your username and make a token for it. Its name is in the

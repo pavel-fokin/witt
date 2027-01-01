@@ -6,7 +6,6 @@ import (
 	"errors"
 	"html/template"
 	"log"
-	"net"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -60,13 +59,16 @@ func renderPage(w http.ResponseWriter, status int, name string, data any, formAc
 	_ = pageTemplates.ExecuteTemplate(w, name, data)
 }
 
-// continuing returns the form for a request that came from the page where an
-// app asks for access, see oauth. The query of that page goes along from form to
-// form, and after signing in the person is back there.
-func (f form) continuing(r *http.Request) form {
+// formFor returns the form for a request. If it came from the page where an app
+// asks for access, see oauth, the form keeps the query of that page, and after
+// signing in the person is back there. The hosted server has no sign-up to link
+// to.
+func (s *accounts) formFor(r *http.Request, f form) form {
+	if s.hosted {
+		f.OtherText = ""
+	}
 	if asksForAccess(r) {
 		f.Action += "?" + r.URL.RawQuery
-		f.OtherHref += "?" + r.URL.RawQuery
 	}
 	return f
 }
@@ -206,7 +208,7 @@ func hostedHeaders(next http.Handler) http.Handler {
 // on.
 func (s *accounts) showForm(f form) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		f := f.continuing(r)
+		f := s.formFor(r, f)
 		_, found, err := s.sessionUser(r)
 		if err != nil {
 			log.Printf("check session: %v", err)
@@ -236,20 +238,27 @@ func readForm(w http.ResponseWriter, r *http.Request, f form) (username, passwor
 	return r.PostForm.Get("username"), r.PostForm.Get("password"), true
 }
 
-func tooMany(w http.ResponseWriter, f form) {
-	w.Header().Set("Retry-After", "60")
-	renderForm(w, http.StatusTooManyRequests, f, "Too many attempts. Try again in a minute.")
+// unavailable answers a sign-in or a sign-up that failed on the server.
+func unavailable(w http.ResponseWriter, f form, doing string, err error) {
+	message := sessionUnavailable
+	if errors.Is(err, app.ErrBusy) {
+		message = "witt is busy. Try again in a moment."
+	} else {
+		log.Printf("%s: %v", doing, err)
+	}
+	renderForm(w, http.StatusServiceUnavailable, f, message)
 }
 
 func (s *accounts) signIn(w http.ResponseWriter, r *http.Request) {
-	f := signInForm.continuing(r)
+	f := s.formFor(r, signInForm)
 	username, password, ok := readForm(w, r, f)
 	if !ok {
 		return
 	}
-	key := attempt{strings.ToLower(username), s.address(r)}
-	if !s.limits.take(key, time.Now()) {
-		tooMany(w, f)
+	username = strings.ToLower(username)
+	if !s.limits.take(username, time.Now()) {
+		w.Header().Set("Retry-After", "60")
+		renderForm(w, http.StatusTooManyRequests, f, "Too many attempts. Try again in a minute.")
 		return
 	}
 	user, err := s.base.SignIn(r.Context(), username, password)
@@ -258,33 +267,28 @@ func (s *accounts) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Printf("sign in: %v", err)
-		renderForm(w, http.StatusServiceUnavailable, f, sessionUnavailable)
+		s.limits.giveBack(username)
+		unavailable(w, f, "sign in", err)
 		return
 	}
-	s.limits.reset(key)
+	s.limits.reset(username)
 	s.startSession(w, r, user, f)
 }
 
+// signUp makes an account. The hosted server does not have it, as anyone could.
 func (s *accounts) signUp(w http.ResponseWriter, r *http.Request) {
-	f := signUpForm.continuing(r)
+	f := s.formFor(r, signUpForm)
 	username, password, ok := readForm(w, r, f)
 	if !ok {
 		return
 	}
-	key := attempt{"", s.address(r)}
-	if !s.limits.take(key, time.Now()) {
-		tooMany(w, f)
-		return
-	}
-	user, err := s.base.SignUp(r.Context(), username, password, s.mayClaim(r))
+	user, err := s.base.SignUp(r.Context(), username, password, fromThisComputer(r))
 	if e, ok := errors.AsType[core.Error](err); ok {
 		renderForm(w, statusOf(e.Kind), f, e.Message)
 		return
 	}
 	if err != nil {
-		log.Printf("sign up: %v", err)
-		renderForm(w, http.StatusServiceUnavailable, f, sessionUnavailable)
+		unavailable(w, f, "sign up", err)
 		return
 	}
 	s.startSession(w, r, user, f)
@@ -327,41 +331,18 @@ func (s *accounts) setCookie(w http.ResponseWriter, value string, maxAge int) {
 	})
 }
 
-// address returns the client's address. Behind the hosted proxy it is the last
-// entry of X-Forwarded-For, which the proxy writes, in the same header line or
-// in one of its own; a client can forge the entries before it.
-func (s *accounts) address(r *http.Request) string {
-	if s.hosted {
-		forwarded := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
-		if last := strings.TrimSpace(forwarded[strings.LastIndex(forwarded, ",")+1:]); last != "" {
-			return last
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+// fromThisComputer reports whether the connection itself is from this computer.
+// Only such a sign-up may take the installation's user.
+func fromThisComputer(r *http.Request) bool {
+	addr, err := netip.ParseAddrPort(r.RemoteAddr)
+	return err == nil && addr.Addr().Unmap().IsLoopback()
 }
 
-// mayClaim reports whether a sign-up may take the installation's user: not on
-// the hosted server, and only from this computer.
-func (s *accounts) mayClaim(r *http.Request) bool {
-	if s.hosted {
-		return false
-	}
-	addr, err := netip.ParseAddr(s.address(r))
-	return err == nil && addr.Unmap().IsLoopback()
-}
-
-// attempt is who tries to sign in: the username, empty for a sign-up, and the
-// client's address.
-type attempt struct{ username, address string }
-
-// limiter counts attempts per key within a window.
+// limiter counts the attempts to sign in per username within a window. It does
+// not look at where they come from: behind a proxy, only the proxy knows that.
 type limiter struct {
 	mu      sync.Mutex
-	entries map[attempt]attempts
+	entries map[string]attempts
 }
 
 type attempts struct {
@@ -369,12 +350,12 @@ type attempts struct {
 	till  time.Time // the end of the window
 }
 
-func newLimiter() *limiter { return &limiter{entries: map[attempt]attempts{}} }
+func newLimiter() *limiter { return &limiter{entries: map[string]attempts{}} }
 
-// take counts an attempt of the key, or reports that it has used up its own. It
-// is counted before the password is checked, or many at once would all pass. It
-// also drops the entries whose window has passed.
-func (l *limiter) take(key attempt, now time.Time) bool {
+// take counts an attempt for the username, or reports that it has used up its
+// own. It is counted before the password is checked, or many at once would all
+// pass. It also drops the entries whose window has passed.
+func (l *limiter) take(username string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for k, e := range l.entries {
@@ -382,7 +363,7 @@ func (l *limiter) take(key attempt, now time.Time) bool {
 			delete(l.entries, k)
 		}
 	}
-	e, found := l.entries[key]
+	e, found := l.entries[username]
 	if !found {
 		e.till = now.Add(attemptWindow)
 	}
@@ -390,13 +371,27 @@ func (l *limiter) take(key attempt, now time.Time) bool {
 		return false
 	}
 	e.count++
-	l.entries[key] = e
+	l.entries[username] = e
 	return true
 }
 
-// reset forgets the attempts of the key, after one that has succeeded.
-func (l *limiter) reset(key attempt) {
+// giveBack takes back an attempt whose password was not checked. A username
+// without any other is forgotten, so that a flood of them does not pile up.
+func (l *limiter) giveBack(username string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.entries, key)
+	e := l.entries[username]
+	if e.count <= 1 {
+		delete(l.entries, username)
+		return
+	}
+	e.count--
+	l.entries[username] = e
+}
+
+// reset forgets the attempts for the username, after one that has succeeded.
+func (l *limiter) reset(username string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.entries, username)
 }

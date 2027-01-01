@@ -365,7 +365,7 @@ the address to open, and runs until interrupted with Ctrl-C or SIGTERM.
   end with a hyphen or have two in a row, and is kept in lowercase. A
   password has at least 15 characters.
 - `WITT_PUBLIC_HOST`, a domain name, alone makes the server hosted: see
-  `docs/api.md`.
+  `docs/api.md`. A hosted server has no sign-up.
 - `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` give the installation's
   user the first username and password, as a sign-up would, for a
   server that is upgraded or new. `WITT_LOGIN_USER` must fit the username

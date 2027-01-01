@@ -13,7 +13,7 @@
         </div>
         <button type="submit">{{.Title}}</button>
       </form>
-      <p><a href="{{.OtherHref}}">{{.OtherText}}</a></p>
+      {{if .OtherText}}<p><a href="{{.OtherHref}}">{{.OtherText}}</a></p>{{end}}
     </main>
   </body>
 </html>

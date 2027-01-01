@@ -1,8 +1,9 @@
 package server
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -52,9 +53,16 @@ func cookieOf(t *testing.T, res response) *http.Cookie {
 	return cookie
 }
 
-// signUp makes an account and returns the headers of its session.
+// signUp makes an account and returns the headers of its session. The hosted
+// server has no sign-up, so there the account is made without it.
 func (c *client) signUp(username string, headers ...string) []string {
 	c.t.Helper()
+	if c.host == loginHost {
+		if _, err := c.app.SignUp(c.t.Context(), username, loginPassword, false); err != nil {
+			c.t.Fatal(err)
+		}
+		return c.signIn(username, headers...)
+	}
 	return c.session(c.form("/signup", username, loginPassword, headers...), headers)
 }
 
@@ -91,7 +99,11 @@ func TestSignUpSignInAndOut(t *testing.T) {
 			c.is(c.send("GET", "/", "", session...), 200)
 
 			// A signed-in person is sent to the notes.
-			for _, path := range []string{"/login", "/signup"} {
+			paths := []string{"/login"}
+			if mode == Local {
+				paths = append(paths, "/signup")
+			}
+			for _, path := range paths {
 				res := c.send("GET", path, "", session...)
 				c.is(res, 303)
 				equal(t, path+" redirect", res.header.Get("Location"), "/")
@@ -188,7 +200,8 @@ func TestSessionCookieAttributes(t *testing.T) {
 		secure bool
 	}{{Local, "witt_session", false}, {Hosted, "__Host-witt_session", true}} {
 		c := accountsClient(t, test.mode)
-		res := c.form("/signup", "alice", loginPassword)
+		c.signUp("alice")
+		res := c.form("/login", "alice", loginPassword)
 		cookie := cookieOf(t, res)
 		equal(t, "name", cookie.Name, test.name)
 		equal(t, "secure", cookie.Secure, test.secure)
@@ -327,16 +340,21 @@ func TestClaimNeedsThisComputer(t *testing.T) {
 	}
 }
 
-func TestHostedNeverClaims(t *testing.T) {
+func TestHostedHasNoSignUp(t *testing.T) {
 	c := accountsClient(t, Hosted)
-	if _, err := c.app.Create(t.Context(), "made by the CLI", ""); err != nil {
-		t.Fatal(err)
+	// Not even from this computer, which could take the installation's user.
+	here := []string{"RemoteAddr", "127.0.0.1:5000"}
+	c.is(c.form("/signup", "visitor", loginPassword, here...), 405)
+	if _, err := c.db.User(t.Context(), "visitor"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("user = %v, want none", err)
 	}
-	session := c.signUp("visitor", "RemoteAddr", "127.0.0.1:5000", "X-Forwarded-For", "127.0.0.1")
-	equal(t, "notes of a visitor", len(c.list(c.send("GET", "/api/notes", "", session...), 200)), 0)
-	user, err := c.db.Installation(t.Context())
-	if err != nil || user.PasswordHash != "" {
-		t.Errorf("installation user = %+v, %v", user, err)
+	res := c.send("GET", "/signup", "", here...)
+	c.is(res, 303)
+	equal(t, "redirect", res.header.Get("Location"), "/login")
+	for _, res := range []response{c.send("GET", "/login", ""), c.form("/login", "visitor", loginPassword)} {
+		if strings.Contains(res.body, "<a ") {
+			t.Errorf("the sign-in page has a link: %s", res.body)
+		}
 	}
 }
 
@@ -384,17 +402,15 @@ func TestSignInLimitsAttempts(t *testing.T) {
 	c := accountsClient(t, Local)
 	c.signUp("alice")
 	c.signUp("bob")
-	here := []string{"RemoteAddr", "192.0.2.10:1000"}
 	for range attemptLimit {
-		c.is(c.form("/login", "alice", "incorrect", here...), 401)
+		c.is(c.form("/login", "alice", "incorrect"), 401)
 	}
-	res := c.form("/login", "Alice", loginPassword, here...)
+	res := c.form("/login", "Alice", loginPassword)
 	c.is(res, 429)
 	equal(t, "retry after", res.header.Get("Retry-After"), "60")
 	equal(t, "cookie", res.header.Get("Set-Cookie"), "")
-	// Another address, and another username from this one, are not refused.
-	c.is(c.form("/login", "alice", loginPassword, "RemoteAddr", "192.0.2.11:1000"), 303)
-	c.is(c.form("/login", "bob", loginPassword, here...), 303)
+	// Another username is not refused.
+	c.is(c.form("/login", "bob", loginPassword), 303)
 }
 
 func TestCorrectSignInResetsFailures(t *testing.T) {
@@ -410,49 +426,49 @@ func TestCorrectSignInResetsFailures(t *testing.T) {
 	c.is(c.form("/login", "alice", loginPassword), 429)
 }
 
-func TestHostedLimitsByForwardedAddress(t *testing.T) {
+// Behind a proxy the address of the connection, and what the headers say of the
+// client, can differ in each request.
+func TestHostedLimitsAttemptsFromAnyAddress(t *testing.T) {
 	c := accountsClient(t, Hosted)
 	c.signUp("alice")
-	proxy := func(forwarded string) []string {
-		return []string{"RemoteAddr", "10.0.0.1:1000", "X-Forwarded-For", forwarded}
+	from := func(i int) []string {
+		address := fmt.Sprintf("203.0.113.%d", i)
+		return []string{"RemoteAddr", address + ":1000", "X-Forwarded-For", address, "X-Real-IP", address}
 	}
-	// Only the last entry counts: the client wrote the first.
 	for i := range attemptLimit {
-		c.is(c.form("/login", "alice", "incorrect", proxy("203.0.113."+string(rune('1'+i))+", 198.51.100.7 ")...), 401)
+		c.is(c.form("/login", "alice", "incorrect", from(i)...), 401)
 	}
-	c.is(c.form("/login", "alice", loginPassword, proxy("203.0.113.99,198.51.100.7")...), 429)
-	c.is(c.form("/login", "alice", loginPassword, proxy("198.51.100.7, 198.51.100.8")...), 303)
-	// The proxy may write a line of its own after that of the client.
-	r := httptest.NewRequest("POST", "/login", nil)
-	r.Header.Add("X-Forwarded-For", "203.0.113.1")
-	r.Header.Add("X-Forwarded-For", "198.51.100.7")
-	equal(t, "address", (&accounts{hosted: true}).address(r), "198.51.100.7")
-	// Without the header, the connection's address is used.
-	c.is(c.form("/login", "alice", loginPassword, "RemoteAddr", "10.0.0.1:1000"), 303)
-}
-
-func TestSignUpIsLimitedPerAddress(t *testing.T) {
-	c := accountsClient(t, Local)
-	here := []string{"RemoteAddr", "192.0.2.10:1000"}
-	for range attemptLimit {
-		c.is(c.form("/signup", "alice", "short", here...), 400)
-	}
-	res := c.form("/signup", "alice", loginPassword, here...)
-	c.is(res, 429)
-	equal(t, "retry after", res.header.Get("Retry-After"), "60")
-	c.is(c.form("/signup", "alice", loginPassword, "RemoteAddr", "192.0.2.11:1000"), 303)
+	c.is(c.form("/login", "alice", loginPassword, from(attemptLimit)...), 429)
 }
 
 func TestLimiterForgetsOldAttempts(t *testing.T) {
 	l := newLimiter()
-	key, now := attempt{"alice", "a"}, time.Now()
+	now := time.Now()
 	for range attemptLimit {
-		equal(t, "within the limit", l.take(key, now), true)
+		equal(t, "within the limit", l.take("alice", now), true)
 	}
-	equal(t, "within the window", l.take(key, now.Add(attemptWindow-time.Second)), false)
-	equal(t, "another after the window", l.take(attempt{"bob", "a"}, now.Add(attemptWindow)), true)
+	equal(t, "within the window", l.take("alice", now.Add(attemptWindow-time.Second)), false)
+	equal(t, "another after the window", l.take("bob", now.Add(attemptWindow)), true)
 	equal(t, "entries", len(l.entries), 1)
-	equal(t, "after the window", l.take(key, now.Add(attemptWindow)), true)
+	equal(t, "after the window", l.take("alice", now.Add(attemptWindow)), true)
+}
+
+func TestOnlyCheckedPasswordsCount(t *testing.T) {
+	l, now := newLimiter(), time.Now()
+	l.take("alice", now)
+	l.take("alice", now)
+	l.giveBack("alice")
+	equal(t, "attempts", l.entries["alice"].count, 1)
+
+	c := accountsClient(t, Local)
+	s := &accounts{base: c.app, store: c.db, limits: newLimiter()}
+	c.handler = http.HandlerFunc(s.signIn)
+	c.is(c.form("/login", "alice", "incorrect"), 401)
+	c.db.Close()
+	c.is(c.form("/login", "alice", loginPassword), 503)
+	c.is(c.form("/login", "bob", loginPassword), 503)
+	equal(t, "attempts of alice", s.limits.entries["alice"].count, 1)
+	equal(t, "usernames", len(s.limits.entries), 1)
 }
 
 func TestSignInsAtOnceAreLimited(t *testing.T) {

@@ -80,9 +80,23 @@ func checkPassword(username, password string) error {
 // once would take all the memory of the server.
 var hashing = make(chan struct{}, 4)
 
+// waiting has a place for each request that waits for one in hashing. With all
+// of them waiting, the last waits about a second.
+var waiting = make(chan struct{}, 100)
+
+// ErrBusy is what SignIn and SignUp return when too many others wait already.
+var ErrBusy = errors.New("too many passwords wait to be hashed")
+
 // waitToHash waits for a place, which the caller then gives back with
-// <-hashing, or for the end of a request that nobody waits for any more.
+// <-hashing, or for the end of a request that nobody waits for any more. It
+// returns ErrBusy at once if there is no place to wait either.
 func waitToHash(ctx context.Context) error {
+	select {
+	case waiting <- struct{}{}:
+		defer func() { <-waiting }()
+	default:
+		return ErrBusy
+	}
 	select {
 	case hashing <- struct{}{}:
 		return nil

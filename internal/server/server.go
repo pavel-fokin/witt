@@ -95,8 +95,10 @@ func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 		}
 		r.Get("/login", acc.showForm(signInForm))
 		r.Post("/login", acc.signIn)
-		r.Get("/signup", acc.showForm(signUpForm))
-		r.Post("/signup", acc.signUp)
+		if !hosted {
+			r.Get("/signup", acc.showForm(signUpForm))
+			r.Post("/signup", acc.signUp)
+		}
 		r.Post("/logout", acc.signOut)
 		// What a client looks for and is not there must not look like the sign-in page.
 		r.Handle("/.well-known/*", http.NotFoundHandler())

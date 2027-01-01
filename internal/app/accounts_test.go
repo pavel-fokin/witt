@@ -141,6 +141,18 @@ func TestOnlyAFewPasswordsAreHashedAtOnce(t *testing.T) {
 		}
 		cancel()
 	}
+	// With no place to wait either, each is refused at once.
+	for range cap(waiting) {
+		waiting <- struct{}{}
+	}
+	for name, do := range try {
+		if err := do(t.Context()); !errors.Is(err, ErrBusy) {
+			t.Errorf("%s with no place to wait: %v, want %v", name, err, ErrBusy)
+		}
+	}
+	for range cap(waiting) {
+		<-waiting
+	}
 	for range 4 {
 		<-hashing
 	}
@@ -149,8 +161,8 @@ func TestOnlyAFewPasswordsAreHashedAtOnce(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if len(hashing) != 0 {
-		t.Errorf("%d places are not given back", len(hashing))
+	if len(hashing)+len(waiting) != 0 {
+		t.Errorf("%d places are not given back", len(hashing)+len(waiting))
 	}
 }
 

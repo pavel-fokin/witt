@@ -166,18 +166,15 @@ func TestOAuthAfterSigningIn(t *testing.T) {
 	c.is(res, 303)
 	equal(t, "sent to", res.header.Get("Location"), "/login"+query)
 
-	// A wrong password and the other form keep the query.
-	for _, res := range []response{c.send("GET", "/login"+query, ""), c.send("GET", "/signup"+query, ""), c.form("/login"+query, "alice", "wrong"), c.form("/signup"+query, "alice", "short")} {
-		for _, path := range []string{"/login", "/signup"} {
-			if !strings.Contains(html.UnescapeString(res.body), path+query) {
-				t.Errorf("no %s in the page: %s", path+query, res.body)
-			}
+	// A wrong password keeps the query.
+	for _, res := range []response{c.send("GET", "/login"+query, ""), c.form("/login"+query, "alice", "wrong")} {
+		if !strings.Contains(html.UnescapeString(res.body), "/login"+query) {
+			t.Errorf("no %s in the page: %s", "/login"+query, res.body)
 		}
 	}
-	for _, res := range []response{c.form("/login"+query, "alice", loginPassword), c.form("/signup"+query, "bob", loginPassword)} {
-		c.is(res, 303)
-		equal(t, "after signing in", res.header.Get("Location"), page)
-	}
+	res = c.form("/login"+query, "alice", loginPassword)
+	c.is(res, 303)
+	equal(t, "after signing in", res.header.Get("Location"), page)
 	equal(t, "signed in already", c.send("GET", "/login"+query, "", c.signIn("alice")...).header.Get("Location"), page)
 	equal(t, "without an app", c.form("/login?next=https://example.com", "alice", loginPassword).header.Get("Location"), "/")
 }
