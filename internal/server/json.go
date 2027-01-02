@@ -5,6 +5,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
+	"github.com/pavel-fokin/witt/internal/app"
 	"github.com/pavel-fokin/witt/internal/core"
 )
 
@@ -12,6 +15,7 @@ type userJSON struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
 	SignOut  bool   `json:"signOut"` // whether the request is by a session, which can end
+	Sharing  bool   `json:"sharing"` // whether the person can change here who has a note
 }
 
 // openedJSON is what the page sends for a note that the person has read.
@@ -19,10 +23,23 @@ type openedJSON struct {
 	Revision int `json:"revision"`
 }
 
+// authorJSON is who did something.
+type authorJSON struct {
+	Actor  core.Actor `json:"actor"`            // a person by their username, the one who asks without an id
+	Person string     `json:"person,omitempty"` // whose agent it is, if that is not the one who asks
+}
+
+// sharingJSON tells who has a note besides the one who asks. It is empty for a
+// note that is not shared.
+type sharingJSON struct {
+	SharedBy   string   `json:"sharedBy,omitempty"`   // the person whose note it is, if that is another
+	SharedWith []string `json:"sharedWith,omitempty"` // the other people with whom that person, or the one who asks, shares it
+}
+
 type readCountJSON struct {
-	Actor  core.Actor `json:"actor"` // a person by their username, the one who asks without an id
-	Count  int        `json:"count"`
-	LastAt string     `json:"lastAt"`
+	authorJSON
+	Count  int    `json:"count"`
+	LastAt string `json:"lastAt"`
 }
 
 type noteSummaryJSON struct {
@@ -32,6 +49,7 @@ type noteSummaryJSON struct {
 	Revision  int      `json:"revision"`
 	Hash      string   `json:"hash"` // SHA-256 of the content, in lowercase hex
 	UpdatedAt string   `json:"updatedAt"`
+	sharingJSON
 }
 
 // foundJSON is a summary that tells what a query has found in the note, and the
@@ -55,12 +73,12 @@ type noteJSON struct {
 }
 
 type revisionSummaryJSON struct {
-	Number    int        `json:"number"`
-	Reason    string     `json:"reason"`
-	Source    string     `json:"source"`
-	Actor     core.Actor `json:"actor"` // a person by their username, the one who asks without an id
-	CreatedAt string     `json:"createdAt"`
-	Length    int        `json:"length"` // of the content, in characters
+	Number int    `json:"number"`
+	Reason string `json:"reason"`
+	Source string `json:"source"`
+	authorJSON
+	CreatedAt string `json:"createdAt"`
+	Length    int    `json:"length"` // of the content, in characters
 }
 
 type revisionJSON struct {
@@ -88,6 +106,9 @@ type editJSON struct {
 	// Overwrite is for lines that were also changed meanwhile: those of the edit
 	// stay, and there is no conflict.
 	Overwrite bool `json:"overwrite"`
+	// ID is of the edit, from the page alone, for it to be made once if it is sent
+	// again.
+	ID uuid.UUID `json:"id"`
 }
 
 type patchJSON struct {
@@ -102,28 +123,30 @@ type errorJSON struct {
 	Error string `json:"error"`
 }
 
-func toNoteSummary(n core.Note) noteSummaryJSON {
-	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, core.ContentHash(n.Content), timestamp(n.UpdatedAt)}
+func toSharing(s app.Sharing) sharingJSON { return sharingJSON{s.Owner, s.Usernames()} }
+
+func toNoteSummary(n core.Note, sharing app.Sharing) noteSummaryJSON {
+	return noteSummaryJSON{n.ShortID, n.Title(), tagsOf(n.Tags), n.Revision, core.ContentHash(n.Content), timestamp(n.UpdatedAt), toSharing(sharing)}
 }
 
-func toFound(f core.Found, unread bool) foundJSON {
-	return foundJSON{toNoteSummary(f.Note), unread, f.Excerpt, f.Matched}
+func toFound(f core.Found, sharing app.Sharing, unread bool) foundJSON {
+	return foundJSON{toNoteSummary(f.Note, sharing), unread, f.Excerpt, f.Matched}
 }
 
 func toDeletedSummary(n core.Note) deletedSummaryJSON {
-	return deletedSummaryJSON{toNoteSummary(n), timestamp(n.DeletedAt)}
+	return deletedSummaryJSON{toNoteSummary(n, app.Sharing{}), timestamp(n.DeletedAt)}
 }
 
-func toNote(n core.Note) noteJSON {
-	return noteJSON{toNoteSummary(n), n.Content}
+func toNote(n core.Note, sharing app.Sharing) noteJSON {
+	return noteJSON{toNoteSummary(n, sharing), n.Content}
 }
 
 func toRevisionSummary(r core.Revision) revisionSummaryJSON {
-	return revisionSummaryJSON{r.Number, r.Reason, r.Source, r.Actor, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
+	return revisionSummaryJSON{r.Number, r.Reason, r.Source, authorJSON{r.Actor, r.Person}, timestamp(r.CreatedAt), utf8.RuneCountInString(r.Content)}
 }
 
 func toReadCount(c core.ReadCount) readCountJSON {
-	return readCountJSON{c.Actor, c.Count, timestamp(c.LastAt)}
+	return readCountJSON{authorJSON{c.Actor, c.Person}, c.Count, timestamp(c.LastAt)}
 }
 
 // toRevision takes a revision and the note as it was in it.

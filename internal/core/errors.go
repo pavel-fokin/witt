@@ -6,9 +6,10 @@ import "fmt"
 type Kind int
 
 const (
-	Invalid  Kind = iota + 1 // the input is not acceptable
-	Conflict                 // the input clashes with what the notes have
-	NotFound                 // the note or revision is not there
+	Invalid   Kind = iota + 1 // the input is not acceptable
+	Conflict                  // the input clashes with what the notes have
+	NotFound                  // the note or revision is not there
+	Forbidden                 // only somebody else may do it
 )
 
 // Error is a failure that a person caused and can fix. Its message is for them.

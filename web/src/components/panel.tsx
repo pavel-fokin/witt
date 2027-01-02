@@ -6,6 +6,7 @@ import { moveFocus } from "../focus";
 import { useDesktop } from "../hooks/use-desktop";
 import type { Handover } from "../hooks/use-handover";
 import { isMac, useShortcut } from "../hooks/use-shortcut";
+import { isSharedList, shared } from "../lists";
 import { useRoot } from "../loaders";
 import { cross, Icon, panel, search } from "./icon";
 import { focusHeading } from "./page-heading";
@@ -161,7 +162,7 @@ export function PanelDialog() {
 
 /** `dock` is the panel beside the page, not the one in the dialog. */
 function PanelContent({ dock = false }: { dock?: boolean }) {
-  const { notes, views, deleted, username, signOut } = useRoot();
+  const { notes, views, invitations, deleted, username, signOut } = useRoot();
   const { chosen, choose } = useFilter();
   const current = useCurrentView();
   const { dialog, docked, close } = useContext(PanelContext);
@@ -174,6 +175,9 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
   const tags = new Set(notes.flatMap((note) => note.tags)).size;
   // With nothing in it, a page has a row only while the person is there.
   const showTags = notes.length > 0 || inTags;
+  const sharedNotes = withTags(notes, [shared]).length;
+  const inShared = listed && isSharedList(chosen);
+  const showShared = sharedNotes > 0 || invitations.length > 0 || inShared;
   const showTrash = deleted.length > 0 || inTrash;
 
   // A poll can remove the view that has the focus. In a modal panel the page heading is out of reach.
@@ -261,6 +265,7 @@ function PanelContent({ dock = false }: { dock?: boolean }) {
       {/* Relative, so that its sr-only texts scroll in it and do not stretch the page. */}
       <nav ref={places} aria-label="Places" className="scroll-list relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
         {placeRow("All notes", notes.length, listed && chosen.length === 0, () => pick([]))}
+        {showShared && placeRow("Shared", sharedNotes, inShared, () => pick([shared]))}
         {views.length > 0 && (
           <ul aria-label="Views" onFocus={() => (focusedView.current = true)} onBlur={() => (focusedView.current = false)}>
             {views.map((view) => (

@@ -27,7 +27,8 @@ const mcpInstructions = `witt keeps markdown notes that a person shares with the
 - A note has a 6-character id. Its first line is its title.
 - Every change makes a new revision. Earlier ones can still be read.
 - #word in the text is a tag, unless it is in backticks.
-- [words](witt://notes/<id>) is a link to a note. A search for an id also finds the notes that link to it.`
+- [words](witt://notes/<id>) is a link to a note. A search for an id also finds the notes that link to it.
+- A note can be shared between people. shared_by is the other person whose note it is, and shared_with are the other people who have it. They and their agents read and change the same note.`
 
 type searchArgs struct {
 	Query string   `json:"query,omitempty" jsonschema:"words to find, or the id of a note"`
@@ -43,6 +44,13 @@ type foundNote struct {
 	Title   string   `json:"title"`
 	Tags    []string `json:"tags"`
 	Excerpt string   `json:"excerpt,omitempty" jsonschema:"the part of the text that fits the query best"`
+	whoShares
+}
+
+// whoShares is sharingJSON for an agent.
+type whoShares struct {
+	SharedBy   string   `json:"shared_by,omitempty" jsonschema:"the other person whose note this is"`
+	SharedWith []string `json:"shared_with,omitempty" jsonschema:"the other people with whom the note is shared"`
 }
 
 type readArgs struct {
@@ -54,6 +62,7 @@ type noteText struct {
 	ID       string `json:"id"`
 	Revision int    `json:"revision"`
 	Content  string `json:"content"`
+	whoShares
 }
 
 type createArgs struct {
@@ -101,6 +110,7 @@ type pastRevision struct {
 	Revision int        `json:"revision"`
 	Time     string     `json:"time"`
 	Author   core.Actor `json:"author"`
+	Person   string     `json:"person,omitempty" jsonschema:"the other person whose agent the author is"`
 	Reason   string     `json:"reason,omitempty"`
 }
 
@@ -211,8 +221,12 @@ func searchTool(ctx context.Context, a *app.App, args searchArgs) (searchResult,
 	if err != nil {
 		return searchResult{}, err
 	}
+	shared, err := a.Shared(ctx)
+	if err != nil {
+		return searchResult{}, err
+	}
 	return searchResult{each(found, func(f core.Found) foundNote {
-		return foundNote{f.ShortID, f.Title(), tagsOf(f.Tags), f.Excerpt}
+		return foundNote{f.ShortID, f.Title(), tagsOf(f.Tags), f.Excerpt, whoShares(toSharing(shared[f.ID]))}
 	})}, nil
 }
 
@@ -228,9 +242,13 @@ func readTool(ctx context.Context, a *app.App, args readArgs) (noteText, error) 
 	if err != nil {
 		return noteText{}, err
 	}
+	shared, err := a.Shared(ctx)
+	if err != nil {
+		return noteText{}, err
+	}
 	// The note is given whether or not that can be recorded.
 	_ = a.RecordRead(ctx, note.ShortID, note.Revision)
-	return noteText{note.ShortID, note.Revision, note.Content}, nil
+	return noteText{note.ShortID, note.Revision, note.Content, whoShares(toSharing(shared[note.ID]))}, nil
 }
 
 func historyTool(ctx context.Context, a *app.App, args historyArgs) (historyResult, error) {
@@ -240,7 +258,7 @@ func historyTool(ctx context.Context, a *app.App, args historyArgs) (historyResu
 	}
 	return historyResult{each(revisions, func(r core.Revision) pastRevision {
 		s := toRevisionSummary(r)
-		return pastRevision{s.Number, s.CreatedAt, s.Actor, s.Reason}
+		return pastRevision{s.Number, s.CreatedAt, s.Actor, s.Person, s.Reason}
 	})}, nil
 }
 

@@ -7,8 +7,8 @@ export type Text = { content: string };
 /** The state of the note an edit started from or last saved. If the note has moved on since, a save is merged into it. A draft from before the hash was kept has none. */
 export type Base = Pick<Note, "id" | "revision" | "content"> & { hash?: string };
 
-/** An edit that is not saved yet. A new note has no base, and may have the tags that it was opened with. `sent` is the text of a save that had no answer. */
-export type Draft = { text: Text; base?: Base; tags?: string[]; sent?: string };
+/** An edit that is not saved yet. A new note has no base, and may have the tags that it was opened with. `sent` is a save that had no answer. */
+export type Draft = { text: Text; base?: Base; tags?: string[]; sent?: { id: string; content: string } };
 
 // The server drops the blank lines around a note.
 const trimBlankLines = (text: string) => text.replace(/^\s*$|^\s*\n|\n\s*$/g, "");
@@ -39,11 +39,16 @@ function withTags(draft: Draft | OldDraft): Draft {
   return { text: { content: moved(text.content, typed) }, base: base && { ...base, content: moved(base.content, base.tags) } };
 }
 
+/** As it is kept, or null. It fails if site storage is blocked. */
+function keptDraft(base?: { id: string }): Draft | null {
+  const kept: Draft | OldDraft | null = JSON.parse(localStorage.getItem(key(base)) ?? "null");
+  return kept && withTags(kept);
+}
+
 /** The draft of a note, or of a new one. A page closed while it was saving leaves a draft that the note already has. */
 export function readDraft(note?: Note): Draft | null {
   try {
-    const kept: Draft | OldDraft | null = JSON.parse(localStorage.getItem(key(note)) ?? "null");
-    const draft = kept && withTags(kept);
+    const draft = keptDraft(note);
     if (draft && isChanged({ ...draft, base: note })) return draft;
 
     removeDraft(note);
@@ -52,6 +57,16 @@ export function readDraft(note?: Note): Draft | null {
   }
 
   return null;
+}
+
+/** What was written in a note that the person no longer has, and is not saved. */
+export function unsavedText(id: string): string | undefined {
+  try {
+    const draft = keptDraft({ id });
+    if (draft && isChanged(draft) && draft.text.content.trim()) return draft.text.content;
+  } catch {
+    // As above.
+  }
 }
 
 export function writeDraft(draft: Draft) {

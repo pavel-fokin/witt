@@ -8,10 +8,12 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// Text returns the note as markdown: YAML frontmatter, then the content. A
-// short id has no characters that YAML would need quotes for.
-func (n Note) Text() string {
-	return "---\nid: " + n.ShortID + "\n---\n\n" + n.Content + "\n"
+// Text returns the note as markdown: YAML frontmatter, then the content. More are
+// lines for the frontmatter after that of the id. A short id has no characters
+// that YAML would need quotes for.
+func (n Note) Text(more ...string) string {
+	lines := append([]string{"---", "id: " + n.ShortID}, more...)
+	return strings.Join(append(lines, "---", "", n.Content, ""), "\n")
 }
 
 // cleanContent drops the blank lines around the content of a note. Frontmatter

@@ -31,6 +31,16 @@ func (n *Note) Merge(base, content string, overwrite bool, now time.Time) (chang
 	return n.Edit(merged, now)
 }
 
+// Rebase makes the revision that an edit of the text base to content makes of the
+// note as it is by now, which others have changed meanwhile. It is Merge with
+// overwrite, for texts that are kept already, and so are not cleaned again. It
+// reports whether that makes a new revision.
+func (n *Note) Rebase(base, content string, now time.Time) bool {
+	merged, _ := mergeLines(base, n.Content, content, true)
+	// Each can have taken out what the other left.
+	return trimBlankLines(merged) != "" && n.editContent(merged, now)
+}
+
 // toDo matches a line with a box: what is before the mark, the mark and the rest.
 var toDo = regexp.MustCompile(`^([\s>]*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\]\s.*)$`)
 
@@ -162,9 +172,12 @@ func each(lines []string, of func(string) string) []string {
 	return result
 }
 
-// maxCells limits the table that diffLines makes. Two texts of 2000 lines that
-// have nothing in common fit in it.
-const maxCells = 4_000_000
+// maxCells limits a table that compares each line of one text with each of
+// another, and maxSteps what is compared without one table for all.
+const (
+	maxCells = 4_000_000
+	maxSteps = 100_000_000
+)
 
 // diffLines returns the changes that make other of base, in order, or false if
 // the texts are too long to compare. Each line that is changed or taken out is a
@@ -183,25 +196,8 @@ func diffLines(base, other []string) ([]hunk, bool) {
 		endBase--
 		endOther--
 	}
-
-	// common[i][j] is how many lines base[start+i:endBase] and
-	// other[start+j:endOther] have in common, in order.
-	rows, columns := endBase-start, endOther-start
-	if (rows+1)*(columns+1) > maxCells {
+	if (endBase-start)*(endOther-start) > maxSteps {
 		return nil, false
-	}
-	common := make([][]int32, rows+1)
-	for i := range common {
-		common[i] = make([]int32, columns+1)
-	}
-	for i := rows - 1; i >= 0; i-- {
-		for j := columns - 1; j >= 0; j-- {
-			if same(start+i, start+j) {
-				common[i][j] = common[i+1][j+1] + 1
-			} else {
-				common[i][j] = max(common[i+1][j], common[i][j+1])
-			}
-		}
 	}
 
 	var hunks []hunk
@@ -227,26 +223,108 @@ func diffLines(base, other []string) ([]hunk, bool) {
 		}
 		upTo(to, toOther)
 	}
-	// Before the table, in it and after it. In it, what has no match since i and
-	// j is replaced once the next match, or the end, is there.
+	// Before what differs, in it and after it. In it, what is between two lines
+	// that both have is replaced.
 	replace(0, start, 0, start)
 	i, j := 0, 0
-	for row, column := 0, 0; row < rows && column < columns; {
-		switch {
-		case same(start+row, start+column):
-			replace(start+i, start+row, start+j, start+column)
-			replace(start+row, start+row+1, start+column, start+column+1)
-			row, column = row+1, column+1
-			i, j = row, column
-		case common[row+1][column] >= common[row][column+1]:
-			row++
-		default:
-			column++
-		}
+	for _, pair := range commonLines(numbered(was[start:endBase], is[start:endOther])) {
+		replace(start+i, start+pair[0], start+j, start+pair[1])
+		i, j = pair[0]+1, pair[1]+1
+		replace(start+i-1, start+i, start+j-1, start+j)
 	}
 	replace(start+i, endBase, start+j, endOther)
 	replace(endBase, len(base), endOther, len(other))
 	return hunks, true
+}
+
+// numbered gives each line a number, the same for the same line, which takes less
+// time to compare.
+func numbered(base, other []string) (was, is []int) {
+	numbers := map[string]int{}
+	of := func(lines []string) []int {
+		all := make([]int, len(lines))
+		for i, line := range lines {
+			if _, found := numbers[line]; !found {
+				numbers[line] = len(numbers)
+			}
+			all[i] = numbers[line]
+		}
+		return all
+	}
+	return of(base), of(other)
+}
+
+// commonLines tells where the lines are that two texts have in common, in order:
+// as many as can be.
+func commonLines(base, other []int) [][2]int {
+	if len(base) > 1 && (len(base)+1)*(len(other)+1) > maxCells {
+		// In two parts, which need no table to find where to divide the other text:
+		// where the halves of base have most in common with what is before and after.
+		middle, at, most := len(base)/2, 0, -1
+		before := countCommon(base[:middle], other)
+		after := countCommon(reversed(base[middle:]), reversed(other))
+		for j := range before {
+			if both := before[j] + after[len(other)-j]; both > most {
+				at, most = j, both
+			}
+		}
+		pairs := commonLines(base[:middle], other[:at])
+		for _, pair := range commonLines(base[middle:], other[at:]) {
+			pairs = append(pairs, [2]int{middle + pair[0], at + pair[1]})
+		}
+		return pairs
+	}
+
+	// common[i][j] is how many lines base[i:] and other[j:] have in common.
+	common := make([][]int32, len(base)+1)
+	for i := range common {
+		common[i] = make([]int32, len(other)+1)
+	}
+	for i := len(base) - 1; i >= 0; i-- {
+		for j := len(other) - 1; j >= 0; j-- {
+			if base[i] == other[j] {
+				common[i][j] = common[i+1][j+1] + 1
+			} else {
+				common[i][j] = max(common[i+1][j], common[i][j+1])
+			}
+		}
+	}
+	var pairs [][2]int
+	for i, j := 0, 0; i < len(base) && j < len(other); {
+		switch {
+		case base[i] == other[j]:
+			pairs = append(pairs, [2]int{i, j})
+			i, j = i+1, j+1
+		case common[i+1][j] >= common[i][j+1]:
+			i++
+		default:
+			j++
+		}
+	}
+	return pairs
+}
+
+// countCommon returns how many lines base and other[:j] have in common, in order,
+// for each j.
+func countCommon(base, other []int) []int {
+	counts, next := make([]int, len(other)+1), make([]int, len(other)+1)
+	for _, line := range base {
+		for j, with := range other {
+			if line == with {
+				next[j+1] = counts[j] + 1
+			} else {
+				next[j+1] = max(counts[j+1], next[j])
+			}
+		}
+		counts, next = next, counts
+	}
+	return counts
+}
+
+func reversed(lines []int) []int {
+	lines = slices.Clone(lines)
+	slices.Reverse(lines)
+	return lines
 }
 
 // pairLines tells which line of other each line of base has become, in order. In
@@ -259,6 +337,9 @@ func pairLines(base, other []string) [][2]int {
 			pairs = append(pairs, [2]int{i, i})
 		}
 		return pairs
+	}
+	if (len(base)+1)*(len(other)+1) > maxCells {
+		return nil
 	}
 
 	was, is := each(base, wordsOf), each(other, wordsOf)

@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { useRevalidator } from "react-router";
 import { createView, deleteView, sayWhy, updateView, type SavedView } from "../api";
 import { moveFocus } from "../focus";
-import { untagged } from "../lists";
+import { isTag } from "../lists";
 import { useRoot } from "../loaders";
 import { ellipsis, Icon } from "./icon";
 import { NewNoteLink } from "./page-header";
@@ -11,7 +11,7 @@ import { focusHeading } from "./page-heading";
 import { countNotes, useCurrentView, useFilter, useListAddress, withTags } from "./tag-filter";
 import { Toast, type Notice } from "./toast";
 import { Button, buttonClass } from "./ui/button";
-import { dialogClass } from "./ui/dialog";
+import { closeDialog, dialogClass, dialogFieldClass } from "./ui/dialog";
 import { IconButton, headerIconClass } from "./ui/icon-button";
 import { Menu } from "./ui/menu";
 
@@ -77,7 +77,7 @@ export function ViewActions({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      {chosen.length > 0 && !current && !chosen.includes(untagged) && (
+      {chosen.length > 0 && !current && chosen.every(isTag) && (
         <Button variant="ghost" onClick={(event) => ask(event.currentTarget, { tags: chosen, name: chosen.length === 1 ? chosen[0] : "" })}>
           Save view
         </Button>
@@ -182,13 +182,13 @@ function NameForm({ asked: { id, tags, name: first } }: { asked: Asked }) {
           setName(event.target.value);
           setFailure(undefined);
         }}
-        className="mt-3 h-11 w-full rounded-md border border-border bg-bg px-3 text-base placeholder:text-faint pointer-fine:h-9 pointer-fine:text-sm"
+        className={`${dialogFieldClass} mt-3`}
       />
       <p id={errorId} role="alert" className="mt-2 min-h-5 text-sm text-accent">
         {error}
       </p>
       <div className="mt-3 flex justify-end gap-2">
-        <Button variant="secondary" onClick={(event) => event.currentTarget.closest("dialog")!.close()}>
+        <Button variant="secondary" onClick={closeDialog}>
           Cancel
         </Button>
         <Button variant="primary" type="submit" disabled={busy || clean === "" || taken}>

@@ -221,9 +221,11 @@ export function Editor({ note, saving, caret, markdown, onDone }: EditorProps) {
                 <Button variant="ghost" disabled={finishing} onClick={restore}>
                   Restore text
                 </Button>
-                <Button variant="secondary" disabled={finishing} onClick={deleteEmpty}>
-                  Delete note
-                </Button>
+                {!note?.sharedBy && (
+                  <Button variant="secondary" disabled={finishing} onClick={deleteEmpty}>
+                    Delete note
+                  </Button>
+                )}
               </div>
             )}
             {/* Done leads nowhere now, and the header of a phone has no way back. The text waits in the draft. */}

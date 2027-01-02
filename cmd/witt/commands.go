@@ -55,12 +55,27 @@ func read(ctx context.Context, a *app.App, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.WriteString(os.Stdout, note.Text()); err != nil {
+	shared, err := a.Shared(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(os.Stdout, note.Text(sharingLines(shared[note.ID])...)); err != nil {
 		return err
 	}
 	// The note is read whether or not that can be recorded.
 	_ = a.RecordRead(ctx, note.ShortID, note.Revision)
 	return nil
+}
+
+// sharingLines tell who else has a note, for its frontmatter.
+func sharingLines(sharing app.Sharing) (lines []string) {
+	if sharing.Owner != "" {
+		lines = append(lines, "shared_by: "+sharing.Owner)
+	}
+	if others := sharing.Usernames(); len(others) > 0 {
+		lines = append(lines, "shared_with: ["+strings.Join(others, ", ")+"]")
+	}
+	return lines
 }
 
 func history(ctx context.Context, a *app.App, args []string) error {
@@ -73,11 +88,27 @@ func history(ctx context.Context, a *app.App, args []string) error {
 		return err
 	}
 	for _, r := range revisions {
-		if _, err := fmt.Printf("%d\t%s\t%s\n", r.Number, r.CreatedAt.UTC().Format(time.RFC3339), printable(r.Reason)); err != nil {
+		line := fmt.Sprintf("%d\t%s\t%s", r.Number, r.CreatedAt.UTC().Format(time.RFC3339), printable(r.Reason))
+		if other := otherAuthor(r); other != "" {
+			line += "\t" + other
+		}
+		if _, err := fmt.Println(line); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// otherAuthor returns the other person who made a revision of a shared note, with
+// their agent if it did, or "".
+func otherAuthor(r core.Revision) string {
+	switch {
+	case r.Actor.Type == core.ActorUser:
+		return r.Actor.ID
+	case r.Person == "" || r.Actor.ID == "":
+		return r.Person
+	}
+	return r.Actor.ID + " · " + r.Person
 }
 
 func write(ctx context.Context, a *app.App, args []string) error {

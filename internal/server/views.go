@@ -47,7 +47,7 @@ func changeView(r *http.Request) (int, any, error) {
 	if err := read(r, &body); err != nil {
 		return 0, nil, err
 	}
-	view, err := appOf(r).ChangeView(r.Context(), uuidOf(r), body.Name, body.Tags)
+	view, err := appOf(r).ChangeView(r.Context(), uuidOf(r, "id"), body.Name, body.Tags)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -55,14 +55,14 @@ func changeView(r *http.Request) (int, any, error) {
 }
 
 func deleteView(r *http.Request) (int, any, error) {
-	if err := appOf(r).DeleteView(r.Context(), uuidOf(r)); err != nil {
+	if err := appOf(r).DeleteView(r.Context(), uuidOf(r, "id")); err != nil {
 		return 0, nil, err
 	}
 	return http.StatusNoContent, nil, nil
 }
 
 // uuidOf is the zero UUID, which nothing has, for what is not an id.
-func uuidOf(r *http.Request) uuid.UUID {
-	id, _ := uuid.Parse(chi.URLParam(r, "id"))
+func uuidOf(r *http.Request, param string) uuid.UUID {
+	id, _ := uuid.Parse(chi.URLParam(r, param))
 	return id
 }

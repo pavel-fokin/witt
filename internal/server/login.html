@@ -4,6 +4,7 @@
       <h1>{{.Heading}}</h1>
       <form method="post" action="{{.Action}}">
         {{if .App}}<p>To connect {{.App}}, sign in or create an account. Next, you choose whether to allow it.</p>{{end}}
+        {{if .Invited}}<p>To get the note that is shared with you, sign in or create an account. Next, you choose whether to accept it.</p>{{end}}
         {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
         <div>
           <label for="username">Username</label>

@@ -39,6 +39,7 @@ type client struct {
 	db      *db.DB
 	handler http.Handler
 	host    string // the Host of a request without one
+	path    string // of the database
 }
 
 // newClient serves the notes as the desktop app does, without sign-in.
@@ -66,7 +67,7 @@ func newClientAt(t *testing.T, frontend fstest.MapFS, mode Mode, path string) *c
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &client{t, a, d, handler, host}
+	return &client{t, a, d, handler, host, path}
 }
 
 // send makes a request to the server's host. A body is sent as JSON. headers

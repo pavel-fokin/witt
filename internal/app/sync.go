@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -26,6 +27,7 @@ type Mark struct {
 	Seq     int64  // the largest number of an event here, 0 if none has one
 	Receipt string // the receipt of that event
 	Resets  int64  // how many times the numbers were cleared
+	Shared  string // who has which shared note here
 }
 
 // Mark returns where to ask the server to go on from. It returns
@@ -45,8 +47,22 @@ func markOf(ctx context.Context, s core.Store, user core.User) (mark Mark, state
 	if state == core.SyncOld {
 		return Mark{}, "", ErrOldDatabase
 	}
+	if mark.Shared, err = sharedState(ctx, s, user); err != nil {
+		return Mark{}, "", err
+	}
 	mark.Seq, mark.Receipt, err = s.LastNumbered(ctx, user.ID)
 	return mark, state, err
+}
+
+// sharedState tells one state of the sharing here from another.
+func sharedState(ctx context.Context, s core.Store, user core.User) (string, error) {
+	members, err := s.Members(ctx, user.ID)
+	var all []string
+	for _, member := range members {
+		all = append(all, member.NoteID.String()+member.UserID.String())
+	}
+	slices.Sort(all)
+	return strings.Join(all, " "), err
 }
 
 // Take applies a page of the server's events, in their order, asked for at the
@@ -55,10 +71,10 @@ func markOf(ctx context.Context, s core.Store, user core.User) (mark Mark, state
 // ErrOtherAccount. If the mark has changed, it returns ErrMoved.
 //
 // An event that is here gets its number. One that is not is applied, and if
-// local events without a number are in its way, they are settled: text goes to
-// a new note, which the server is yet to get; changes of the trash are dropped;
-// a note that has the short id of the server's gets another. It returns what
-// the person should know about that.
+// local events without a number are in its way, they are settled: the edits of a
+// text are made anew after it, on the text that it gives; changes of the trash are
+// dropped; a note that has the short id of the server's gets another. It returns
+// what the person should know about that.
 //
 // At an event of a kind that this witt does not know, it keeps those before it
 // and returns ErrNeedsUpdate.
@@ -83,26 +99,33 @@ func (a *App) Take(ctx context.Context, asked Mark, account uuid.UUID, events []
 		case user.ID != account:
 			return ErrOtherAccount
 		}
-		for _, event := range events {
-			event.UserID = user.ID
-			warning, err := a.take(ctx, s, user, event)
-			if errors.Is(err, ErrNeedsUpdate) {
-				unknown = err
-				return nil
-			}
-			if err != nil {
-				return fmt.Errorf("change %s of the server cannot be applied: %w", event.ID, err)
-			}
-			if warning != "" {
-				warnings = append(warnings, warning)
-			}
-		}
-		return nil
+		warnings, unknown, err = a.takeAll(ctx, s, user, user.ID, events)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return warnings, unknown
+}
+
+// takeAll applies events of the server in the log of an owner, until one that
+// this witt does not know: then unknown is ErrNeedsUpdate, and those before it stay.
+func (a *App) takeAll(ctx context.Context, s core.Store, user core.User, ownerID uuid.UUID, events []core.Event) (warnings []string, unknown, err error) {
+	for _, event := range events {
+		event.UserID = ownerID
+		warning, err := a.take(ctx, s, user, event)
+		if errors.Is(err, ErrNeedsUpdate) {
+			return warnings, err, nil
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("change %s of the server cannot be applied: %w", event.ID, err)
+		}
+		// Several edits of one note are one thing to know.
+		if warning != "" && !slices.Contains(warnings, warning) {
+			warnings = append(warnings, warning)
+		}
+	}
+	return warnings, nil, nil
 }
 
 // take applies one event of the server.
@@ -114,7 +137,7 @@ func (a *App) take(ctx context.Context, s core.Store, user core.User, event core
 	}
 	known, err := s.Event(ctx, event.ID)
 	if err == nil {
-		if known != event {
+		if known != event.Bare() {
 			return "", errors.New("the one here with this id is another")
 		}
 		return "", s.SetNumber(ctx, event.ID, seq, receipt)
@@ -142,10 +165,10 @@ func (a *App) take(ctx context.Context, s core.Store, user core.User, event core
 		return "", errors.New("another note here has this id")
 	case event.Kind == core.NoteCreated:
 		warning, err = a.takeNew(ctx, s, user, event)
-	case !found || note.UserID != user.ID:
+	case !found || note.UserID != event.UserID:
 		return "", errors.New("its note is not here")
 	case !note.Follows(event):
-		warning, err = a.settle(ctx, s, user, note, event)
+		warning, err = a.settle(ctx, s, note, event)
 	default:
 		_, err = s.Record(ctx, event)
 	}
@@ -170,11 +193,26 @@ func (a *App) takeNew(ctx context.Context, s core.Store, user core.User, event c
 	if err != nil {
 		return "", err
 	}
-	mine, err := s.NoteEvents(ctx, user.ID, local.ID)
+	// The server lets nobody have both, so the one of another person is no longer
+	// shared, which the end of this sync would tell.
+	if local.UserID != user.ID {
+		if err := s.RemoveMember(ctx, local.ID, user.ID, now()); err != nil {
+			return "", err
+		}
+		_, kept, err := a.drop(ctx, s, user, local.ID, 0)
+		if err != nil {
+			return "", err
+		}
+		if _, err := s.Record(ctx, event); err != nil || kept == "" {
+			return "", err
+		}
+		return fmt.Sprintf("the note %s that was shared with you is no longer, and another has its id; its text is now in your note %s", id, kept), nil
+	}
+	mine, err := s.NoteEvents(ctx, local.UserID, local.ID)
 	if err != nil {
 		return "", err
 	}
-	if err := takeOut(ctx, s, user, local.ID, mine); err != nil {
+	if err := takeOut(ctx, s, local, mine); err != nil {
 		return "", err
 	}
 	// The server's first, so that the other does not get its id again.
@@ -191,7 +229,7 @@ func (a *App) takeNew(ctx context.Context, s core.Store, user core.User, event c
 
 // takeOut removes events that the server does not have, which the caller
 // records anew or drops.
-func takeOut(ctx context.Context, s core.Store, user core.User, noteID uuid.UUID, events []core.Event) error {
+func takeOut(ctx context.Context, s core.Store, note core.Note, events []core.Event) error {
 	ids := make([]uuid.UUID, len(events))
 	for i, event := range events {
 		// One with a number is on the server, which then has no other in its
@@ -201,18 +239,20 @@ func takeOut(ctx context.Context, s core.Store, user core.User, noteID uuid.UUID
 		}
 		ids[i] = event.ID
 	}
-	return s.RemoveEvents(ctx, user.ID, noteID, ids)
+	return s.RemoveEvents(ctx, note.UserID, note.ID, ids)
 }
 
 // settle records an event of the server that does not follow what is here:
-// local events that the server does not have follow the same one.
-func (a *App) settle(ctx context.Context, s core.Store, user core.User, note core.Note, event core.Event) (warning string, err error) {
-	all, err := s.NoteEvents(ctx, user.ID, note.ID)
+// local events that the server does not have follow the same one. The edits of a
+// text are then made anew after it.
+func (a *App) settle(ctx context.Context, s core.Store, note core.Note, event core.Event) (warning string, err error) {
+	all, err := s.NoteEvents(ctx, note.UserID, note.ID)
 	if err != nil {
 		return "", err
 	}
 	// Those of its chain after its parent. The first of the trash has none.
 	var mine []core.Event
+	var parent core.Event
 	after := event.ParentID == uuid.Nil
 	for _, own := range all {
 		if own.Chain() != event.Chain() {
@@ -221,45 +261,39 @@ func (a *App) settle(ctx context.Context, s core.Store, user core.User, note cor
 		if after {
 			mine = append(mine, own)
 		}
-		after = after || own.ID == event.ParentID
+		if own.ID == event.ParentID {
+			after, parent = true, own
+		}
 	}
 	if len(mine) == 0 {
 		return "", errors.New("it follows a change that is not here")
 	}
-	if err := takeOut(ctx, s, user, note.ID, mine); err != nil {
+	if err := takeOut(ctx, s, note, mine); err != nil {
 		return "", err
 	}
-	if _, err := s.Record(ctx, event); err != nil {
+	if note, err = s.Record(ctx, event); err != nil {
 		return "", err
 	}
 	if event.Chain() != core.TextChain {
 		return "", nil
 	}
-	kept, err := a.copyOf(ctx, s, note, mine)
-	if err != nil {
-		return "", err
+	base := parent.Payload.Content
+	for _, edit := range mine {
+		rebased := note
+		if rebased.Rebase(base, edit.Payload.Content, edit.CreatedAt) {
+			// With a new id: the server may have this one, if its answer was lost.
+			again := note.TextEvent(rebased.Snapshot(edit.Payload.Reason, edit.Actor, edit.Source, edit.CreatedAt))
+			again.Beside = core.Beside{Account: edit.Account, Merged: true}
+			if note, err = s.Record(ctx, again); err != nil {
+				return "", err
+			}
+		}
+		base = edit.Payload.Content
 	}
-	return fmt.Sprintf("note %s was changed here and on the server: it now has the server's text, and yours is in note %s",
-		note.ShortID, kept.ShortID), nil
-}
-
-// copyOf makes a new note of the edits of a note that were taken out, each as
-// it was made, and one more by witt that says where they are from.
-func (a *App) copyOf(ctx context.Context, s core.Store, note core.Note, edits []core.Event) (core.Note, error) {
-	last := edits[len(edits)-1]
-	note.TextEventID = last.ID
-	edits = append(slices.Clone(edits), note.TextEvent(core.Revision{
-		Content:   last.Payload.Content + "\n\nConflict copy of " + note.ShortID + ", changed here and on the server. #conflict",
-		Reason:    "sync: conflict with " + note.ShortID,
-		Source:    a.source,
-		Actor:     core.Actor{Type: core.ActorWitt},
-		CreatedAt: now(),
-	}))
-	for i := range edits {
-		edits[i].Payload.Revision = i + 1
+	if last := mine[len(mine)-1].Payload.Content; note.Content == last && last != event.Payload.Content {
+		return fmt.Sprintf("note %s was changed here and on the server: it now has your text, and its history the other", note.ShortID), nil
 	}
-	edits[0].Kind = core.NoteCreated
-	return recordAnew(ctx, s, edits)
+	return fmt.Sprintf("note %s was changed here and on the server: it now has both changes, and where they are of the same line, yours", note.ShortID), nil
 }
 
 // recordAnew records events of one note, its note.created first, as those of a
@@ -271,7 +305,7 @@ func recordAnew(ctx context.Context, s core.Store, events []core.Event) (note co
 	for _, event := range events {
 		id := uuid.Must(uuid.NewV7())
 		ids[event.ID], event.ID, event.SubjectID = id, id, noteID
-		// The first of a chain, and of the copy, has no parent among them.
+		// The first of a chain has no parent among them.
 		event.ParentID = ids[event.ParentID]
 		if read, ok := ids[event.Payload.TextEventID]; ok {
 			event.Payload.TextEventID = read

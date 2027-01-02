@@ -10,7 +10,7 @@ import { after, afterEach, before, beforeEach } from "node:test";
 import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright-core";
 
 const home = mkdtempSync(join(tmpdir(), "witt-web-"));
-const witt = join(home, "witt");
+export const witt = join(home, "witt");
 // Without the WITT_* of the person, which can make the server a hosted one.
 const env = { PATH: process.env.PATH, HOME: home, WITT_HOME: home };
 /** The token of the API of the server, for what a program does. */
@@ -35,15 +35,27 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-before(async () => {
-  execFileSync("go", ["build", "-o", witt, "./cmd/witt"], { cwd: join(import.meta.dirname, "../.."), stdio: "inherit" });
-  const started = spawn(witt, ["serve", "--addr", "127.0.0.1:0"], { env: { ...env, WITT_API_TOKEN: apiToken }, stdio: ["ignore", "pipe", "inherit"] });
-  server = started;
+/** Waits until a server that has just been started says where it is. */
+export async function addressOf(started: ChildProcess): Promise<string> {
   const [line] = await Promise.race([
-    once(createInterface(started.stdout), "line"),
+    once(createInterface(started.stdout!), "line"),
     once(started, "exit").then(([code]) => Promise.reject(new Error(`witt serve exited with ${code}`))),
   ]);
-  site = line.replace("witt is at ", "");
+  return line.replace("witt is at ", "");
+}
+
+export async function stop(started?: ChildProcess) {
+  if (started?.exitCode !== null) return;
+
+  const exit = once(started, "exit");
+  started.kill();
+  await exit;
+}
+
+before(async () => {
+  execFileSync("go", ["build", "-o", witt, "./cmd/witt"], { cwd: join(import.meta.dirname, "../.."), stdio: "inherit" });
+  server = spawn(witt, ["serve", "--addr", "127.0.0.1:0"], { env: { ...env, WITT_API_TOKEN: apiToken }, stdio: ["ignore", "pipe", "inherit"] });
+  site = await addressOf(server);
   // The sign-up comes from loopback, so it claims the user that holds the notes made with the CLI.
   const signedUp = await fetch(`${site}/signup`, {
     method: "POST",
@@ -60,11 +72,7 @@ before(async () => {
 
 after(async () => {
   await browser?.close();
-  if (server && server.exitCode === null) {
-    const exit = once(server, "exit");
-    server.kill();
-    await exit;
-  }
+  await stop(server);
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -77,6 +85,9 @@ afterEach(async () => {
   await page.context().close();
   assert.deepEqual(errors, []);
 });
+
+/** A browser of somebody else, whom no page here knows yet. */
+export const newContext = () => browser!.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
 
 /** Makes `page` a new one, such as that of a phone. */
 export async function openPage(options: BrowserContextOptions) {

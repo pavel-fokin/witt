@@ -88,7 +88,7 @@ account with those its credentials, and are ignored with a warning once it
 has a password. `WITT_LOGIN_USER` must fit the username rules (a-z, 0-9,
 single hyphens, not a reserved name; uppercase becomes lowercase), or
 `serve` refuses to start. `WITT_SYNC_TOKEN` is for sync: it opens only the
-exchange of events, `/api/events`. See `docs/cli.md` and `docs/api.md`.
+exchange of events, `/api/events`, for the first account. See `docs/cli.md` and `docs/api.md`.
 
 To give a program, such as an agent's adapter, your notes, open `Settings`
 in the menu with your username and make a token for it. Its name is in the
@@ -125,6 +125,15 @@ Only you delete notes, from the page of a note in `witt serve` or the app.
 A deleted note stays in Recently deleted for 30 days, where you can restore it.
 There is no command for it, and an API token cannot.
 
+On a hosted witt, `Share` in the menu of a note gives it to other people, such as a
+shopping list to somebody at home. Invite a person by their username, or make a link
+for one who has no account yet. You then read and change the same note, also at
+the same time: both edits stay, and of a line that two people changed the last
+one saved does. The people you invite see its whole history, and their agents can
+change it as yours can. The history and the reads name each person. Only you can delete the
+note, stop sharing it or remove somebody, and they can leave it and keep a copy.
+`Shared` in the panel lists these notes.
+
 Under a note, the page says how often it was read, by you and by each
 agent, and when each last did: `witt read` and reading with an API token
 count, and so does a note that you have had open for 5 seconds.
@@ -159,7 +168,7 @@ witt.app shows the same notes in a window of its own, without a running
 `witt serve`. `just install` builds it together with the CLI. Update both
 at once, since they share the database: the first command of a new version
 brings it up to date and leaves the old one next to it, such as
-`witt.db.v10`, and an older witt refuses it. The app needs no sign-in. It
+`witt.db.v12`, and an older witt refuses it. The app needs no sign-in. It
 opens `~/.witt`: a `WITT_HOME` set in the shell does not reach an app
 started from the Dock.
 
@@ -169,12 +178,13 @@ quits it.
 ## Sync with a hosted witt
 
 witt can keep the notes of this computer and a hosted witt the same, in
-both directions. It is off until you make the file `~/.witt/remote`,
-by hand:
+both directions, and those that others share with you too. It is off until you make the file `~/.witt/remote`,
+by hand. Open `Settings` in the hosted witt, press `New computer`, and copy
+what it shows into the file:
 
 ```
 url = https://your-witt.example.com
-token = <the server's WITT_SYNC_TOKEN>
+token = <the token>
 ```
 
 Run `chmod 600 ~/.witt/remote`. If group or others have any access to the file,
@@ -193,10 +203,9 @@ touches the network.
   restoring a note reaches the other side too.
 - When witt gets something new to sync, update the server first, then every
   computer.
-- If a note's text was changed on both sides, the server's version stays
-  in the note. Your local edits are saved, with their history, as a new
-  note tagged `#conflict`, which names the original id. witt does not
-  merge them.
+- If a note's text was changed on both sides, both edits stay in the note. Of a
+  line that both changed, the one that is synced last stays, and the history has
+  the other.
 - If two different notes have the same id, the local one gets another,
   and witt says so on stderr.
 

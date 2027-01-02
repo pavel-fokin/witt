@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useBlocker } from "react-router";
-import { createNote, deleteNote, getNote, getRevision, HttpError, isUnavailable, mergeNote, sayWhy, updateNote, type Note } from "../api";
+import { createNote, deleteNote, HttpError, isUnavailable, mergeNote, newEditId, sayWhy, updateNote, type Note } from "../api";
 import { isChanged, readDraft, removeDraft, tagLine, writeDraft, type Draft } from "../drafts";
 import { keepLoaded } from "../loaders";
 import { markSeen } from "../seen";
@@ -73,38 +73,24 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     setProblem(null);
   };
 
-  /** Makes `content` the text of the note, with what others changed in it. Until an answer comes, it is not known whether the note has it. */
-  const put = async (content: string): Promise<Note> => {
+  /** Makes `content` the text of the note, with what others changed in it. Until an answer comes, it is not known whether the note has it: then the same goes again, with its `id`. */
+  const put = async ({ id, content }: NonNullable<Draft["sent"]>): Promise<Note> => {
     const base = live.current.base!;
-    keep({ ...live.current, sent: content });
+    keep({ ...live.current, sent: { id, content } });
     let result: Note;
-    let merged = false;
     try {
-      result = await updateNote(base.id, { content, revision: base.revision, hash: base.hash });
+      result = await updateNote(base.id, { id, content, revision: base.revision, hash: base.hash });
     } catch (error) {
       if (!isConflict(error)) throw error;
 
-      result = await mergeNote(base.id, { content, base: base.content, overwrite: !ticking.current });
-      merged = true;
+      result = await mergeNote(base.id, { id, content, base: base.content, overwrite: !ticking.current });
     }
 
     // The editor does not get what others wrote, so an edit that goes on is still one of the text that was sent. With the
     // old revision the next save is merged too, and does not take their lines out.
-    keep({ text: live.current.text, base: { ...(merged ? base : result), content } });
+    const alone = !isChanged({ text: { content }, base: result });
+    keep({ text: live.current.text, base: { ...(alone ? result : base), content } });
     return result;
-  };
-
-  /**
-   * Makes sure that the note got `content`, whose save had no answer. The same again changes nothing if it did. But if
-   * others have changed that text since, the same again would undo it: then the edit goes on from it.
-   */
-  const putAgain = async (content: string): Promise<Note> => {
-    const base = live.current.base!;
-    const next = await getRevision(base.id, String(base.revision + 1)).catch(() => null);
-    if (!next || isChanged({ text: { content }, base: { ...base, content: next.content } })) return put(content);
-
-    keep({ text: live.current.text, base: { id: base.id, revision: next.number, content } });
-    return getNote(base.id);
   };
 
   const create = async (content: string): Promise<Note> => {
@@ -123,21 +109,22 @@ export function useSaving(note?: Note, onSaved?: (saved: Note) => void, tags?: s
     }
 
     if (text.content.trim() === "") {
-      setProblem({ message: "This note is empty. Delete it?", empty: true });
+      setProblem({ message: note?.sharedBy ? `This note is empty. Only ${note.sharedBy} can delete it.` : "This note is empty. Delete it?", empty: true });
       return { ok: false };
     }
 
     try {
       let result: Note | undefined;
       // Otherwise the merge could take it for the text of somebody else.
-      if (sent !== undefined) result = await putAgain(sent);
+      if (sent) result = await put(sent);
       if (!base) result = await create(text.content);
-      else if (!result || isChanged({ ...live.current, text })) result = await put(text.content);
+      else if (!result || isChanged({ ...live.current, text })) result = await put({ id: newEditId(), content: text.content });
 
       setSaved(result);
       keepLoaded(result);
       onSaved?.(result);
-      markSeen(result);
+      // What others wrote in it meanwhile is not seen in the editor.
+      if (!isChanged({ text, base: result })) markSeen(result);
       setProblem(null);
       return { ok: true, note: result };
     } catch (error) {

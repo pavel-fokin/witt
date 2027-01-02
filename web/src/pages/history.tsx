@@ -187,9 +187,9 @@ const Time = ({ of: { createdAt } }: { of: RevisionSummary }) => (
 );
 
 /** Who made the version, if it was not the person. */
-function Author({ of: { actor } }: { of: RevisionSummary }) {
-  if (actor.type !== "agent" && !isAnotherPerson(actor)) return null;
-  return <span className="block text-sm wrap-anywhere text-faint pointer-fine:text-xs">{nameOf(actor)}</span>;
+function Author({ of: version }: { of: RevisionSummary }) {
+  if (version.actor.type !== "agent" && !version.person && !isAnotherPerson(version.actor)) return null;
+  return <span className="block text-sm wrap-anywhere text-faint pointer-fine:text-xs">{nameOf(version)}</span>;
 }
 
 /** Why the version was made and who by. */

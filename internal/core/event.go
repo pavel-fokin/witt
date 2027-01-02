@@ -52,12 +52,24 @@ type Event struct {
 	SubjectID   uuid.UUID
 	Payload     Payload
 	CreatedAt   time.Time
+	Beside
 	// Seq is the place of the event in the order of its user, which the hosted
 	// witt gives, 0 until it has. Receipt is a random value made each time it
 	// accepts the event, which tells it from the same one accepted again by a
 	// server that was put back from a copy.
 	Seq     int64
 	Receipt string
+}
+
+// Beside is what is kept beside an event, as its Seq and Receipt are, and not in
+// it: a witt of before does not take an event with a field that it does not know.
+type Beside struct {
+	// Account is the person who did it, or whose agent did, if that is not the
+	// user of the log: a member of the note, uuid.Nil for the user.
+	Account uuid.UUID `json:"account,omitzero"`
+	// Merged says that the text has changes of others too, which its author had
+	// not seen.
+	Merged bool `json:"merged,omitempty"`
 }
 
 // Payload is what an event says beyond who did what to which object. Which
@@ -159,11 +171,19 @@ func (n Note) ReadEvent(textEventID uuid.UUID, actor Actor, source string, at ti
 	return event
 }
 
+// Bare returns the event without what is kept beside it, as two witts compare it.
+func (e Event) Bare() Event {
+	e.Beside, e.Seq, e.Receipt = Beside{}, 0, ""
+	return e
+}
+
 // ReadCount is how often one author has read a note, and when last.
 type ReadCount struct {
-	Actor  Actor
-	Count  int
-	LastAt time.Time
+	Actor   Actor
+	Account uuid.UUID // as in Event
+	Person  string    // as in Revision
+	Count   int
+	LastAt  time.Time
 }
 
 func (n Note) event(kind string, parentID uuid.UUID, actor Actor, source string, at time.Time) Event {
@@ -182,6 +202,7 @@ func (e Event) Revision() Revision {
 		Reason:    e.Payload.Reason,
 		Source:    e.Source,
 		Actor:     e.Actor,
+		Account:   e.Account,
 		CreatedAt: e.CreatedAt,
 	}
 }
@@ -311,7 +332,7 @@ func Apply(note Note, event Event) (Note, error) {
 		}
 		// Only the blank lines that witt has always dropped: an old revision of
 		// other spaces alone is kept as it is.
-		if trimBlankLines(event.Payload.Content) == "" {
+		if c := event.Payload.Content; strings.TrimSpace(c) == "" && trimBlankLines(c) == "" {
 			return Note{}, fmt.Errorf("%s %s has no content", event.Kind, event.ID)
 		}
 		note.setContent(event.Payload.Content)

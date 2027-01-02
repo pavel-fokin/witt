@@ -30,6 +30,13 @@ func serve(ctx context.Context, a *app.App, store *db.DB, args []string) error {
 	if err := applyEnvironment(ctx, a, store); err != nil {
 		return err
 	}
+	if when := os.Getenv("WITT_RESTORED"); when != "" {
+		if ended, err := store.Restored(ctx, when); err != nil {
+			return err
+		} else if ended {
+			fmt.Fprintln(os.Stderr, "witt: WITT_RESTORED is new: no note is shared with anyone now")
+		}
+	}
 	publicHost := os.Getenv("WITT_PUBLIC_HOST")
 	config := server.Config{Mode: server.Local, Store: store}
 	if publicHost != "" {

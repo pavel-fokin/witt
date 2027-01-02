@@ -1,0 +1,15 @@
+{{template "head" .}}  <body>
+    <main>
+      {{template "logo"}}
+      <h1>{{.Title}}</h1>
+      <p>You will both read and change the same note, and so will the agents that each of you connects to witt. {{.From}} can take the note back, and you can leave it.</p>
+      {{if .Username}}<form method="post" action="{{.Action}}">
+        <input type="hidden" name="user" value="{{.UserID}}">
+        <button type="submit">Accept as {{.Username}}</button>
+      </form>
+      <p><a href="/">Not now</a></p>{{else}}<p>Sign in to get the note, or create an account if you have none.</p>
+      <p><a href="{{.SignIn}}">Sign in</a></p>
+      <p><a href="{{.SignUp}}">Create an account</a></p>{{end}}
+    </main>
+  </body>
+</html>

@@ -19,9 +19,11 @@ import (
 // the page, deletes and restores notes, and is told which the person has read.
 // That of a program does neither, and what a program reads is recorded. The
 // sessions of a signed-in person have acc, nil for the others: the page offers
-// to sign out, and to make tokens.
+// to sign out, to make tokens, and on the hosted server to share notes, as all
+// who have a note have their accounts there.
 func api(person bool, acc *accounts) http.Handler {
-	s := notes{person, acc != nil}
+	sharing := acc != nil && acc.hosted
+	s := notes{person, acc != nil, sharing}
 	r := chi.NewRouter()
 	r.NotFound(handle(func(*http.Request) (int, any, error) {
 		return 0, nil, core.Errorf(core.NotFound, "There is nothing here.")
@@ -39,6 +41,8 @@ func api(person bool, acc *accounts) http.Handler {
 		r.Post("/trash/{id}/restore", handle(s.restore))
 		r.Get("/notes/{id}/reads", handle(s.reads))
 		r.Post("/notes/{id}/reads", handle(s.opened))
+		r.Get("/notes/{id}/sharing", handle(whoHas))
+		r.Get("/invitations", handle(listInvitations))
 		r.Get("/views", handle(listViews))
 		r.Post("/views", handle(saveView))
 		r.Put("/views/{id}", handle(changeView))
@@ -48,6 +52,9 @@ func api(person bool, acc *accounts) http.Handler {
 		r.Get("/tokens", handle(acc.listTokens))
 		r.Post("/tokens", handle(acc.createToken))
 		r.Delete("/tokens/{id}", handle(acc.revokeToken))
+	}
+	if sharing {
+		sharingRoutes(r)
 	}
 	r.Get("/notes/{id}/revisions", handle(s.history))
 	r.Get("/notes/{id}/revisions/{number}", handle(s.revision))
@@ -62,6 +69,7 @@ var errNoRevision = core.Errorf(core.Invalid, "The revision that the edit starte
 type notes struct {
 	person  bool // whether the API is that of the page, for a person
 	signOut bool // whether the API is for a session
+	sharing bool // whether the person can change who has a note: only on the hosted server
 }
 
 type appKey struct{}
@@ -78,7 +86,7 @@ func (n notes) user(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, userJSON{user.ID.String(), user.Username, n.signOut}, nil
+	return http.StatusOK, userJSON{user.ID.String(), user.Username, n.signOut, n.sharing}, nil
 }
 
 func (n notes) delete(r *http.Request) (int, any, error) {
@@ -101,7 +109,7 @@ func (n notes) restore(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, toNote(note), nil
+	return http.StatusOK, toNote(note, app.Sharing{}), nil
 }
 
 func (n notes) search(r *http.Request) (int, any, error) {
@@ -120,8 +128,12 @@ func (n notes) search(r *http.Request) (int, any, error) {
 			return 0, nil, err
 		}
 	}
+	shared, err := appOf(r).Shared(r.Context())
+	if err != nil {
+		return 0, nil, err
+	}
 	return http.StatusOK, each(found, func(f core.Found) foundJSON {
-		return toFound(f, slices.Contains(unread, f.ID))
+		return toFound(f, shared[f.ID], slices.Contains(unread, f.ID))
 	}), nil
 }
 
@@ -137,7 +149,7 @@ func (n notes) create(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusCreated, toNote(note), nil
+	return http.StatusCreated, toNote(note, app.Sharing{}), nil
 }
 
 func (n notes) read(r *http.Request) (int, any, error) {
@@ -146,7 +158,16 @@ func (n notes) read(r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	n.countRead(r, note)
-	return http.StatusOK, toNote(note), nil
+	return answerNote(r, note)
+}
+
+// answerNote answers with a note and with whom it is shared.
+func answerNote(r *http.Request, note core.Note) (int, any, error) {
+	shared, err := appOf(r).Shared(r.Context())
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, toNote(note, shared[note.ID]), nil
 }
 
 // countRead records that a program was given the note. The page asks for notes
@@ -193,6 +214,9 @@ func (n notes) write(r *http.Request) (int, any, error) {
 		return 0, nil, errTagsField
 	}
 	a, id := appOf(r), chi.URLParam(r, "id")
+	if n.person {
+		a = a.WithEditID(body.ID)
+	}
 	var note core.Note
 	var err error
 	if merge {
@@ -203,7 +227,7 @@ func (n notes) write(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, toNote(note), nil
+	return answerNote(r, note)
 }
 
 func (n notes) patch(r *http.Request) (int, any, error) {

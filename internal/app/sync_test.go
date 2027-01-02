@@ -49,13 +49,17 @@ func TestWriteChecksTheTextItStartedFrom(t *testing.T) {
 	if _, err := a.Write(t.Context(), note.ShortID, mine, "more here", ""); !isKind(err, core.Conflict) {
 		t.Errorf("stale write: %v, want a conflict", err)
 	}
-	got, err := a.Read(t.Context(), note.ShortID)
-	if err != nil || got.Revision != mine.Revision || got.Content != "two there" {
-		t.Errorf("note = %+v, %v, want it as made there", got, err)
+	_, was, err := a.Revision(t.Context(), note.ShortID, mine.Revision)
+	if err != nil || was.Content != "two there" {
+		t.Errorf("revision %d = %+v, %v, want it as made there", mine.Revision, was, err)
 	}
-	got, err = a.Write(t.Context(), note.ShortID, Base{got.Revision, core.ContentHash(got.Content)}, "more there", "")
-	if err != nil || got.Revision != 3 || got.Content != "more there" {
-		t.Errorf("write = %+v, %v, want revision 3", got, err)
+	got, err := a.Read(t.Context(), note.ShortID)
+	if err != nil || got.Revision != 3 || got.Content != "two here" {
+		t.Errorf("note = %+v, %v, want the edit from here after it", got, err)
+	}
+	got, err = a.Write(t.Context(), note.ShortID, Base{got.Revision, core.ContentHash(got.Content)}, "more here", "")
+	if err != nil || got.Revision != 4 || got.Content != "more here" {
+		t.Errorf("write = %+v, %v, want revision 4", got, err)
 	}
 }
 

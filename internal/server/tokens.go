@@ -14,7 +14,8 @@ import (
 )
 
 // These handlers are for the page: a person makes tokens for the programs that
-// act on their notes. A token gives no access to them.
+// act on their notes, and for their computers to sync with. A token gives no access
+// to them.
 
 type tokensJSON struct {
 	Tokens []tokenJSON `json:"tokens"`
@@ -28,6 +29,7 @@ type tokenJSON struct {
 	CreatedAt string    `json:"createdAt"`
 	UsedAt    string    `json:"usedAt,omitempty"`    // about, left out if never
 	ExpiresAt string    `json:"expiresAt,omitempty"` // only for an app that the person has connected
+	Sync      bool      `json:"sync,omitempty"`      // whether it is for the witt of a computer, which syncs all the notes
 }
 
 // newTokenJSON has the token itself, which is only in this answer.
@@ -37,7 +39,7 @@ type newTokenJSON struct {
 }
 
 func toToken(t db.Token) tokenJSON {
-	token := tokenJSON{ID: t.ID, Name: t.Name, Hint: t.Hint, CreatedAt: timestamp(t.CreatedAt)}
+	token := tokenJSON{ID: t.ID, Name: t.Name, Hint: t.Hint, CreatedAt: timestamp(t.CreatedAt), Sync: t.Scope == db.ScopeSync}
 	if !t.UsedAt.IsZero() {
 		token.UsedAt = timestamp(t.UsedAt)
 	}
@@ -73,6 +75,7 @@ const tokenPrefix = "witt_"
 func (s *accounts) createToken(r *http.Request) (int, any, error) {
 	var body struct {
 		Name string `json:"name"`
+		Sync bool   `json:"sync"`
 	}
 	if err := read(r, &body); err != nil {
 		return 0, nil, err
@@ -80,11 +83,18 @@ func (s *accounts) createToken(r *http.Request) (int, any, error) {
 	if !core.ValidAgentName(body.Name) {
 		return 0, nil, core.Errorf(core.Invalid, "A name has 1 to 64 lowercase letters, digits or hyphens.")
 	}
+	scope := db.ScopeAPI
+	if body.Sync {
+		if !s.hosted {
+			return 0, nil, core.Errorf(core.Invalid, "Only a hosted witt syncs with other computers.")
+		}
+		scope = db.ScopeSync
+	}
 	user, err := appOf(r).User(r.Context())
 	if err != nil {
 		return 0, nil, err
 	}
-	token, secret, err := s.newToken(r.Context(), user.ID, db.ScopeAPI, body.Name)
+	token, secret, err := s.newToken(r.Context(), user.ID, scope, body.Name)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -104,7 +114,7 @@ func (s *accounts) revokeToken(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	err = s.store.DeleteToken(r.Context(), user.ID, uuidOf(r))
+	err = s.store.DeleteToken(r.Context(), user.ID, uuidOf(r, "id"))
 	if errors.Is(err, core.ErrNotFound) {
 		return 0, nil, core.Errorf(core.NotFound, "There is no such token. It may be revoked already.")
 	}

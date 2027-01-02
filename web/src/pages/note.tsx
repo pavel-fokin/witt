@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useLoaderData, useRevalidator } from "react-router";
 import type { Note as NoteData } from "../api";
 import { caretAt, firstSeen, scrollToPlace, type Caret } from "../caret";
@@ -10,6 +11,7 @@ import { Markdown } from "../components/markdown";
 import { column, NewNoteLink, PageHeader } from "../components/page-header";
 import { Reads } from "../components/reads";
 import { holdLines, ReviewButton, ReviewPanel } from "../components/review";
+import { SharingDialog } from "../components/sharing";
 import { Toast, type Notice } from "../components/toast";
 import { buttonClass } from "../components/ui/button";
 import { Menu, MenuLine } from "../components/ui/menu";
@@ -28,6 +30,7 @@ import { useTicks } from "../hooks/use-ticks";
 import { useRoot, type loadNote } from "../loaders";
 import { linkTo } from "../note-links";
 import { plainText } from "../plain-text";
+import { isShared } from "../sharing";
 
 export function Note() {
   const note = useLoaderData<Awaited<ReturnType<typeof loadNote>>>();
@@ -116,6 +119,9 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
   const sheet = useRef<HTMLDivElement>(null);
   const actionsId = useId();
   const deleteDialog = useRef<HTMLDialogElement>(null);
+  const sharingDialog = useRef<HTMLDialogElement>(null);
+  const [sharingOpen, setSharingOpen] = useState(false);
+  const { sharing } = useRoot();
   const copyAttempt = useRef(0);
   const [notice, setNotice] = useState<Notice>();
   const notices = useRef(0);
@@ -347,6 +353,22 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
               <Link to={history} onClick={openHistory} className={`${buttonClass("ghost")} w-full justify-start`}>
                 History
               </Link>
+              {(sharing || isShared(note)) && (
+                <button
+                  type="button"
+                  popoverTarget={actionsId}
+                  popoverTargetAction="hide"
+                  className={`${buttonClass("ghost")} w-full justify-start`}
+                  onClick={() => {
+                    // A copy has the last ticks too.
+                    saving.save();
+                    flushSync(() => setSharingOpen(true));
+                    sharingDialog.current!.showModal();
+                  }}
+                >
+                  {isShared(note) ? "Sharing" : "Share"}
+                </button>
+              )}
               <MenuLine />
               <button
                 type="button"
@@ -385,23 +407,29 @@ function Reading({ note, saving, place, found, onEdit, actionsButton }: ReadingP
               >
                 Copy note ID
               </button>
-              <MenuLine />
-              <button
-                type="button"
-                popoverTarget={actionsId}
-                popoverTargetAction="hide"
-                className={`${buttonClass("ghost")} w-full justify-start`}
-                onClick={() => {
-                  // In the trash the note has the last ticks too.
-                  saving.save();
-                  deleteDialog.current?.showModal();
-                }}
-              >
-                Delete
-              </button>
+              {/* Only its owner deletes a note. */}
+              {!note.sharedBy && (
+                <>
+                  <MenuLine />
+                  <button
+                    type="button"
+                    popoverTarget={actionsId}
+                    popoverTargetAction="hide"
+                    className={`${buttonClass("ghost")} w-full justify-start`}
+                    onClick={() => {
+                      // In the trash the note has the last ticks too.
+                      saving.save();
+                      deleteDialog.current?.showModal();
+                    }}
+                  >
+                    Delete
+                  </button>
+                </>
+              )}
             </Menu>
             {/* A tick still not saved would hold the page, and there is no note to save it in. */}
-            <DeleteDialog id={note.id} onDeleted={saving.drop} ref={deleteDialog} />
+            <DeleteDialog id={note.id} sharedWith={note.sharedWith} onDeleted={saving.drop} ref={deleteDialog} />
+            <SharingDialog note={note} open={sharingOpen} onClose={() => setSharingOpen(false)} onLeft={saving.drop} ref={sharingDialog} />
           </>
         }
       />

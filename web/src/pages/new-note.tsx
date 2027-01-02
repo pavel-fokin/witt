@@ -3,13 +3,13 @@ import { Editor } from "../components/editor";
 import { useListAddress } from "../components/tag-filter";
 import type { NewNoteState } from "../hooks/use-handover";
 import { useSaving } from "../hooks/use-saving";
-import { untagged } from "../lists";
+import { isTag } from "../lists";
 
 export function NewNote() {
   const { key, state } = useLocation();
 
   // "New note" pressed here again starts another one.
-  return <NewNotePage key={key} tags={(state as NewNoteState | null)?.tags?.filter((tag) => tag !== untagged)} />;
+  return <NewNotePage key={key} tags={(state as NewNoteState | null)?.tags?.filter(isTag)} />;
 }
 
 function NewNotePage({ tags }: NewNoteState) {

@@ -53,8 +53,8 @@ export function Reads({ note }: { note: Note }) {
           </thead>
           <tbody>
             {reads.map((read) => (
-              <tr key={`${read.actor.type} ${read.actor.id ?? ""}`}>
-                <td className="max-w-32 truncate py-1">{nameOf(read.actor)}</td>
+              <tr key={`${read.actor.type} ${read.actor.id ?? ""} ${read.person ?? ""}`}>
+                <td className="max-w-32 truncate py-1">{nameOf(read)}</td>
                 <td className="px-4 py-1 text-right">{read.count}</td>
                 <td className="py-1 text-right whitespace-nowrap text-faint">
                   <time dateTime={read.lastAt}>{formatDateTime(read.lastAt)}</time>

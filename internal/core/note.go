@@ -57,12 +57,16 @@ const (
 
 // Revision is a state that a note has had.
 type Revision struct {
-	NoteID    uuid.UUID
-	Number    int
-	Content   string
-	Reason    string // why the note was changed, or ""
-	Source    string // where the change came from: a Source constant, or "" if unknown
-	Actor     Actor  // who made it
+	NoteID  uuid.UUID
+	Number  int
+	Content string
+	Reason  string    // why the note was changed, or ""
+	Source  string    // where the change came from: a Source constant, or "" if unknown
+	Actor   Actor     // who made it
+	Account uuid.UUID // as in Event
+	// Person is the username of the person whose agent made it, if that is not
+	// the one who asks. Only the App fills it in.
+	Person    string
 	CreatedAt time.Time
 }
 
@@ -116,7 +120,8 @@ func EmptyNote(userID uuid.UUID, shortID string) Note {
 // Append makes the note the revision that follows its own, as another witt
 // made it: with its content, reason, source, author and time, and tags and links
 // from the content. A revision without an author gets the one that its source
-// tells, and one by the person gets the note's user. It returns that revision as this note's.
+// tells, and one by the person gets the note's user. That of another person, or
+// of their agent, is unknown here. It returns that revision as this note's.
 func (n *Note) Append(revision Revision) (Revision, error) {
 	if revision.Number != n.Revision+1 {
 		return Revision{}, Errorf(Invalid, "revision %d does not follow revision %d", revision.Number, n.Revision)
@@ -134,7 +139,10 @@ func (n *Note) Append(revision Revision) (Revision, error) {
 		return Revision{}, Errorf(Invalid, "revision %d is not UTF-8", revision.Number)
 	}
 	actor := revision.Actor
-	if actor == (Actor{}) {
+	switch {
+	case revision.Person != "":
+		actor = Actor{Type: ActorUnknown}
+	case actor == (Actor{}):
 		actor = ActorOfSource(revision.Source, n.UserID)
 	}
 	if !actor.Valid() {

@@ -41,6 +41,7 @@ type form struct {
 	NewAccount                      bool // whether it says the rules for a username and a password
 	OtherText, OtherLink, OtherHref string
 	App                             string // the app that waits for access, if one sent the person
+	Invited                         bool   // whether the person came by the link of an invitation
 	Message                         string
 }
 
@@ -66,10 +67,11 @@ func renderPage(w http.ResponseWriter, status int, name string, data any, formAc
 }
 
 // continuing returns the form for a request. If it came from the page where an
-// app asks for access, see oauth, the query of that page goes along from form to
-// form, and after signing in the person is back there.
+// app asks for access, see oauth, or from that of an invitation, the query that
+// says so goes along from form to form, and after signing in the person is back
+// there.
 func (f form) continuing(r *http.Request) form {
-	if asksForAccess(r) {
+	if f.Invited = invitedBy(r) != ""; f.Invited || asksForAccess(r) {
 		f.Action += "?" + r.URL.RawQuery
 		f.OtherHref += "?" + r.URL.RawQuery
 	}
@@ -83,6 +85,9 @@ func (f form) continuing(r *http.Request) form {
 func afterSignIn(r *http.Request) string {
 	if asksForAccess(r) {
 		return authorizePath + "?" + r.URL.RawQuery
+	}
+	if token := invitedBy(r); token != "" {
+		return invitePath + token
 	}
 	return "/"
 }
@@ -167,6 +172,10 @@ func (s *accounts) protectToken(name, challenge string, next http.Handler, scope
 	})
 }
 
+// accountHeader is in the requests of the page: the id of the user whose page it
+// is. The answer has it if the session is of another.
+const accountHeader = "Witt-Account"
+
 // protect serves a request with a session as its user, and sends one without
 // to sign in.
 func (s *accounts) protect(next http.Handler) http.Handler {
@@ -184,6 +193,12 @@ func (s *accounts) protect(next http.Handler) http.Handler {
 		if err != nil {
 			log.Printf("check session: %v", err)
 			write(w, http.StatusServiceUnavailable, errorJSON{sessionUnavailable})
+			return
+		}
+		// The page of somebody who was signed in until another did in this browser.
+		if of := r.Header.Get(accountHeader); found && of != "" && of != user.ID.String() {
+			w.Header().Set(accountHeader, user.ID.String())
+			write(w, http.StatusUnauthorized, errorJSON{"Another account is signed in in this browser. Load the page again."})
 			return
 		}
 		if found {
@@ -315,8 +330,7 @@ func (s *accounts) signUp(w http.ResponseWriter, r *http.Request) {
 	s.startSession(w, r, user, f)
 }
 
-// startSession signs the user in and sends them to the notes, or back to the
-// page where an app asks for access.
+// startSession signs the user in and sends them on, see afterSignIn.
 func (s *accounts) startSession(w http.ResponseWriter, r *http.Request, user core.User, f form) {
 	token, now := rand.Text(), time.Now()
 	if err := s.store.CreateSession(r.Context(), db.HashToken(token), user.ID, now, now.Add(sessionAge)); err != nil {

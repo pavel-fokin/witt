@@ -155,8 +155,8 @@ func TestSyncStoppedAfterEachStep(t *testing.T) {
 			local.sync(server)
 			local.sync(server)
 			same(t, server.witt, local)
-			if got := len(server.notes()); got != 4 {
-				t.Fatalf("stopped after request %d, answered %v: %d notes, want 4 with one copy", stop, answered, got)
+			if got := server.contents(both); len(server.notes()) != 3 || !slices.Equal(got, []string{"one", "theirs", "mine"}) {
+				t.Fatalf("stopped after request %d, answered %v: %q of %d notes, want each edit once", stop, answered, got, len(server.notes()))
 			}
 			if done {
 				break
@@ -302,73 +302,62 @@ func TestPageThatArrivesAfterAnotherSync(t *testing.T) {
 	}
 }
 
-// conflictLine is what a conflict copy says of where it is from.
-func conflictLine(id string) string {
-	return "\n\nConflict copy of " + id + ", changed here and on the server. #conflict"
-}
-
 func TestTextChangedOnBothSides(t *testing.T) {
 	server, local := newHosted(t), newWitt(t, core.SourceCLI)
-	id := local.create("one")
+	id := local.create("one\nlast")
 	local.sync(server)
 	agent := core.Actor{Type: core.ActorAgent, ID: "claude-code"}
-	_, err := local.app.WithActor(agent).Write(t.Context(), id, app.Base{}, "two here", "by an agent")
+	_, err := local.app.WithActor(agent).Write(t.Context(), id, app.Base{}, "one\nlast\nby an agent", "why an agent")
 	local.must(err)
-	_, err = local.app.WithSource(core.SourceWeb).Write(t.Context(), id, app.Base{}, "three here #mine", "by hand")
+	_, err = local.app.WithSource(core.SourceWeb).Write(t.Context(), id, app.Base{}, "one here\nlast\nby an agent", "why by hand")
 	local.must(err)
 	mine := local.events()[1:]
 	local.read(id, mine[1].ID, time.Now())
-	server.write(id, "two there")
+	server.write(id, "one there\nlast #tag")
 
 	warnings := local.sync(server)
 	same(t, server.witt, local)
-	if got := local.contents(id); !slices.Equal(got, []string{"one", "two there"}) {
-		t.Errorf("the note = %q, want the server's text", got)
+	// Both changes, and of the line that both changed the later one on the server.
+	want := []string{"one\nlast", "one there\nlast #tag", "one there\nlast #tag\nby an agent", "one here\nlast #tag\nby an agent"}
+	if got := local.contents(id); !slices.Equal(got, want) || len(local.notes()) != 1 {
+		t.Errorf("the note = %q of %d notes, want %q", got, len(local.notes()), want)
 	}
-	var copied core.Note
-	for _, note := range local.notes() {
-		if note.ShortID != id {
-			copied = note
-		}
-	}
-	if want := "note " + id + " was changed here and on the server: it now has the server's text, and yours is in note " + copied.ShortID; !slices.Equal(warnings, []string{want}) {
+	if want := "note " + id + " was changed here and on the server: it now has both changes, and where they are of the same line, yours"; !slices.Equal(warnings, []string{want}) {
 		t.Errorf("warnings = %q, want %q", warnings, want)
 	}
-	if !copied.HasTags([]string{"mine", "conflict"}) {
-		t.Errorf("tags of the copy = %v", copied.Tags)
-	}
-
-	revisions, err := server.app.History(t.Context(), copied.ShortID)
-	server.must(err)
-	slices.Reverse(revisions)
-	if len(revisions) != 3 {
-		t.Fatalf("revisions of the copy = %+v, want 3", revisions)
-	}
-	for i, event := range mine {
-		got := revisions[i]
-		if event.Actor.Type == core.ActorUser {
-			event.Actor.ID = "" // the one who asks
-		}
-		if got.Content != event.Payload.Content || got.Reason != event.Payload.Reason || got.Source != event.Source ||
-			got.Actor != event.Actor || !got.CreatedAt.Equal(event.CreatedAt) {
-			t.Errorf("revision %d of the copy = %+v, want it as made: %+v", i+1, got, event)
-		}
-	}
-	last := revisions[2]
-	if last.Content != "three here #mine"+conflictLine(id) || last.Reason != "sync: conflict with "+id ||
-		last.Actor != (core.Actor{Type: core.ActorWitt}) || last.Source != core.SourceCLI {
-		t.Errorf("the last revision of the copy = %+v", last)
-	}
+	var again []core.Event
 	for _, event := range server.events() {
 		if event.ID == mine[0].ID || event.ID == mine[1].ID {
-			t.Errorf("an event of the copy keeps its id: %+v", event)
+			t.Errorf("an event made anew keeps its id: %+v", event)
 		}
-		// The read stays with the note that was read.
-		if event.Kind == core.NoteRead && (event.SubjectID != local.note(id).ID || event.Payload.TextEventID != mine[1].ID) {
-			t.Errorf("read = %+v", event)
+		if event.Merged {
+			again = append(again, event)
+		}
+	}
+	if len(again) != 2 {
+		t.Fatalf("%d events made anew, want 2", len(again))
+	}
+	for i, event := range mine {
+		got := again[i]
+		if got.Payload.Reason != event.Payload.Reason || got.Source != event.Source || got.Actor != event.Actor || !got.CreatedAt.Equal(event.CreatedAt) {
+			t.Errorf("edit %d = %+v, want it as made: %+v", i+1, got, event)
 		}
 	}
 	noWarnings(t, local.sync(server))
+}
+
+// Each takes out what the other has left, and a note cannot be empty.
+func TestNothingIsLeftOfTheText(t *testing.T) {
+	server, local := newHosted(t), newWitt(t, core.SourceCLI)
+	id := local.create("one\ntwo")
+	local.sync(server)
+	local.write(id, "one")
+	server.write(id, "two")
+	local.sync(server)
+	same(t, server.witt, local)
+	if got := local.note(id).Content; got != "two" {
+		t.Errorf("note = %q, want that of the server", got)
+	}
 }
 
 func TestTrashChangedOnBothSides(t *testing.T) {
@@ -508,7 +497,7 @@ func TestShortIDTakenDuringTheSync(t *testing.T) {
 }
 
 // The app and a command can sync one database at once.
-func TestTwoSyncsMakeOneConflictNote(t *testing.T) {
+func TestTwoSyncsMakeAnEditAnewOnce(t *testing.T) {
 	for range 5 {
 		server, local := newHosted(t), newWitt(t, core.SourceCLI)
 		id := local.create("one")
@@ -529,8 +518,8 @@ func TestTwoSyncsMakeOneConflictNote(t *testing.T) {
 		done.Wait()
 		local.sync(server)
 		same(t, server.witt, local)
-		if got := len(local.notes()); got != 2 {
-			t.Fatalf("%d notes, want the note and one copy", got)
+		if got := local.contents(id); !slices.Equal(got, []string{"one", "theirs", "mine"}) {
+			t.Fatalf("the note = %q, want the edit once", got)
 		}
 	}
 }

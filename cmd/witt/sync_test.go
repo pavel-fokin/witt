@@ -305,3 +305,44 @@ func TestSyncLeavesAnOldDatabase(t *testing.T) {
 	contains(t, stderr, "docs/cli.md#a-database-from-before-the-exchange-of-events")
 	equal(t, "requests", requests, 0)
 }
+
+func TestNoteThatAnotherPersonShares(t *testing.T) {
+	a, ts := hosted(t)
+	c := newCLI(t)
+	c.remoteFile(ts.URL, 0o600)
+	ctx := t.Context()
+	password := "a password for the test"
+	ben, err := a.SignUp(ctx, "ben", password, true) // whose token the command has
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := a.SignUp(ctx, "anna", password, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anna := a.ForUser(user)
+	note, err := anna.Create(ctx, "Shopping", "by hand")
+	if err != nil {
+		t.Fatal(err)
+	}
+	invitation, err := anna.Invite(ctx, note.ShortID, "ben")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ForUser(ben).AcceptInvitation(ctx, invitation.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	equal(t, "note", c.witt("", "read", note.ShortID), "---\nid: "+note.ShortID+"\nshared_by: anna\n---\n\nShopping\n")
+	// What read prints can be written back.
+	c.witt(c.witt("", "read", note.ShortID)+"- bread\n", "write", note.ShortID, "-m", "more")
+	got, err := anna.Read(ctx, note.ShortID)
+	if err != nil || got.Content != "Shopping\n- bread" {
+		t.Errorf("note of anna = %q, %v", got.Content, err)
+	}
+	lines := strings.Split(strings.TrimSpace(c.witt("", "history", note.ShortID)), "\n")
+	if len(lines) != 2 || !strings.HasSuffix(lines[0], "\tmore") || !strings.HasSuffix(lines[1], "\tby hand\tanna") {
+		t.Errorf("history = %q, want who made the first revision", lines)
+	}
+	contains(t, c.witt("", "search", "shopping"), note.ShortID)
+}

@@ -22,7 +22,7 @@ import (
 var schema string
 
 // schemaVersion is kept in the database as user_version, which is 0 in a new one.
-const schemaVersion = 12
+const schemaVersion = 13
 
 // DB is the database. Its methods that come from store run outside a
 // transaction.
@@ -80,6 +80,7 @@ func (d *DB) prepare(ctx context.Context, path string) error {
 		{from: 9, to: 10, change: func(s store) error { return s.addArchive(ctx, path) }},
 		{from: 10, to: 11, change: func(s store) error { return s.addTokenNames(ctx, path) }},
 		{from: 11, to: 12, change: func(s store) error { return s.dropArchive(ctx, path) }},
+		{from: 12, to: 13, change: func(s store) error { return s.addSharing(ctx, path) }},
 	} {
 		if err := d.migrate(ctx, m); err != nil {
 			return err
@@ -394,14 +395,14 @@ func (s store) moveNote(ctx context.Context, old noteV7) error {
 	var err error
 	for _, revision := range old.revisions {
 		revision.Actor = core.ActorOfSource(revision.Source, old.UserID)
-		if note, err = s.Record(ctx, note.TextEvent(revision)); err != nil {
+		if note, err = s.recordAlone(ctx, note.TextEvent(revision)); err != nil {
 			return fmt.Errorf("revision %d: %w", revision.Number, err)
 		}
 	}
 	if old.Deleted() {
 		// Only the person deletes, and only on the page.
 		actor := core.ActorOfSource(core.SourceWeb, old.UserID)
-		if _, err := s.Record(ctx, note.TrashEvent(core.NoteDeleted, actor, core.SourceWeb, old.DeletedAt)); err != nil {
+		if _, err := s.recordAlone(ctx, note.TrashEvent(core.NoteDeleted, actor, core.SourceWeb, old.DeletedAt)); err != nil {
 			return err
 		}
 	}
@@ -413,11 +414,14 @@ func (s store) moveNote(ctx context.Context, old noteV7) error {
 	if !sameAsV7(got, old.Note) {
 		return errors.New("the note would change")
 	}
-	revisions, err := s.Revisions(ctx, old.UserID, old.ID)
+	rows, err := s.q.QueryContext(ctx, selectEvents+ofText+`ORDER BY json_extract(payload, '$.revision')`, old.UserID, old.ID)
+	revisions, err := scanAll(rows, err, func(r row) (core.Revision, error) {
+		event, err := scanEvent(r)
+		return event.Revision(), err
+	})
 	if err != nil {
 		return err
 	}
-	slices.Reverse(revisions)
 	if !slices.EqualFunc(revisions, old.revisions, sameRevision) {
 		return errors.New("the revisions of the note would change")
 	}
@@ -503,6 +507,45 @@ func (s store) dropArchive(ctx context.Context, path string) error {
 	}
 	return s.exec(ctx, "ALTER TABLE notes DROP COLUMN archived_at; ALTER TABLE notes DROP COLUMN archive_event_id")
 }
+
+// addSharing is for version 13, where a note can be shared. A copy of the
+// database as it was is left next to it.
+func (s store) addSharing(ctx context.Context, path string) error {
+	// The transaction keeps the others from writing until the copy is made.
+	if err := copyTo(ctx, path, path+".v12"); err != nil {
+		return fmt.Errorf("copy the database before changing it: %w", err)
+	}
+	return s.exec(ctx, sharingChange)
+}
+
+// sharingChange is the change to version 13.
+const sharingChange = `
+ALTER TABLE installation ADD COLUMN restored TEXT;
+ALTER TABLE events ADD COLUMN account_id TEXT;
+ALTER TABLE events ADD COLUMN merged INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE members (
+    note_id     TEXT    NOT NULL,
+    user_id     TEXT    NOT NULL REFERENCES users (id),
+    short_id    TEXT    NOT NULL,
+    joined_at   TEXT    NOT NULL,
+    ended_at    TEXT,
+    PRIMARY KEY (note_id, user_id)
+) STRICT;
+CREATE INDEX members_user ON members (user_id);
+CREATE TABLE invitations (
+    id          TEXT    PRIMARY KEY,
+    note_id     TEXT    NOT NULL REFERENCES notes (id),
+    user_id     TEXT    REFERENCES users (id),
+    token_hash  BLOB    UNIQUE,
+    created_at  TEXT    NOT NULL,
+    expires_at  TEXT,
+    UNIQUE (note_id, user_id)
+) STRICT;
+CREATE TABLE edits (
+    id          TEXT    PRIMARY KEY,
+    note_id     TEXT    NOT NULL
+) STRICT;
+`
 
 // copyTo copies the database in a file to another file, replacing it. The copy
 // gets its name only when it is whole.

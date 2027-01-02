@@ -29,7 +29,7 @@ func TestRequests(t *testing.T) {
 		}
 		body, _ := io.ReadAll(r.Body)
 		switch {
-		case r.Method == "GET" && r.URL.RawQuery == "after=7&receipt=a+b":
+		case r.Method == "GET" && r.URL.RawQuery == "after=7&receipt=a+b&user="+account.String():
 			w.Write([]byte(`{"userId":"` + account.String() + `","events":[{"id":"x"}],"more":true}`))
 		case r.Method == "POST" && r.Header.Get("Content-Type") == "application/json" &&
 			string(body) == `{"userId":"`+account.String()+`","events":[{"id":"y"}]}`:
@@ -38,11 +38,11 @@ func TestRequests(t *testing.T) {
 			t.Errorf("request %s %s %s", r.Method, r.URL, body)
 		}
 	})
-	page, err := c.Events(t.Context(), 7, "a b")
+	page, err := c.Events(t.Context(), account, 7, "a b")
 	if err != nil || page.UserID != account || len(page.Events) != 1 || string(page.Events[0]) != `{"id":"x"}` || !page.More {
 		t.Errorf("page = %+v, %v", page, err)
 	}
-	results, err := c.Give(t.Context(), account, []json.RawMessage{json.RawMessage(`{"id":"y"}`)})
+	results, err := c.Give(t.Context(), account, []json.RawMessage{json.RawMessage(`{"id":"y"}`)}, nil)
 	if err != nil || len(results) != 1 || results[0] != (Result{"y", "invalid", "why"}) {
 		t.Errorf("results = %+v, %v", results, err)
 	}
@@ -58,11 +58,11 @@ func TestErrors(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 		w.Write([]byte(`{"error":"another account"}`))
 	})
-	_, err := c.Events(t.Context(), 1, "r")
+	_, err := c.Events(t.Context(), uuid.New(), 1, "r")
 	if !errors.Is(err, ErrPutBack) || !strings.Contains(err.Error(), "409: no such event") {
 		t.Errorf("409: err = %v", err)
 	}
-	_, err = c.Give(t.Context(), uuid.New(), nil)
+	_, err = c.Give(t.Context(), uuid.New(), nil, nil)
 	if err == nil || errors.Is(err, ErrPutBack) || !strings.Contains(err.Error(), "403: another account") {
 		t.Errorf("403: err = %v", err)
 	}
@@ -74,7 +74,7 @@ func TestCancel(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := c.Events(ctx, 0, ""); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := c.Events(ctx, uuid.New(), 0, ""); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v", err)
 	}
 }

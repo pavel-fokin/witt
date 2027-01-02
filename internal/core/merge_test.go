@@ -143,7 +143,7 @@ func TestMergeOfRandomTexts(t *testing.T) {
 
 func TestMergeOfTextsTooLongToCompareIsAConflict(t *testing.T) {
 	long := func(word string) string {
-		lines := make([]string, 3000)
+		lines := make([]string, 11_000)
 		for i := range lines {
 			lines[i] = fmt.Sprint(word, i)
 		}
@@ -157,9 +157,61 @@ func TestMergeOfTextsTooLongToCompareIsAConflict(t *testing.T) {
 	}
 	// A long text with a few changes is not too long.
 	text := long("a")
-	first, second := strings.Replace(text, "a1\n", "one\n", 1), strings.Replace(text, "a2998\n", "two\n", 1)
+	first, second := strings.Replace(text, "a1\n", "one\n", 1), strings.Replace(text, "a10998\n", "two\n", 1)
 	got, ok := mergeLines(text, first, second, false)
-	if want := strings.Replace(first, "a2998\n", "two\n", 1); !ok || got != want {
+	if want := strings.Replace(first, "a10998\n", "two\n", 1); !ok || got != want {
 		t.Error("a long text with two changes does not merge")
+	}
+	// Nor is one that is changed at both ends, whatever lines it has.
+	for name, line := range map[string]func(i int) string{
+		"different": func(i int) string { return fmt.Sprint("a", i) },
+		"few":       func(i int) string { return fmt.Sprint("a", i%3) },
+		"the same":  func(int) string { return "a" },
+	} {
+		lines := make([]string, 3000)
+		for i := range lines {
+			lines[i] = line(i)
+		}
+		with := func(changes map[int]string) string {
+			changed := slices.Clone(lines)
+			for i, text := range changes {
+				changed[i] = text
+			}
+			return strings.Join(changed, "\n")
+		}
+		got, ok := mergeLines(with(nil), with(map[int]string{0: "one\nmore", 2999: "two"}), with(map[int]string{1000: "mine", 2000: "here"}), false)
+		want := with(map[int]string{0: "one\nmore", 1000: "mine", 2000: "here", 2999: "two"})
+		// Which of the same lines one has changed cannot be told.
+		if name == "the same" {
+			sorted := func(text string) string { return strings.Join(slices.Sorted(strings.SplitSeq(text, "\n")), "\n") }
+			got, want = sorted(got), sorted(want)
+		}
+		if !ok || got != want {
+			t.Errorf("%s lines do not merge", name)
+		}
+	}
+}
+
+// In parts, as many lines are found as at once.
+func TestCommonLinesOfLongTexts(t *testing.T) {
+	random := rand.New(rand.NewPCG(3, 4))
+	for range 5 {
+		text := func() []int {
+			lines := make([]int, 2500+random.IntN(500))
+			for i := range lines {
+				lines[i] = random.IntN(50)
+			}
+			return lines
+		}
+		base, other := text(), text()
+		pairs := commonLines(base, other)
+		for n, pair := range pairs {
+			if base[pair[0]] != other[pair[1]] || n > 0 && (pair[0] <= pairs[n-1][0] || pair[1] <= pairs[n-1][1]) {
+				t.Fatalf("pair %d = %v after %v", n, pair, pairs[max(n-1, 0)])
+			}
+		}
+		if want := countCommon(base, other)[len(other)]; len(pairs) != want {
+			t.Errorf("%d lines in common, want %d", len(pairs), want)
+		}
 	}
 }

@@ -64,3 +64,26 @@ func DecodeEvent(data []byte) (Event, error) {
 		Seq: in.Seq, Receipt: in.Receipt,
 	}, nil
 }
+
+// BesideOf returns what is kept beside the events, by their ids, without those
+// that have nothing.
+func BesideOf(events []Event) map[uuid.UUID]Beside {
+	all := map[uuid.UUID]Beside{}
+	for _, event := range events {
+		if event.Beside != (Beside{}) {
+			all[event.ID] = event.Beside
+		}
+	}
+	return all
+}
+
+// SharedNote tells a witt of a note that its user has and that is shared: who
+// has it, and the last of its events that the server has.
+type SharedNote struct {
+	ID        uuid.UUID   `json:"id"`
+	ShortID   string      `json:"shortId"`
+	OwnerID   uuid.UUID   `json:"ownerId"`
+	MemberIDs []uuid.UUID `json:"memberIds"`
+	Seq       int64       `json:"seq"`
+	Receipt   string      `json:"receipt"`
+}

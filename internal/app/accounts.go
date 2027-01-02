@@ -38,7 +38,7 @@ const (
 // is told it is taken.
 var reserved = map[string]bool{
 	"login": true, "signup": true, "logout": true, "api": true, "mcp": true, "oauth": true, "assets": true,
-	"trash": true, "tags": true, "notes": true, "new": true, "settings": true, "admin": true,
+	"trash": true, "tags": true, "shared": true, "invite": true, "notes": true, "new": true, "settings": true, "admin": true,
 	"help": true, "about": true, "privacy": true, "terms": true, "pricing": true, "docs": true, "blog": true,
 	"download": true, "account": true,
 	"witt": true, "support": true, "security": true, "root": true, "system": true,

@@ -2,6 +2,7 @@ import { useContext } from "react";
 import { Link } from "react-router";
 import { ConnectChatGPT } from "../components/connect-chatgpt";
 import { compose, Icon } from "../components/icon";
+import { Invitations } from "../components/invitations";
 import { openKeyboard } from "../components/keyboard-field";
 import { NoteList } from "../components/note-list";
 import { column, listColumn, PageHeader, PageTitle } from "../components/page-header";
@@ -42,10 +43,14 @@ export function Home() {
           aria-label="Notes"
           className={`flex-1 px-1 pt-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] md:pb-16 ${listColumn} ${room}`}
         >
+          <Invitations />
           <NoteList />
         </nav>
       ) : (
         <div className={`flex flex-1 flex-col items-start gap-4 ${desktop ? column : "px-4 pt-3"}`}>
+          <div className="-mx-3 self-stretch">
+            <Invitations />
+          </div>
           <PageTitle>No notes yet</PageTitle>
           <Link to="/new" state={{ tags: chosen } satisfies NewNoteState} onClick={openKeyboard} className={buttonClass("primary")}>
             <Icon d={compose} />

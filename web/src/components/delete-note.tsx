@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
 import { useNavigate } from "react-router";
 import { deleteNote, HttpError } from "../api";
+import { namesOf } from "../sharing";
 import { useListAddress } from "./tag-filter";
 import { Button, buttonClass } from "./ui/button";
 import { dialogClass } from "./ui/dialog";
 
 /** The dialog that asks before a note goes to the trash, and then takes the person to the list. It is opened with `showModal()`, from the note menu: outside the menu, which hides when an item is pressed. */
-export function DeleteDialog({ id, onDeleted, ref: dialog }: { id: string; onDeleted: () => void; ref: React.RefObject<HTMLDialogElement | null> }) {
+export function DeleteDialog({ id, sharedWith, onDeleted, ref: dialog }: { id: string; sharedWith?: string[]; onDeleted: () => void; ref: React.RefObject<HTMLDialogElement | null> }) {
   const titleId = useId();
   const navigate = useNavigate();
   const list = useListAddress();
@@ -39,7 +40,10 @@ export function DeleteDialog({ id, onDeleted, ref: dialog }: { id: string; onDel
       <h1 id={titleId} className="text-lg font-semibold">
         Delete this note?
       </h1>
-      <p className="mt-2 text-sm text-muted">It goes to Recently deleted, where you can restore it for 30 days.</p>
+      <p className="mt-2 text-sm text-muted">
+        {sharedWith && `It goes from ${namesOf(sharedWith)} too. `}
+        It goes to Recently deleted, where you can restore it for 30 days{sharedWith && ", for yourself alone"}.
+      </p>
       <p role="alert" className="mt-2 min-h-5 text-sm text-accent">
         {error}
       </p>

@@ -36,7 +36,8 @@ type revision struct {
 	Content   string     `json:"content"`
 	Reason    string     `json:"reason"`
 	Source    string     `json:"source"`
-	Actor     core.Actor `json:"actor,omitzero"` // archives made before have none
+	Actor     core.Actor `json:"actor,omitzero"`   // archives made before have none
+	Person    string     `json:"person,omitempty"` // the username of another person who made it, or whose agent did
 	CreatedAt time.Time  `json:"createdAt"`
 }
 
@@ -47,7 +48,7 @@ func Write(w io.Writer, notes []core.NoteHistory) error {
 	for i, n := range notes {
 		all[i] = note{ID: n.Note.ShortID, Revisions: make([]revision, len(n.Revisions))}
 		for j, r := range n.Revisions {
-			all[i].Revisions[j] = revision{r.Number, r.Content, r.Reason, r.Source, r.Actor, r.CreatedAt}
+			all[i].Revisions[j] = revision{r.Number, r.Content, r.Reason, r.Source, r.Actor, r.Person, r.CreatedAt}
 		}
 		file, err := z.Create("notes/" + n.Note.ShortID + ".md")
 		if err != nil {
@@ -110,7 +111,7 @@ func Read(r io.ReaderAt, size int64) ([]core.NoteHistory, error) {
 		notes[i].Note.ShortID = n.ID
 		for _, r := range n.Revisions {
 			notes[i].Revisions = append(notes[i].Revisions, core.Revision{
-				Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, Actor: r.Actor, CreatedAt: r.CreatedAt,
+				Number: r.Number, Content: r.Content, Reason: r.Reason, Source: r.Source, Actor: r.Actor, Person: r.Person, CreatedAt: r.CreatedAt,
 			})
 		}
 	}

@@ -126,3 +126,25 @@ func TestTokenNeedsAName(t *testing.T) {
 		t.Error("the longest name cannot be an author")
 	}
 }
+
+func TestTokenForTheSyncOfAnAccount(t *testing.T) {
+	c := accountsClient(t, Hosted)
+	alice := c.signUp("alice")
+	c.is(c.send("POST", "/api/notes", `{"content":"of alice"}`, alice...), 201)
+	made := c.is(c.send("POST", "/api/tokens", `{"name":"mac","sync":true}`, alice...), 201)
+	bearer := []string{"Authorization", "Bearer " + made["token"].(string)}
+
+	page := c.is(c.send("GET", "/api/events", "", bearer...), 200)
+	equal(t, "account", page["userId"], any(c.userID("alice").String()))
+	equal(t, "events", len(page["events"].([]any)), 1)
+	c.refused(c.send("GET", "/api/notes", "", bearer...), 401)
+	_, tokens := c.tokens(alice)
+	equal(t, "tokens", len(tokens), 1)
+	equal(t, "for sync", tokens[0]["sync"], any(true))
+	c.is(c.send("DELETE", "/api/tokens/"+made["id"].(string), "", alice...), 204)
+	c.refused(c.send("GET", "/api/events", "", bearer...), 401)
+
+	// A local server has nothing to sync with.
+	local := accountsClient(t, Local)
+	local.refused(local.send("POST", "/api/tokens", `{"name":"mac","sync":true}`, local.signUp("bob")...), 400)
+}

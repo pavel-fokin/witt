@@ -1,6 +1,6 @@
 import { startAccount } from "./account";
 import { useRouteLoaderData, type LoaderFunctionArgs, type ShouldRevalidateFunction } from "react-router";
-import { getNote, getNotes, getRevision, getTokens, getTrash, getRevisions, getUser, getViews, HttpError, isUnavailable, type Note } from "./api";
+import { getInvitations, getNote, getNotes, getRevision, getTokens, getTrash, getRevisions, getUser, getViews, HttpError, isUnavailable, type Note } from "./api";
 
 export const rootId = "root";
 export const historyId = "history";
@@ -31,8 +31,9 @@ const loadPage = <T>(loader: string, request: Request, fetch: () => Promise<T>) 
 export function loadRoot({ request }: LoaderFunctionArgs) {
   // The same path for every address: once loaded, the layout never fails because of the server, and an open editor keeps its text.
   return load("root", "", async () => {
-    const [user, notes, deleted, views] = await Promise.all([
+    const [user, invitations, notes, deleted, views] = await Promise.all([
       getUser(request.signal),
+      getInvitations(request.signal),
       getNotes({}, request.signal),
       getTrash(request.signal),
       getViews(request.signal),
@@ -40,7 +41,7 @@ export function loadRoot({ request }: LoaderFunctionArgs) {
     // Nothing of another account is shown on this page while it is loaded anew.
     if (!startAccount(user.id)) await new Promise(() => {});
 
-    return { ...user, notes, deleted, views };
+    return { ...user, invitations, notes, deleted, views };
   });
 }
 
@@ -73,5 +74,8 @@ export const loadRevision = ({ request, params }: LoaderFunctionArgs) =>
 
     return { revision, previous };
   });
+
+/** The note was of another person, who has taken it back. */
+export const isNoLongerShared = (error: unknown) => isNotFound(error) && (error as HttpError).message.endsWith("no longer shared with you");
 
 export const isNotFound = (error: unknown) => error instanceof HttpError && error.status === 404;

@@ -175,7 +175,7 @@ export function ReviewPanel({ id, article, places, finding, onCloseFind, onClose
         <div className="max-h-[30dvh] min-w-0 flex-1 overflow-y-auto pr-4 wrap-break-word">
           <p className={`text-base leading-snug font-medium ${by.reason ? "" : "text-muted"}`}>{by.reason || "No reason given"}</p>
           <p className="text-xs text-faint">
-            {nameOf(by.actor)} · {formatDateTime(by.createdAt)}
+            {nameOf(by)} · {formatDateTime(by.createdAt)}
           </p>
         </div>
         {/* The lowest row on a phone, so the buttons stay in place when the reason wraps. */}

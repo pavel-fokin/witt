@@ -3,34 +3,36 @@ import { flushSync } from "react-dom";
 import { NavLink, useLoaderData, useRevalidator } from "react-router";
 import { createToken, isConnection, revokeToken, sayWhy, type NewToken, type Token } from "../api";
 import { ConnectChatGPT } from "../components/connect-chatgpt";
+import { Copied } from "../components/copied";
 import { column, PageHeader } from "../components/page-header";
 import { PlaceHeading } from "../components/page-heading";
 import { Button } from "../components/ui/button";
-import { dialogClass } from "../components/ui/dialog";
-import { copyText } from "../copy";
+import { closeDialog, dialogClass, dialogFieldClass } from "../components/ui/dialog";
 import { moveFocus } from "../focus";
-import type { loadTokens } from "../loaders";
+import { useRoot, type loadTokens } from "../loaders";
 import { formatDateTime, formatFullDateTime } from "../time";
 
-/** The settings of what can act on the notes of the person: the tokens that they give to programs, and the apps that they have connected. */
+/** The settings of what can act on the notes of the person: the tokens that they give to programs, the computers that sync, and the apps that they have connected. */
 export function Access() {
   const { tokens, server } = useLoaderData<Awaited<ReturnType<typeof loadTokens>>>();
+  const { sharing } = useRoot();
   const revalidator = useRevalidator();
   const newButton = useRef<HTMLButtonElement>(null);
   const newDialog = useRef<HTMLDialogElement>(null);
   const revokeDialog = useRef<HTMLDialogElement>(null);
   // What the open dialog is about. Closed it has nothing, so that the next one starts anew.
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState<"api" | "sync">();
   const [revoking, setRevoking] = useState<Token>();
   const [created, setCreated] = useState<NewToken>();
-  const given = tokens.filter((token) => !isConnection(token));
+  const given = tokens.filter((token) => !isConnection(token) && !token.sync);
+  const computers = tokens.filter((token) => token.sync);
   const connected = tokens.filter(isConnection);
 
   // The dialogs open in the same press, or iOS shows no keyboard for the field. They give the focus back to what has it
   // now, which is the button only if told so: Safari does not focus one by a press.
-  const askName = (button: HTMLElement) => {
+  const askName = (button: HTMLElement, what: "api" | "sync") => {
     moveFocus(button);
-    flushSync(() => setNaming(true));
+    flushSync(() => setNaming(what));
     newDialog.current!.showModal();
   };
 
@@ -75,7 +77,7 @@ export function Access() {
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-lg font-semibold tracking-tight">API tokens</h2>
             {/* A second one would take the place of the first on the page, copied or not. It keeps the focus, so it is not `disabled`. */}
-            <Button ref={newButton} variant="primary" aria-disabled={!!created} onClick={(event) => !created && askName(event.currentTarget)}>
+            <Button ref={newButton} variant="primary" aria-disabled={!!created} onClick={(event) => !created && askName(event.currentTarget, "api")}>
               New token
             </Button>
           </div>
@@ -98,6 +100,23 @@ export function Access() {
             </ul>
           )}
         </section>
+        {/* Only a hosted server is one to sync with. */}
+        {(sharing || computers.length > 0) && (
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold tracking-tight">Computers</h2>
+              <Button variant="secondary" aria-disabled={!!created} onClick={(event) => !created && askName(event.currentTarget, "sync")}>
+                New computer
+              </Button>
+            </div>
+            <p className="text-sm text-faint">For the witt app and the CLI on a Mac. They keep a copy of all your notes there, and sync it with this server.</p>
+            <ul>
+              {computers.map((token) => (
+                <TokenRow key={token.id} token={token} onRevoke={askToRevoke} />
+              ))}
+            </ul>
+          </section>
+        )}
         <ConnectChatGPT />
         {connected.length > 0 && (
           <section className="flex flex-col gap-2">
@@ -111,8 +130,8 @@ export function Access() {
           </section>
         )}
       </div>
-      <dialog ref={newDialog} aria-label="New token" onClose={() => setNaming(false)} className={dialogClass}>
-        {naming && <NameForm onCreated={onCreated} />}
+      <dialog ref={newDialog} aria-label={naming === "sync" ? "New computer" : "New token"} onClose={() => setNaming(undefined)} className={dialogClass}>
+        {naming && <NameForm sync={naming === "sync"} onCreated={onCreated} />}
       </dialog>
       <dialog ref={revokeDialog} aria-label={revoking && isConnection(revoking) ? "Revoke access" : "Revoke token"} onClose={() => setRevoking(undefined)} className={dialogClass}>
         {revoking && <Revoke token={revoking} onRevoked={onRevoked} />}
@@ -153,7 +172,7 @@ const titleOf = (token: Token) => (isConnection(token) && token.name === "chatgp
 const Hint = ({ of: token }: { of: Token }) => !isConnection(token) && <span className="font-mono text-sm text-faint"> …{token.hint}</span>;
 
 /** The token itself, which is shown only here and only now. It is no dialog, so that nothing but its button closes it. */
-function Created({ token: { name, token }, onDone }: { token: NewToken; onDone: () => void }) {
+function Created({ token: { name, token, sync }, onDone }: { token: NewToken; onDone: () => void }) {
   return (
     <section aria-label={`Token ${name} created`} className="flex flex-col gap-3 rounded-lg border border-accent p-4">
       <div className="flex items-start justify-between gap-3">
@@ -165,42 +184,24 @@ function Created({ token: { name, token }, onDone }: { token: NewToken; onDone: 
           Done
         </Button>
       </div>
-      <Copied label="Token" text={token} first />
-      <Copied label="MCP address" text={`${location.origin}/mcp`} />
-      <Copied label="Server address" text={location.origin} />
+      {sync ? (
+        <>
+          <Copied label="Contents of ~/.witt/remote" text={`url = ${location.origin}\ntoken = ${token}`} first />
+          <p className="text-sm text-muted">Put them in that file on the computer. Nobody else may open it, or witt does not sync:</p>
+          <Copied label="Command" text="chmod 600 ~/.witt/remote" />
+        </>
+      ) : (
+        <>
+          <Copied label="Token" text={token} first />
+          <Copied label="MCP address" text={`${location.origin}/mcp`} />
+          <Copied label="Server address" text={location.origin} />
+        </>
+      )}
     </section>
   );
 }
 
-/** A text and a button that copies it. The `first` one has the focus. */
-function Copied({ label, text, first }: { label: string; text: string; first?: boolean }) {
-  const [copied, setCopied] = useState<boolean>();
-  const button = useRef<HTMLButtonElement>(null);
-
-  useLayoutEffect(() => {
-    if (first) moveFocus(button.current, false);
-  }, [first]);
-
-  return (
-    <div>
-      <div className="flex justify-between gap-3 text-sm text-muted">
-        <p>{label}</p>
-        <p role="status">
-          {copied === true && "Copied"}
-          {copied === false && "Could not copy. Select the text instead."}
-        </p>
-      </div>
-      <div className="mt-1 flex items-center gap-2">
-        <code className="min-w-0 flex-1 rounded-md border border-border bg-bg px-3 py-1.5 text-sm wrap-anywhere select-all">{text}</code>
-        <Button ref={button} variant={first ? "primary" : "secondary"} aria-label={`Copy ${label.toLowerCase()}`} onClick={async () => setCopied(await copyText(text))}>
-          Copy
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function NameForm({ onCreated }: { onCreated: (token: NewToken) => void }) {
+function NameForm({ sync, onCreated }: { sync: boolean; onCreated: (token: NewToken) => void }) {
   const hintId = useId();
   const errorId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -217,7 +218,7 @@ function NameForm({ onCreated }: { onCreated: (token: NewToken) => void }) {
     setError(undefined);
 
     try {
-      const token = await createToken(name.trim());
+      const token = await createToken(name.trim(), sync);
       // The form is gone if the person has cancelled, maybe for another dialog, which then stays. Closed first: what is
       // behind an open dialog takes no focus.
       input.current?.closest("dialog")!.close();
@@ -230,14 +231,14 @@ function NameForm({ onCreated }: { onCreated: (token: NewToken) => void }) {
 
   return (
     <form onSubmit={create}>
-      <h1 className="text-lg font-semibold">New token</h1>
+      <h1 className="text-lg font-semibold">{sync ? "New computer" : "New token"}</h1>
       <input
         ref={input}
         type="text"
         aria-label="Name"
         aria-invalid={!!error}
         aria-describedby={`${hintId} ${errorId}`}
-        placeholder="Name, such as claude"
+        placeholder={sync ? "Name, such as macbook" : "Name, such as claude"}
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
@@ -247,16 +248,16 @@ function NameForm({ onCreated }: { onCreated: (token: NewToken) => void }) {
           setName(event.target.value);
           setError(undefined);
         }}
-        className="mt-3 h-11 w-full rounded-md border border-border bg-bg px-3 text-base placeholder:text-faint pointer-fine:h-9 pointer-fine:text-sm"
+        className={`${dialogFieldClass} mt-3`}
       />
       <p id={hintId} className="mt-2 text-sm text-muted">
-        Lowercase letters, digits and hyphens. Shown in note history.
+        Lowercase letters, digits and hyphens.{!sync && " Shown in note history."}
       </p>
       <p id={errorId} role="alert" className="mt-2 min-h-5 text-sm text-accent">
         {error}
       </p>
       <div className="mt-3 flex justify-end gap-2">
-        <Button variant="secondary" onClick={(event) => event.currentTarget.closest("dialog")!.close()}>
+        <Button variant="secondary" onClick={closeDialog}>
           Cancel
         </Button>
         <Button variant="primary" type="submit" disabled={busy || name.trim() === ""}>
@@ -294,14 +295,16 @@ function Revoke({ token, onRevoked }: { token: Token; onRevoked: (id: string) =>
         <Hint of={token} />?
       </h1>
       <p className="mt-2 text-sm text-muted">
-        {isConnection(token) ? `Connected ${formatDateTime(token.createdAt)}. The app loses` : "Apps that use this token lose"} access right away. Notes stay, and their history keeps the name.
+        {token.sync
+          ? "The computer stops syncing right away. The notes that it has stay on it."
+          : `${isConnection(token) ? `Connected ${formatDateTime(token.createdAt)}. The app loses` : "Apps that use this token lose"} access right away. Notes stay, and their history keeps the name.`}
       </p>
       <p role="alert" className="mt-2 min-h-5 text-sm text-accent">
         {error}
       </p>
       <div className="mt-3 flex justify-end gap-2">
         {/* The safe choice is the first, so it has the focus. */}
-        <Button variant="secondary" onClick={(event) => event.currentTarget.closest("dialog")!.close()}>
+        <Button variant="secondary" onClick={closeDialog}>
           Cancel
         </Button>
         <Button variant="primary" disabled={busy} onClick={revoke}>

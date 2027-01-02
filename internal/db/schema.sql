@@ -20,7 +20,9 @@ CREATE TABLE events (
     payload      TEXT    NOT NULL,             -- JSON, by kind
     created_at   TEXT    NOT NULL,             -- when it was done, by the clock there
     seq          INTEGER,                      -- its place in the order that the hosted witt gives, NULL until it has
-    receipt      TEXT                          -- random, made each time the hosted witt accepts the event
+    receipt      TEXT,                         -- random, made each time the hosted witt accepts the event
+    account_id   TEXT,                         -- the member of the note who did it, or whose agent did, NULL for the user of the log
+    merged       INTEGER NOT NULL DEFAULT 0    -- 1 if the text has changes of others too, which its author had not seen
 ) STRICT;
 CREATE INDEX events_subject ON events (user_id, subject_type, subject_id);
 CREATE UNIQUE INDEX events_seq ON events (user_id, seq);
@@ -41,12 +43,41 @@ CREATE TABLE notes (
     UNIQUE (user_id, short_id)
 ) STRICT;
 
+-- Whom the notes are shared with.
+CREATE TABLE members (
+    note_id     TEXT    NOT NULL,              -- the note may be gone from here
+    user_id     TEXT    NOT NULL REFERENCES users (id),
+    short_id    TEXT    NOT NULL,              -- of the note, to tell its member that it is no longer shared
+    joined_at   TEXT    NOT NULL,
+    ended_at    TEXT,                          -- when it stopped, but by the member themselves, NULL if it is shared
+    PRIMARY KEY (note_id, user_id)
+) STRICT;
+CREATE INDEX members_user ON members (user_id);
+
+-- Invitations that nobody has answered.
+CREATE TABLE invitations (
+    id          TEXT    PRIMARY KEY,           -- UUIDv7
+    note_id     TEXT    NOT NULL REFERENCES notes (id),
+    user_id     TEXT    REFERENCES users (id), -- whom it is for, NULL for whoever has the link
+    token_hash  BLOB    UNIQUE,                -- SHA-256 of the token in the link, NULL without one
+    created_at  TEXT    NOT NULL,
+    expires_at  TEXT,                          -- NULL if it does not
+    UNIQUE (note_id, user_id)
+) STRICT;
+
+-- The edits that the page has sent, to know one that comes again.
+CREATE TABLE edits (
+    id          TEXT    PRIMARY KEY,           -- as the page has made it
+    note_id     TEXT    NOT NULL
+) STRICT;
+
 -- The one user that this installation opens for.
 CREATE TABLE installation (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
     user_id     TEXT    NOT NULL REFERENCES users (id),
     sync        TEXT    NOT NULL DEFAULT 'new', -- with the exchange of events: new, joined, or old from before it
-    resets      INTEGER NOT NULL DEFAULT 0      -- how many times the numbers of the events were cleared
+    resets      INTEGER NOT NULL DEFAULT 0,     -- how many times the numbers of the events were cleared
+    restored    TEXT                            -- the WITT_RESTORED for which all sharing was ended, NULL for none
 ) STRICT;
 
 -- Sign-ins. Expired ones are removed at the next sign-in.

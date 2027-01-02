@@ -40,7 +40,7 @@ func connectedSince(now time.Time) string { return formatTime(now.Add(-Connectio
 // scope and the time.
 type Token struct {
 	ID        uuid.UUID
-	Scope     string // ScopeAPI or ScopeMCP
+	Scope     string
 	Name      string // of the agent that has it
 	Hint      string // the last characters of the token
 	CreatedAt time.Time
@@ -89,11 +89,11 @@ func (d *DB) CreateToken(ctx context.Context, userID uuid.UUID, tokenHash []byte
 	})
 }
 
-// Tokens returns the user's tokens that open the notes, the newest first,
-// without the expired ones.
+// Tokens returns the user's tokens, the newest first, without the expired ones and
+// the one for sync that the environment gives.
 func (d *DB) Tokens(ctx context.Context, userID uuid.UUID, now time.Time) ([]Token, error) {
 	rows, err := d.conn.QueryContext(ctx, `SELECT id, scope, name, hint, created_at, used_at FROM tokens
-		WHERE user_id = ? AND scope != ? AND NOT `+expired+` ORDER BY created_at DESC, id DESC`, userID, ScopeSync, connectedSince(now))
+		WHERE user_id = ? AND NOT (scope = ? AND name IS NULL) AND NOT `+expired+` ORDER BY created_at DESC, id DESC`, userID, ScopeSync, connectedSince(now))
 	return scanAll(rows, err, func(r row) (t Token, err error) {
 		err = r.Scan(&t.ID, &t.Scope, textColumn{&t.Name}, textColumn{&t.Hint}, timeColumn{&t.CreatedAt}, optionalTimeColumn{&t.UsedAt})
 		return t, err

@@ -104,6 +104,12 @@ func (s *syncer) sync(ctx context.Context, timeout time.Duration) {
 		}
 		return
 	}
-	// A conflict counts too: the next sync, which finds it resolved, clears it.
-	s.report(len(warnings) == 0)
+	// Most warnings tell of what the sync has settled. With something left, the
+	// server does not take it.
+	ok := len(warnings) == 0
+	if !ok {
+		_, left, err := s.notes.Ungiven(ctx)
+		ok = err == nil && len(left) == 0
+	}
+	s.report(ok)
 }

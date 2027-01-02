@@ -41,7 +41,7 @@ func (s store) User(ctx context.Context, username string) (core.User, error) {
 }
 
 func (s store) Username(ctx context.Context, userID string) (username string, err error) {
-	err = s.q.QueryRowContext(ctx, `SELECT username FROM users WHERE id = ?`, userID).Scan(&username)
+	err = s.q.QueryRowContext(ctx, `SELECT LTRIM(username, '`+personMark+`') FROM users WHERE id = ?`, userID).Scan(&username)
 	return username, notFound(err)
 }
 
@@ -70,8 +70,28 @@ func (s store) SetInstallation(ctx context.Context, userID uuid.UUID) error {
 
 const selectNotes = `SELECT id, short_id, user_id, revision, tags, links, content, updated_at, trashed_at, text_event_id, trash_event_id FROM notes `
 
+// sharedWith are the notes that others share with the user ?1.
+const sharedWith = `(SELECT note_id FROM members WHERE members.user_id = ?1 AND ended_at IS NULL)`
+
+func (s store) KeepEdit(ctx context.Context, id, noteID uuid.UUID) (isNew bool, err error) {
+	var of uuid.UUID
+	err = s.q.QueryRowContext(ctx, `SELECT note_id FROM edits WHERE id = ?`, id).Scan(&of)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err = s.q.ExecContext(ctx, `INSERT INTO edits (id, note_id) VALUES (?, ?)`, id, noteID)
+		return err == nil, err
+	}
+	if err == nil && of != noteID {
+		err = core.Errorf(core.Invalid, "An edit of another note has this id.")
+	}
+	return false, err
+}
+
+// visibleTo is the condition for the notes that the user ?1 has: their own, and
+// those that others share with them.
+const visibleTo = `(user_id = ?1 OR id IN ` + sharedWith + `)`
+
 func (s store) Notes(ctx context.Context, userID uuid.UUID) ([]core.Note, error) {
-	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE user_id = ? AND trashed_at IS NULL ORDER BY updated_at DESC, id DESC`, userID)
+	rows, err := s.q.QueryContext(ctx, selectNotes+`WHERE `+visibleTo+` AND trashed_at IS NULL ORDER BY updated_at DESC, id DESC`, userID)
 	return scanAll(rows, err, scanNote)
 }
 
@@ -81,7 +101,7 @@ func (s store) DeletedNotes(ctx context.Context, userID uuid.UUID, since time.Ti
 }
 
 func (s store) Note(ctx context.Context, userID uuid.UUID, shortID string) (core.Note, error) {
-	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND short_id = ? AND trashed_at IS NULL`, userID, shortID))
+	return scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE `+visibleTo+` AND short_id = ?2 AND trashed_at IS NULL`, userID, shortID))
 }
 
 func (s store) DeletedNote(ctx context.Context, userID uuid.UUID, shortID string) (core.Note, error) {

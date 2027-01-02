@@ -115,6 +115,30 @@ test("a save that had no answer does not undo what others made of its text", asy
   assert.equal(contentOf(id), "Flat\n\nprice 17");
 });
 
+test("a save that was merged and had no answer does not undo what others made of its line", async () => {
+  const id = create("Flat\n\nprice 1");
+  await edit(id);
+  cli(["write", id], "House\n\nprice 1");
+  await page.route("**/api/notes/*", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    const response = await route.fetch();
+    if (response.ok()) await route.abort();
+    else await route.fulfill({ response });
+  });
+  await type("5");
+  const lost = page.waitForEvent("requestfailed");
+  await lookAway();
+  await lost;
+  await page.unroute("**/api/notes/*");
+  assert.equal(contentOf(id), "House\n\nprice 15");
+  cli(["write", id], "House\n\nprice 17");
+
+  await press("Enter");
+  await type("garden");
+  await done();
+  assert.equal(contentOf(id), "House\n\nprice 17\ngarden");
+});
+
 test("the history and the review tell another person from the one who reads, and keep their versions apart", async () => {
   const id = create("Flat\n\none");
   await read(id);

@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { useLocation, useNavigate, useNavigationType, useRevalidator } from "react-router";
 import type { NoteSummary } from "../api";
 import { useArrival, type Handover } from "../hooks/use-handover";
-import { addressOf, keepList, listBefore, tagsIn, untagged } from "../lists";
+import { addressOf, isSharedList, keepList, listBefore, shared, tagsIn, untagged } from "../lists";
 import { useRoot } from "../loaders";
+import { isShared } from "../sharing";
 import { cross, Icon } from "./icon";
 import { focusHeading, Heading } from "./page-heading";
 
@@ -111,16 +112,16 @@ export const useListAddress = () => addressOf(useFilter().chosen);
 function orderFrom(notes: NoteSummary[], chosen: string[]): string[] {
   const first = chosen.slice(0, 1);
   const uses = countTags(notes);
-  const shared = countTags(withTags(notes, first));
-  shared.delete(untagged);
-  const others = [...shared.keys()].sort((a, b) => shared.get(b)! - shared.get(a)! || uses.get(b)! - uses.get(a)! || a.localeCompare(b));
+  const together = countTags(withTags(notes, first));
+  together.delete(untagged);
+  const others = [...together.keys()].sort((a, b) => together.get(b)! - together.get(a)! || uses.get(b)! - uses.get(a)! || a.localeCompare(b));
 
   return [...new Set([...first, ...others, ...chosen])];
 }
 
 /** The notes that have all the tags. */
 export const withTags = (notes: NoteSummary[], tags: string[]) =>
-  notes.filter((note) => tags.every((tag) => (tag === untagged ? note.tags.length === 0 : note.tags.includes(tag))));
+  notes.filter((note) => tags.every((tag) => (tag === untagged ? note.tags.length === 0 : tag === shared ? isShared(note) : note.tags.includes(tag))));
 
 export function useFilteredNotes(): NoteSummary[] {
   const { notes } = useRoot();
@@ -136,12 +137,12 @@ export function useCurrentView() {
   return views.find((view) => view.tags.length === chosen.length && view.tags.every((tag) => chosen.includes(tag)));
 }
 
-/** What the list is called: by its view, or as all notes. Tags that are no view give it no name. */
+/** What the list is called: by its view, or as all or the shared notes. Tags that are no view give it no name. */
 export function useListName(): string | undefined {
   const { chosen } = useFilter();
   const current = useCurrentView();
 
-  return chosen.length === 0 ? "All notes" : current?.name;
+  return chosen.length === 0 ? "All notes" : isSharedList(chosen) ? nameOf(shared) : current?.name;
 }
 
 /** A note without tags counts under `untagged`. */
@@ -158,7 +159,7 @@ export function countTags(notes: NoteSummary[]): Map<string, number> {
 export const mostUsed = (uses: Map<string, number>) =>
   [...uses.keys()].filter((tag) => tag !== untagged).sort((a, b) => uses.get(b)! - uses.get(a)! || a.localeCompare(b));
 
-export const nameOf = (tag: string) => (tag === untagged ? "Untagged" : tag);
+export const nameOf = (tag: string) => (tag === untagged ? "Untagged" : tag === shared ? "Shared" : tag);
 
 export const countNotes = (count: number) => (count === 1 ? "1 note" : `${count} notes`);
 

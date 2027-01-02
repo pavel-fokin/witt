@@ -4,6 +4,7 @@ package remote
 // they reach through its real HTTP handler.
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -36,6 +37,8 @@ type witt struct {
 	path string
 	db   *db.DB
 	app  *app.App
+	// token is for the sync of an account that is not the server's installation.
+	token string
 }
 
 func newWitt(t testing.TB, source string) *witt {
@@ -282,6 +285,7 @@ type line struct {
 	on       func(r *http.Request, pass func() *http.Response) (*http.Response, error)
 	requests []*http.Request
 	bodies   []string // of the requests
+	token    string   // testToken if it is ""
 }
 
 func (l *line) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -310,7 +314,7 @@ func (l *line) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func (l *line) client() *Client {
-	return NewClient(Remote{"http://witt.example.com", testToken}, &http.Client{Transport: l})
+	return NewClient(Remote{"http://witt.example.com", cmp.Or(l.token, testToken)}, &http.Client{Transport: l})
 }
 
 // posted returns how many events each POST of the line has given.
@@ -330,7 +334,7 @@ func (l *line) posted() (all []int) {
 // sync runs a sync of the witt over a new line, and wants no error.
 func (w *witt) sync(server *hosted) []string {
 	w.t.Helper()
-	l := &line{server: server}
+	l := &line{server: server, token: w.token}
 	warnings, err := Sync(w.t.Context(), w.app, l.client())
 	if err != nil {
 		w.t.Fatalf("sync: %v (warnings %q)", err, warnings)

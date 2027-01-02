@@ -90,6 +90,8 @@ func statusOf(kind core.Kind) int {
 		return http.StatusConflict
 	case core.NotFound:
 		return http.StatusNotFound
+	case core.Forbidden:
+		return http.StatusForbidden
 	default:
 		return http.StatusBadRequest
 	}

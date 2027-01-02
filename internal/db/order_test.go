@@ -81,8 +81,8 @@ func TestMigrationToTheOrder(t *testing.T) {
 			}
 
 			d := open(t, path)
-			if version := count(t, d, "PRAGMA user_version"); version != 12 {
-				t.Errorf("version = %d, want 12", version)
+			if version := count(t, d, "PRAGMA user_version"); version != 13 {
+				t.Errorf("version = %d, want 13", version)
 			}
 			if got := text(t, d, "SELECT sync || ' ' || resets FROM installation"); got != c.sync+" 0" {
 				t.Errorf("sync and resets = %q, want %q", got, c.sync+" 0")
@@ -146,8 +146,8 @@ func TestVersion7DatabaseGoesToTheOrderAtOnce(t *testing.T) {
 	h := makeHistoryV7(t)
 	execAll(t, h.conn, `INSERT INTO installation (id, user_id) SELECT 1, id FROM users WHERE username = 'local'`)
 	d := open(t, h.path)
-	if version := count(t, d, "PRAGMA user_version"); version != 12 {
-		t.Errorf("version = %d, want 12", version)
+	if version := count(t, d, "PRAGMA user_version"); version != 13 {
+		t.Errorf("version = %d, want 13", version)
 	}
 	if got := text(t, d, "SELECT sync FROM installation"); got != "old" {
 		t.Errorf("sync = %q, want old", got)
@@ -364,7 +364,7 @@ func TestMigrationFromTheArchive(t *testing.T) {
 		t.Errorf("%d events of the archive, want 1", n)
 	}
 	record(t, d, edit(t, notes[0], "more"))
-	for suffix, want := range map[string]int{".v9": 9, ".v11": 11} {
+	for suffix, want := range map[string]int{".v9": 9, ".v11": 11, ".v12": 12} {
 		if version := versionOf(t, path+suffix); version != want {
 			t.Errorf("the copy %s has version %d, want %d", suffix, version, want)
 		}

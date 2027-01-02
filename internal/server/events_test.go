@@ -519,9 +519,11 @@ func TestEachTokenOpensOnlyItsOwn(t *testing.T) {
 	}
 	equal(t, "events", len(s.log()), 0)
 
-	for _, path := range []string{"/api/notes", "/api/user", "/api/events/x"} {
+	for _, path := range []string{"/api/notes", "/api/user"} {
 		c.refused(c.send("GET", path, "", s.headers...), 401)
 	}
+	c.refused(c.send("GET", "/api/events/"+uuid.NewString(), "", api...), 401)
+	c.refused(c.send("GET", "/api/events/"+uuid.NewString(), "", s.headers...), 404)
 	c.refused(c.send("POST", "/api/notes", `{"content":"x"}`, s.headers...), 401)
 	c.is(c.send("GET", "/notes/abc234", "", s.headers...), 303)
 	equal(t, "notes", len(c.list(c.send("GET", "/api/notes", "", api...), 200)), 0)

@@ -88,9 +88,11 @@ func New(a *app.App, frontend fs.FS, cfg Config) (http.Handler, error) {
 			if err := cfg.Store.NumberEvents(context.Background()); err != nil {
 				return nil, fmt.Errorf("put the events in order: %w", err)
 			}
-			r.Handle("/api/events", acc.protectToken("sync", bearerChallenge, events(), db.ScopeSync))
+			r.Mount("/api/events", acc.protectToken("sync", bearerChallenge, events(), db.ScopeSync))
 			o := newOAuth(acc, cfg.Host)
 			o.routes(r)
+			r.Get(invitePath+"{token}", acc.showInvite)
+			r.Post(invitePath+"{token}", acc.acceptInvite)
 			r.Get("/", acc.landing(acc.protect(pages), o.resource()))
 			mcpChallenge = o.challenge()
 		}

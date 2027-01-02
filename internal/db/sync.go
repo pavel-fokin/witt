@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -51,9 +52,12 @@ func (s store) Join(ctx context.Context, userID uuid.UUID) error {
 }
 
 func (s store) LastNumbered(ctx context.Context, userID uuid.UUID) (seq int64, receipt string, err error) {
-	err = s.q.QueryRowContext(ctx, `SELECT seq, receipt FROM events WHERE user_id = ? AND seq IS NOT NULL ORDER BY seq DESC LIMIT 1`,
-		userID).Scan(&seq, &receipt)
-	if errors.Is(err, sql.ErrNoRows) {
+	return scanLast(s.q.QueryRowContext(ctx, `SELECT seq, receipt FROM events WHERE user_id = ? AND seq IS NOT NULL ORDER BY seq DESC LIMIT 1`, userID))
+}
+
+// scanLast gives 0 and "" if there is no event with a number.
+func scanLast(r row) (seq int64, receipt string, err error) {
+	if err = r.Scan(&seq, &receipt); errors.Is(err, sql.ErrNoRows) {
 		return 0, "", nil
 	}
 	return seq, receipt, err
@@ -76,8 +80,43 @@ func (s store) ClearNumbers(ctx context.Context, userID uuid.UUID) error {
 	return s.exec(ctx, `UPDATE installation SET resets = resets + 1`)
 }
 
+// The + in these two keeps SQLite from going through the whole log by its
+// numbers: those of one note are found by the note.
+func (s store) NoteEventsAfter(ctx context.Context, noteID uuid.UUID, seq int64, limit int) ([]core.Event, error) {
+	rows, err := s.q.QueryContext(ctx, numberedEvents+ofNote+`AND +seq > ?2 ORDER BY +seq LIMIT ?3`, noteID, seq, limit)
+	return scanAll(rows, err, scanNumbered)
+}
+
+func (s store) LastNoteNumber(ctx context.Context, noteID uuid.UUID) (seq int64, receipt string, err error) {
+	return scanLast(s.q.QueryRowContext(ctx, `SELECT seq, receipt FROM events `+ofNote+`AND +seq IS NOT NULL ORDER BY +seq DESC LIMIT 1`, noteID))
+}
+
+// ofNote is the condition for the events of the note ?1.
+const ofNote = `WHERE user_id = (SELECT user_id FROM notes WHERE id = ?1) AND subject_type = 'note' AND subject_id = ?1 `
+
+// personMark is before the username of a person who has no account here, which no
+// account can have.
+const personMark = "@"
+
+func (s store) KeepPerson(ctx context.Context, userID uuid.UUID, username string, now time.Time) error {
+	// Somebody had the name before, such as an account that the server has lost.
+	_, err := s.q.ExecContext(ctx, `UPDATE users SET username = username || ' ' || SUBSTR(id, -12) WHERE username = ? AND id != ?`, personMark+username, userID)
+	if err != nil {
+		return err
+	}
+	_, err = s.q.ExecContext(ctx, `INSERT INTO users (id, username, created_at) VALUES (?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET username = excluded.username WHERE username LIKE '`+personMark+`%' AND username != excluded.username`,
+		userID, personMark+username, formatTime(now))
+	return err
+}
+
 func (s store) Unnumbered(ctx context.Context, userID uuid.UUID) ([]core.Event, error) {
-	rows, err := s.q.QueryContext(ctx, numberedEvents+`WHERE user_id = ? AND seq IS NULL ORDER BY rowid`, userID)
+	// The logs are named first, so that the events without a number are found by
+	// the index of the numbers.
+	rows, err := s.q.QueryContext(ctx, numberedEvents+`
+		WHERE seq IS NULL AND user_id IN (SELECT ?1 UNION SELECT user_id FROM notes WHERE id IN `+sharedWith+`)
+			AND (user_id = ?1 OR subject_id IN `+sharedWith+`)
+		ORDER BY rowid`, userID)
 	return scanAll(rows, err, scanNumbered)
 }
 

@@ -11,9 +11,10 @@ server, `witt serve`, and the hosted one both require signing in. Only
 the desktop app does not: it shows the notes of the user of the
 installation in its own window, with no port.
 
-Each request sees and changes only the notes of its user. A note of
-another user is answered as one that does not exist (404), and two users
-may have notes with the same id.
+Each request sees and changes only the notes of its user, and those that
+others share with them, see Sharing. Any other note of another user is
+answered as one that does not exist (404), and two users may have notes
+with the same id.
 
 ### Accounts
 
@@ -72,6 +73,7 @@ variables are for it:
 | `WITT_LOGIN_PASSWORD` | Optional: its password, at least 15 characters          |
 | `WITT_API_TOKEN`      | Optional: a token for programs, at least 32 printable ASCII characters without spaces |
 | `WITT_SYNC_TOKEN`     | Optional: the token for the exchange of events, by the same rules |
+| `WITT_RESTORED`       | After the database was put back from a copy: any text, such as the date |
 
 `WITT_LOGIN_USER` and `WITT_LOGIN_PASSWORD` go together. They only give the
 user of the installation, the one the CLI uses, a username and a password
@@ -95,8 +97,8 @@ A program sends a token in every request instead of a session:
 Authorization: Bearer <token>
 ```
 
-A request with it acts as the user of the token and sees only that user's
-notes. It does not open `/api/events`. There are two kinds, besides the
+A request with it acts as the user of the token and sees what that user
+does. It does not open `/api/events`. There are two kinds, besides the
 tokens of connected apps, which open only the MCP server, see Connecting an
 app:
 
@@ -117,8 +119,8 @@ app:
 - A request with neither the header nor a session gets 401.
 - A token works only under `/api` and for the MCP server, see MCP, not for
   the page.
-- It cannot delete or restore a note, see Trash, has no views, see Views,
-  and cannot manage tokens, see Tokens. A note or a revision that it gets
+- It cannot delete or restore a note, see Trash, or say who has one, see
+  Sharing, has no views, see Views, and cannot manage tokens, see Tokens. A note or a revision that it gets
   is recorded as read, see Reads.
 - Revisions made with a token have the source `api` and as the author an
   agent with the name of the token, if it has one. Those made through the
@@ -126,11 +128,14 @@ app:
 - A write request whose `Origin` or `Sec-Fetch-Site` header says it
   comes from another site gets 403. A program should send neither.
 
-### The sync token
+### The sync tokens
 
-`WITT_SYNC_TOKEN` is the token of the exchange of events, sent in the
-same header. It belongs to the user of the installation too, and opens
-`/api/events` and nothing else. It follows the rules of
+A sync token is for the exchange of events, sent in the same header. It
+opens `/api/events` and nothing else. On a hosted server a person makes one
+for each of their computers on the page, in Settings, see Tokens.
+
+`WITT_SYNC_TOKEN` is one more, without a name, which belongs to the user of
+the installation. It follows the rules of
 `WITT_API_TOKEN`: each start sets it, or removes it when the variable is
 not set. `witt serve` does not start if the two have the same value. Only
 the hosted server has `/api/events`.
@@ -152,10 +157,10 @@ these: restart the server.
 | ------ | ----------------------------------------------------------- |
 | 400    | The input is invalid: no content, a bad tag, bad JSON       |
 | 401    | No credentials, or wrong ones                               |
-| 403    | A host or an origin that is not allowed                     |
+| 403    | A host or an origin that is not allowed, or what only the owner of a shared note can do |
 | 404    | No such note, revision or view, or no such path             |
 | 405    | A method that the path does not have                        |
-| 409    | The note was changed after the revision the edit started from, or another view has the name |
+| 409    | The note was changed after the revision the edit started from, another view has the name, or an invitation cannot be made or accepted |
 | 415    | A body that is not `application/json`                       |
 | 500    | Something failed on the server                              |
 | 429    | Too many failed sign-ins (the page only)                    |
@@ -190,6 +195,10 @@ the content, in lowercase hex.
 In a list, a person's note can also have `"unread": true`, see Reads. The API
 token does not get it.
 
+A shared note also has `"sharedBy": "anna"`, the username of the person whose
+note it is, if that is another one, and `"sharedWith": ["ben"]`, the other
+people who have it, see Sharing. The answers that make or restore a note leave them out.
+
 A summary found by a query can have two more fields. `"excerpt"` is the
 piece of the text, under the title and without its markup, that answers the
 query best. `"matched"` lists the words found, as the note has them, up to
@@ -216,7 +225,8 @@ A summary in the trash has one more field, `"deletedAt":
 `reason` is `""` if none was given. `source` is `cli`, `web`, `api`, or
 `""` for revisions made before it was recorded. `actor` is as in Events, but
 the `id` of a person is their username, `another person` if witt does not
-know them, and the person who asks has none. `length` is that of the content, in characters.
+know them, and the person who asks has none. An agent of another person, in a
+shared note, comes with `"person": "anna"` beside `actor`. `length` is that of the content, in characters.
 
 `Revision` is a `RevisionSummary` with the note as it was in it:
 `title`, `tags` and `content`.
@@ -254,8 +264,8 @@ Replaces the whole content. The body is
 `{"content": "<markdown>", "reason": "<why>", "revision": <n>, "hash":
 "<hash>"}`, where `revision` and `hash` are those of the note the edit
 started from, as `GET` gave them. `revision` is required. `hash` is
-optional, but send it to a local witt that syncs: a sync that resolves a
-conflict can put another text under the same revision number. A body with
+optional, but send it to a local witt that syncs: a sync can put another
+text under the same revision number. A body with
 `tags` gets 400, as for `POST`. If the note has another revision or text
 by now, nothing changes and the answer is 409: read it again and redo the
 edit. Answers 200 with the `Note` as it is after the write. Content that
@@ -272,6 +282,13 @@ the edit stays. The page sends that for what the person writes, and not for the
 to-dos they tick, so that none comes back that was deleted meanwhile. With an
 API token `base` and `overwrite` have no effect: a program reads the note again, and
 sees what its edit means there.
+
+The page also sends `"id": "<uuid>"`, a new one for each edit. If it did not get the
+answer, it sends the same again: the edit is made once, and the answer is the note
+as it is by then. And every request of the page carries the header `Witt-Account`, with
+the id of the user whose page it is. If the session is of another user by then, as
+somebody else has signed in in the same browser, the answer is 401 with the id of that
+user in the same header.
 
 ### `PATCH /api/notes/{id}`
 
@@ -328,10 +345,12 @@ content. With an API token that is recorded as a read, see Reads.
 ### `GET /api/user`
 
 Returns `{"id": "0198f0c2-7d1e-7c3a-9a55-0f6f3c1b2a90", "username": "local",
-"signOut": false}`, the owner of the notes. The `id` stays when the username
-changes.
+"signOut": false, "sharing": false}`, the owner of the notes. The `id` stays
+when the username changes.
 `signOut` is true for a signed-in session, which `POST /logout` ends,
 and false with an API token and in the desktop app, which has no sign-in.
+`sharing` is true for a session on a hosted server, which alone has the
+endpoints that change who has a note.
 
 ## Trash
 
@@ -358,6 +377,86 @@ Returns the notes deleted in the last 30 days as an array of
 Takes the note out of the trash, whether or not it is still listed there.
 Answers 200 with the `Note`, or 404 if there is no deleted note with the
 id.
+
+## Sharing
+
+The owner of a note can share it with other people who have an account on the
+same hosted server. All of them read and change the one note, with its whole
+history, and so do their agents and tokens. Only the owner deletes it, restores it,
+and says who has it. It is in the lists, the searches and the exchange of events of
+each of them.
+
+These endpoints are for a session on a hosted server: elsewhere they are a
+404, but `GET /api/notes/{id}/sharing` and `GET /api/invitations`, which the local
+server and the desktop app have too. Who has the note but is not its owner gets 403 where only the owner can.
+
+A note that is no longer shared with a person, or that its owner has deleted, is a
+404 for them, which says that it is no longer shared. One taken out of the trash is
+shared with nobody.
+
+### `GET /api/notes/{id}/sharing`
+
+Returns who has the note, besides the one who asks:
+
+```json
+{
+  "owner": "anna",
+  "members": [{"id": "0198f0c2-7d1e-7c3a-9a55-0f6f3c1b2a90", "username": "ben"}],
+  "invitations": [{"id": "0198f0c2-7d1e-7c3a-9a55-0f6f3c1b2a91", "username": "carl"}]
+}
+```
+
+`owner` is left out for the owner, who alone gets `invitations`, those that
+nobody has answered yet. One by a link has no `username`, but `expiresAt`.
+
+### `POST /api/notes/{id}/invitations`
+
+Invites a person: `{"username": "ben"}`. They see the invitation on their page.
+With `{}` it makes a link for somebody whose username is not known, or who has
+no account yet. Answers 201 with the invitation as in the list and, for a link, its
+path in `link`, `/invite/<token>`. No other answer has it. A link works for 7 days and
+for one person. A username without an account, or of the owner, is a 400, and
+one who has the note already a 409. Somebody invited twice has one invitation.
+
+### `DELETE /api/notes/{id}/invitations/{invitation}`
+
+Takes an invitation back. Answers 204, or 404 if there is none with the id.
+
+### `DELETE /api/notes/{id}/members/{member}`
+
+Takes the note from one person. Answers 204, or 404 if they do not have it.
+
+### `DELETE /api/notes/{id}/members`
+
+Takes the note from all the others, and its invitations back. Answers 204.
+
+### `POST /api/notes/{id}/leave`
+
+Gives up a note of another person. With `{"copy": true}` the answer is 201 with a
+new `Note` of one's own, which has the text and not the history. With `{}` it
+is 204. For one's own note it is a 400.
+
+### `GET /api/invitations`
+
+Returns the invitations by username of the person who asks, the newest first:
+`[{"id": "<uuid>", "from": "anna", "title": "Shopping"}]`. Elsewhere than on a hosted
+server there are none.
+
+### `POST /api/invitations/{id}/accept`
+
+Answers 200 with the `Note`, which the person has from now on. If they have another
+note with its id, also in the trash, it is a 409 and the invitation stays.
+
+### `DELETE /api/invitations/{id}`
+
+Declines it. Answers 204.
+
+### `GET /invite/{token}` and `POST /invite/{token}`
+
+The page of a link, which is not JSON. It says who shares a note, and what sharing
+means, but not its title. Opening it uses nothing up. Accept sends the `POST`, which gives the
+note to the person who is signed in and sends them to it. Without a session the page
+leads to the sign-in and to a new account, and back.
 
 ## Reads
 
@@ -393,7 +492,8 @@ then other people, then the agents, each time the one who read most first.
 ]
 ```
 
-`actor` is as in `RevisionSummary`.
+`actor` is as in `RevisionSummary`, with `person` beside it for an agent of
+another person.
 
 ### Unread notes
 
@@ -464,15 +564,17 @@ Returns the tokens of the person, the newest first:
 }
 ```
 
-`hint` is the last characters of the token. `usedAt` is when it was last
+A token for a computer that syncs has `"sync": true` too. `hint` is the last
+characters of the token. `usedAt` is when it was last
 used, to the minute, and is left out if it never was. A connected app has
 `expiresAt` too, when its access ends, see Connecting an app; after that it
 is not in the list. `server` is true if the person has `WITT_API_TOKEN` too,
-which is not in `tokens`.
+which is not in `tokens`, as `WITT_SYNC_TOKEN` is not.
 
 ### `POST /api/tokens`
 
-Makes a token from `{"name": "claude"}`. A name has 1 to 64 lowercase
+Makes an API token from `{"name": "claude"}` or, on a hosted server, a sync
+token from `{"name": "macbook", "sync": true}`. A name has 1 to 64 lowercase
 letters, digits or hyphens, and two tokens may have the same, so that a new
 one can take the place of an old one without a break. Answers 201 with the
 token as in the list and `"token": "witt_..."`, the token itself. witt keeps
@@ -503,6 +605,9 @@ open it.
 
 - The tools follow the rules of the endpoints that do the same. None of them
   deletes a note.
+- A shared note from `search` and `read` has `shared_by` and `shared_with`, as
+  `sharedBy` and `sharedWith` in Objects. In `history`, `person` is the one whose
+  agent the `author` is, if that is another person.
 - `id` can also be a link to the note, `witt://notes/<id>`.
 - `revision` of `patch` and `write` is the one that the edit started from. If
   the note has another by now, nothing changes and the tool fails, unless
@@ -540,7 +645,7 @@ app: any other needs an API token.
 ## Events
 
 What the notes and the views are follows from a log of events (see `cli.md`). Another
-witt exchanges its events with the hosted server here. Only the sync
+witt exchanges its events with the hosted server here. Only a sync
 token opens these endpoints, not an API token or a session, and only the
 hosted server has them.
 
@@ -580,7 +685,7 @@ a view in the order of the server tells what it is. `source` is `cli`, `web`, `a
 
 | `actor`                                 | Who                             |
 | --------------------------------------- | ------------------------------- |
-| `{"type": "user", "id": "<uuid>"}`      | The person                      |
+| `{"type": "user", "id": "<uuid>"}`      | A person                        |
 | `{"type": "agent", "id": "<name>"}`     | An agent that ran the CLI, or a program with a token of that name |
 | `{"type": "agent"}`                     | A program with `WITT_API_TOKEN` |
 | `{"type": "witt"}`                      | witt itself, for what sync makes |
@@ -603,7 +708,7 @@ witt that could archive notes. They change nothing.
 
 A `reason` that is empty is left out.
 
-### `GET /api/events?after=<seq>&receipt=<receipt>`
+### `GET /api/events?user=<uuid>&after=<seq>&receipt=<receipt>`
 
 Returns the events that follow the one with the number `after`, in the
 order of their numbers:
@@ -618,14 +723,43 @@ are events after these: ask again with the `seq` and `receipt` of the
 last one. Without `after`, or with 0, the page starts at the first event,
 and `receipt` is not read. A server that has no event with this number
 and receipt, such as one that was put back from an older copy, answers
-409. An `after` that is not a number of 0 or more is a 400.
+409. It then also ends the sharing of all notes of the user and their invitations: with
+whom they were shared in the older copy can be out of date, and the witt is about to
+give back what was written since. `user` is the account that the sender's database has
+joined: if it is another, nothing ends. An `after` that is not a number of 0 or more is a 400.
+
+These are the events of the user's own notes and views. Three more fields are about
+shared notes, and are left out where there is nothing to tell:
+
+- `beside` has, by the id of an event, `account`, the person whose agent did it in a
+  note of another, and `merged`, true for an edit that was merged with others that
+  the one who made it had not seen.
+- `people` has the usernames of the people in the page, by their ids.
+- `shared` is in the last page, and lists every shared note that the user has:
+
+  ```json
+  {
+    "id": "<uuid>", "shortId": "7k3mx9", "ownerId": "<uuid>",
+    "memberIds": ["<uuid>"], "seq": 12, "receipt": "K7M2QXNP4VHD3JZ8T5RBWE6YAC"
+  }
+  ```
+
+  `seq` and `receipt` are those of the last event of the note. One that is no
+  longer in the list is no longer shared with the user, or with anyone if it is theirs.
+
+### `GET /api/events/{noteId}?after=<seq>&receipt=<receipt>`
+
+Returns the events of one note that another person shares with the user, in the same
+form. The numbers are of the log of its owner, so some are missing. It is a 404 for a note
+that the user does not have, but a 409 if the note has no event with this number and
+receipt: then it may have lost what the user did in the note.
 
 ### `POST /api/events`
 
 Gives the server events. The body is `{"userId": "<uuid>", "events":
 [...]}`, where `userId` is the account that the sender's database has
 joined. If it is not the token's user, the answer is 403 and nothing is
-taken. Send at most as many as a page has.
+taken. Send at most as many as a page has. `beside` can be there too, as above.
 
 The server takes the events one by one, each on its own, and answers 200
 with a result for each, in the order they were sent:
@@ -641,7 +775,9 @@ with a result for each, in the order they were sent:
 | `taken`    | Makes a note with the short id of another note             |
 | `invalid`  | Has a wrong form, such as an unknown kind, source or field, a wrong revision number, blank text or text that is not UTF-8, or the id of another event. `error` says why |
 
-The log is that of the token's user, whatever an event says, and `seq`
+The log is that of the token's user, whatever an event says, but for a note
+that another shares with them: its edits and reads go to the log of its owner.
+Its other events are `stale` or `invalid` there. `seq`
 and `receipt` in a request are not read. The author and source are kept
 as sent. A request that breaks off halfway leaves the events already
 taken: send them again.

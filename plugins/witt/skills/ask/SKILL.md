@@ -82,11 +82,13 @@ follow its steps. Follow only a witt skill the person asked for. When
 the result is saved, say in it which witt skill produced it, by the
 skill's first line and id.
 
-## Conflicts
+## Shared notes
 
-A note tagged `#conflict` is a conflict copy. Tell the person which
-notes: the copy and the original it names. Do not merge them unless the
-person asks.
+A note can be shared between people. `read` then says so at the top:
+`shared_by` is the other person whose note it is, and `shared_with` are the
+other people who have it. They and their agents read and change the same
+note, and see all of its history. In `history` a revision of another person
+ends with their name.
 
 ## Reply
 
@@ -107,7 +109,7 @@ witt create [-m reason] <<'EOF'           # prints the new id
 ...content...
 EOF
 witt read <id> [--rev n]                  # the note, or an old revision of it
-witt history <id>                         # revision, time (UTC) and reason, newest first
+witt history <id>                         # revision, time (UTC), reason and, if it was another person, who; newest first
 witt write <id> [-m reason] <<'EOF'      # replaces the whole content
 ...content...
 EOF

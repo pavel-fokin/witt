@@ -72,6 +72,8 @@ arguments are errors. So is `witt` alone, which shows the usage.
 - From version 11, where notes could be archived, the first command also
   brings those that were back among the others, and leaves the database as
   it was in `witt.db.v11`.
+- From version 12, the first command also gives the database a place for who
+  has which note, and leaves it as it was in `witt.db.v12`.
 - If the error is `note 7k3mx9 (<id>): revision 2: the text is not UTF-8`,
   copy `witt.db` to a safe place and correct that text with `sqlite3`. Take
   the long `<id>` from the error, as another user may have a note `7k3mx9`:
@@ -106,6 +108,9 @@ id: 7k3mx9
 #idea #witt
 ```
 
+- A shared note has more lines after the id: `shared_by: anna`, the person
+  whose note it is, if that is another one, and `shared_with: [ben, carl]`, the
+  other people who have it. `write` drops them with the rest.
 - The title is the first non-blank line of the content as the page shows it,
   without its leading `#`s and other markup, such as `**`. If nothing of it
   shows as text, as with an image alone, the line is given as written.
@@ -194,7 +199,9 @@ id: 7k3mx9
   recorded. `history` does not print it.
 - `history` prints one line per revision: its number, the time in UTC
   such as `2026-12-16T10:15:30Z`, and the reason, separated by tabs. The
-  newest comes first. The reason is empty if there was none.
+  newest comes first. The reason is empty if there was none. A revision of
+  another person in a shared note has one more column, which names them, as `anna`,
+  and before them their agent, as `claude-code · anna`.
 - `read --rev n` prints the note as it was in revision `n`. A number that
   the note does not have is an error.
 - To bring an old revision back, pass it to `write`. That makes a new
@@ -205,7 +212,8 @@ id: 7k3mx9
 - The revisions, the deletions and restores in the trash, and the saved
   views of the page are events in one log, and the notes and the views
   follow from it. An event has its author: the person, an agent, `witt`
-  itself for what a sync makes, or unknown. Nothing prints it.
+  itself for what a sync makes, or unknown. `history` prints only that of
+  another person.
 - A command finds the agent that runs it in the environment, the first of
   these that is there:
   1. `AI_AGENT`, which Claude Code sets: what is before the first `_`, in
@@ -247,7 +255,8 @@ goes with the next sync.
 - The file is a zip. `witt.json` has every note: its id, and each
   revision's number, content, reason, source, author and time, the author
   as in `api.md`. A revision without an author, as in a file made before
-  they were recorded, gets the one that its source tells. `notes/<id>.md`
+  they were recorded, gets the one that its source tells. One of another person in a
+  shared note names them in `person`, and has an unknown author once it is imported. `notes/<id>.md`
   is the current text as `read` prints it, for people to read. `import`
   ignores it, so edits to it change nothing.
 - A file from a witt that could archive notes is imported without that.
@@ -260,15 +269,16 @@ goes with the next sync.
   note with its id, the sync gives the imported one another id.
 - If the file is not such a zip, has another version or holds an invalid
   note, `import` fails and nothing changes.
-- Notes of other users, notes in the trash, views, accounts and tokens are
+- Notes of other users, also those that they share, notes in the trash, views, accounts and tokens are
   not in the file. It is not encrypted.
 
 ## Remote
 
 A remote is a hosted witt that the notes are synced with. It is set in
 the file `$WITT_HOME/remote`, made by hand: lines `key = value`, with the
-keys `url` and `token`, where `token` is the server's `WITT_SYNC_TOKEN`
-(see `api.md`). Blank lines and lines starting with `#` are skipped. A
+keys `url` and `token`. The page of the server gives both: open `Settings`, press
+`New computer`, and copy them from there. `token` can also be the server's
+`WITT_SYNC_TOKEN` (see `api.md`). Blank lines and lines starting with `#` are skipped. A
 missing `url` or `token`, or another key, is an error.
 
 - Without the file a command makes no network request and prints nothing
@@ -290,11 +300,17 @@ missing `url` or `token`, or another key, is an error.
   A note keeps its id and all its revisions on both sides, with their
   content, reason, source, author and time, and is in the trash on both
   or on neither.
-- A note whose text was changed on both sides becomes the server's
-  version. The local edits are saved as a new note, with each of them in
-  its history, then one by `witt` that tags it `conflict` and names the
-  original id, and stderr names both ids. If a note was deleted or
-  restored on both sides, what the server has wins.
+- If the text of a note was changed on both sides, the local edits are made
+  again on that of the server: the note gets the lines that they changed, and keeps
+  the others as the server has them. Of a line that both changed, the local one
+  stays. The history has every text. If a note was deleted or restored on both
+  sides, what the server has wins.
+- The notes that other people share with the account come here too, with their
+  whole history and the usernames of all who have them, and what is changed here
+  goes back. Who has a note is changed on the page of the server.
+- A note that is no longer shared with the account goes from this computer. If
+  it has changes that the server never got, its text is saved as a new note, and
+  stderr names both ids.
 - If a view was changed on both sides, the change that reaches the server
   last wins, also over a deletion.
 - If a new local note has the id of another note on the server, the local
@@ -306,6 +322,9 @@ missing `url` or `token`, or another key, is an error.
   one, nothing is exchanged, and stderr says so.
 - If the server was put back from an older copy, a sync gives it again
   what it has lost and this computer has.
+  The server then ends the sharing of your notes, as the copy can have people who
+  no longer have them: share them again. Stderr says so. Your last changes of a note that another person
+  shares are saved as a new note if the server may have lost them.
 - If the server has a kind of event that this witt does not know, the
   sync stops there, and stderr says to update witt. The commands go on
   with the local notes. So update the server first, then this computer:
@@ -328,7 +347,7 @@ else.
 If it was synced with the server, the server has its notes:
 
 1. Set it aside: `mv -n ~/.witt/witt.db ~/.witt/witt.db.before-events`.
-2. Put the server's `WITT_SYNC_TOKEN` in `~/.witt/remote`.
+2. Put a token of the server in `~/.witt/remote`, as above.
 3. Run `witt search` until it prints no warning. That fills a new database
    from the server.
 
@@ -376,7 +395,11 @@ the address to open, and runs until interrupted with Ctrl-C or SIGTERM.
   user, with `Authorization: Bearer`. Without the variable no such token works.
 - `WITT_SYNC_TOKEN`, by the same rules and with another value, is for
   `/api/events` of a hosted server, see `api.md`. It opens nothing else.
-  It is the token of `remote`.
+  It is a token for `remote`, of the installation's user.
+- `WITT_RESTORED`, any text such as the date, ends the sharing of all notes
+  once for each text, before anything is served. Set it when you put the database
+  back from a copy: in the copy notes can be shared with people who no longer have
+  them, and the computers give back what was written since.
 - A request is refused unless its `Host` is `localhost` or an IP address.
   This keeps a page of another site from using the server through a name
   that it controls. Writes from another origin are refused too.

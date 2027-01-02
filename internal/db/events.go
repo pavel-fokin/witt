@@ -29,6 +29,29 @@ func (d *DB) Record(ctx context.Context, event core.Event) (note core.Note, err 
 // Record is for a store in a transaction, which undoes the note if the event
 // cannot be written.
 func (s store) Record(ctx context.Context, event core.Event) (core.Note, error) {
+	if event.Kind == core.NoteCreated {
+		// What is shared with a user has an id among their own notes.
+		if _, err := s.Note(ctx, event.UserID, event.Payload.ShortID); err == nil {
+			return core.Note{}, core.ErrShortIDTaken
+		} else if !errors.Is(err, core.ErrNotFound) {
+			return core.Note{}, err
+		}
+	}
+	note, err := s.recordAlone(ctx, event)
+	if err != nil {
+		return core.Note{}, err
+	}
+	if event.Account != uuid.Nil || event.Merged {
+		if _, err := s.q.ExecContext(ctx, `UPDATE events SET account_id = ?, merged = ? WHERE id = ?`, nullableID(event.Account), event.Merged, event.ID); err != nil {
+			return core.Note{}, err
+		}
+	}
+	return note, nil
+}
+
+// recordAlone is Record without what it has to do with sharing, which a
+// migration to an older version knows nothing of.
+func (s store) recordAlone(ctx context.Context, event core.Event) (core.Note, error) {
 	before, err := scanNote(s.q.QueryRowContext(ctx, selectNotes+`WHERE user_id = ? AND id = ?`, event.UserID, event.SubjectID))
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		return core.Note{}, err
@@ -200,16 +223,18 @@ func (s store) EventsAfter(ctx context.Context, userID uuid.UUID, seq int64, lim
 	return scanAll(rows, err, scanNumbered)
 }
 
-// numberedEvents selects events with their numbers, for scanNumbered. It is
-// apart from selectEvents, which the migration to version 8 uses, before the
-// events had numbers.
-const numberedEvents = `SELECT ` + eventColumns + `, seq, receipt FROM events `
+// numberedEvents selects events with their numbers and the rest that is kept
+// beside them, for scanNumbered. It is apart from selectEvents, which the
+// migration to version 8 uses, before there was any of it.
+const numberedEvents = `SELECT ` + eventColumns + `, seq, receipt, account_id, merged FROM events `
 
 func scanNumbered(r row) (core.Event, error) {
 	var number sql.NullInt64
 	var receipt sql.NullString
-	event, err := scanEvent(r, &number, &receipt)
-	event.Seq, event.Receipt = number.Int64, receipt.String
+	var account uuid.UUID
+	var merged bool
+	event, err := scanEvent(r, &number, &receipt, &account, &merged)
+	event.Seq, event.Receipt, event.Account, event.Merged = number.Int64, receipt.String, account, merged
 	return event, err
 }
 
@@ -261,20 +286,17 @@ func scanEvent(r row, more ...any) (core.Event, error) {
 }
 
 func scanRevision(r row) (core.Revision, error) {
-	event, err := scanEvent(r)
-	if err != nil {
-		return core.Revision{}, err
-	}
-	return event.Revision(), nil
+	event, err := scanNumbered(r)
+	return event.Revision(), err
 }
 
 func (s store) Revisions(ctx context.Context, userID, noteID uuid.UUID) ([]core.Revision, error) {
-	rows, err := s.q.QueryContext(ctx, selectEvents+ofText+`ORDER BY json_extract(payload, '$.revision') DESC`, userID, noteID)
+	rows, err := s.q.QueryContext(ctx, numberedEvents+ofText+`ORDER BY json_extract(payload, '$.revision') DESC`, userID, noteID)
 	return scanAll(rows, err, scanRevision)
 }
 
 func (s store) Revision(ctx context.Context, userID, noteID uuid.UUID, number int) (core.Revision, error) {
-	return scanRevision(s.q.QueryRowContext(ctx, selectEvents+ofText+`AND json_extract(payload, '$.revision') = ?`, userID, noteID, number))
+	return scanRevision(s.q.QueryRowContext(ctx, numberedEvents+ofText+`AND json_extract(payload, '$.revision') = ?`, userID, noteID, number))
 }
 
 func (s store) TextEventID(ctx context.Context, userID, noteID uuid.UUID, number int) (id uuid.UUID, err error) {
@@ -286,26 +308,48 @@ func (s store) ReadCounts(ctx context.Context, userID, noteID uuid.UUID) ([]core
 	rows, err := s.q.QueryContext(ctx, `
 		SELECT json_extract(actor, '$.type') AS type,
 			COALESCE(json_extract(actor, '$.id'), '') AS name,
+			account_id,
 			COUNT(*) AS count, MAX(created_at)
 		FROM events WHERE user_id = ? AND subject_type = 'note' AND subject_id = ? AND kind = 'note.read'
-		GROUP BY type, name ORDER BY type != 'user', name != ?, count DESC, type, name`, userID, noteID, userID.String())
+		GROUP BY type, name, account_id ORDER BY type != 'user', count DESC, type, name, account_id`, userID, noteID)
 	return scanAll(rows, err, func(r row) (c core.ReadCount, err error) {
-		err = r.Scan(&c.Actor.Type, &c.Actor.ID, &c.Count, timeColumn{&c.LastAt})
+		err = r.Scan(&c.Actor.Type, &c.Actor.ID, &c.Account, &c.Count, timeColumn{&c.LastAt})
 		return c, err
 	})
 }
 
+// UnreadNotes goes by the order in which the texts of a note were recorded,
+// which is that of its revisions. What a person has written on the page without
+// a change of somebody else in it, they have seen.
 func (s store) UnreadNotes(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := s.q.QueryContext(ctx, `
-		WITH reads AS (
-			SELECT json_extract(payload, '$.text_event_id') AS text_id, created_at
-			FROM events WHERE user_id = ?1 AND kind = 'note.read' AND json_extract(actor, '$.type') = 'user' AND json_extract(actor, '$.id') = ?1
+		WITH visible AS (
+			SELECT id, user_id AS owner FROM notes WHERE `+visibleTo+` AND trashed_at IS NULL
+				-- Most are read to the last text, and are left out at once.
+				AND NOT EXISTS (SELECT 1 FROM events
+					WHERE events.user_id = notes.user_id AND subject_type = 'note' AND subject_id = notes.id AND kind = 'note.read'
+						AND json_extract(payload, '$.text_event_id') = notes.text_event_id
+						AND json_extract(actor, '$.type') = 'user' AND json_extract(actor, '$.id') = ?1)
+		), reads AS (
+			SELECT json_extract(payload, '$.text_event_id') AS text_id
+			FROM visible CROSS JOIN events ON user_id = owner AND subject_type = 'note' AND subject_id = visible.id
+			WHERE kind = 'note.read' AND json_extract(actor, '$.type') = 'user' AND json_extract(actor, '$.id') = ?1
+		), texts AS (
+			SELECT visible.id AS note_id, events.id, events.rowid AS place, created_at, merged,
+				CASE json_extract(actor, '$.type') WHEN 'user' THEN json_extract(actor, '$.id') ELSE COALESCE(account_id, owner) END != ?1 AS of_another,
+				COALESCE(source, '') IN ('cli', 'api') AS of_program
+			FROM visible CROSS JOIN events ON user_id = owner AND subject_type = 'note' AND subject_id = visible.id
+			WHERE kind IN ('note.created', 'note.edited')
+		), seen AS (
+			SELECT note_id, MAX(place) AS place FROM texts
+			WHERE id IN (SELECT text_id FROM reads) OR NOT (of_another OR of_program OR merged)
+			GROUP BY note_id
 		)
-		SELECT notes.id FROM notes JOIN events AS text ON text.id = notes.text_event_id
-		WHERE notes.user_id = ?1
-			AND (text.source IN ('cli', 'api') OR json_extract(text.actor, '$.type') = 'user' AND json_extract(text.actor, '$.id') != ?1)
-			AND text.created_at > (SELECT MIN(created_at) FROM reads)
-			AND text.id NOT IN (SELECT text_id FROM reads)`, userID)
+		SELECT DISTINCT note_id FROM texts LEFT JOIN seen USING (note_id)
+		WHERE texts.place > COALESCE(seen.place, 0) AND (of_another OR of_program AND created_at > (
+			SELECT MIN(created_at) FROM events
+			WHERE user_id = ?1 AND kind = 'note.read' AND json_extract(actor, '$.type') = 'user' AND json_extract(actor, '$.id') = ?1
+		))`, userID)
 	return scanAll(rows, err, func(r row) (id uuid.UUID, err error) {
 		err = r.Scan(&id)
 		return id, err
