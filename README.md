@@ -9,12 +9,9 @@ can follow. witt grows only where use shows a need.
 
 ## Install
 
-witt has two parts: the `witt` CLI, which keeps the notes, and a
-plugin that teaches your agent to use it.
-
-Install the CLI. There are no releases yet, so build it from the source.
-That needs Go, Node and [just](https://just.systems), and on a Mac the
-Xcode command line tools:
+There are no releases yet, so build witt from the source. That needs Go,
+Node and [just](https://just.systems), and on a Mac the Xcode command line
+tools:
 
 ```sh
 git clone https://github.com/pavel-fokin/witt
@@ -26,42 +23,42 @@ It puts `witt` in `~/.local/bin`, and on a Mac also the app into
 `~/Applications`. If `witt` is not found after that, add this line to
 your shell profile: `export PATH="$HOME/.local/bin:$PATH"`.
 
-Install the plugin into the agent you use.
+## Connect an agent
 
-Claude Code:
+An agent that runs commands on your computer, such as Claude Code or Codex,
+uses the `witt` CLI. There is nothing to set up: ask it to save a note with the
+`witt` command, and `witt help` tells it how.
 
-```sh
-claude plugin marketplace add pavel-fokin/witt
-claude plugin install witt@witt
-```
-
-Codex:
-
-```sh
-codex plugin marketplace add pavel-fokin/witt
-codex plugin add witt@witt
-```
-
-Antigravity:
+Any other agent, such as ChatGPT or Claude on the web, uses the MCP server of a
+hosted witt, at `/mcp`. So can one on a computer without the CLI. Open `Settings`
+in the menu with your username, make a token for the agent, and add the server.
+In Claude Code:
 
 ```sh
-agy plugin install https://github.com/pavel-fokin/witt/tree/main/plugins/witt
+claude mcp add --transport http witt https://witt.example.com/mcp \
+  --header "Authorization: Bearer <token>"
 ```
 
-Then ask your agent to save a note to witt.
+In Codex, with the token in the environment variable `WITT_TOKEN`:
+
+```sh
+codex mcp add witt --url https://witt.example.com/mcp --bearer-token-env-var WITT_TOKEN
+```
+
+In Claude on the web, add a custom connector with the same address and the
+token as an API key, sent as `Authorization: Bearer`.
+
+ChatGPT needs no token, but a hosted witt. Add a custom MCP server there
+with the same address and OAuth as the authentication. It opens a page of
+witt, where you sign in or create an account, and press Allow. It then has
+access for 90 days, or until you revoke it in `Settings`. Other apps cannot
+connect this way. To see the instructions again, open `Connect ChatGPT`
+in `Settings` under `Access`. See `docs/api.md`.
 
 ## Update
 
-To update the CLI, run `git pull` and `just install` in the cloned folder.
-To update the plugin:
-
-```sh
-claude plugin marketplace update witt && claude plugin update witt@witt
-codex plugin marketplace upgrade witt && codex plugin add witt@witt
-agy plugin install https://github.com/pavel-fokin/witt/tree/main/plugins/witt
-```
-
-Restart the agent to load the new version.
+Run `git pull` and `just install` in the cloned folder. Then restart the app and
+`witt serve` if they run.
 
 ## Use
 
@@ -90,36 +87,11 @@ single hyphens, not a reserved name; uppercase becomes lowercase), or
 `serve` refuses to start. `WITT_SYNC_TOKEN` is for sync: it opens only the
 exchange of events, `/api/events`, for the first account. See `docs/cli.md` and `docs/api.md`.
 
-To give a program, such as an agent's adapter, your notes, open `Settings`
-in the menu with your username and make a token for it. Its name is in the
-history of what it changes. The token is shown once; revoke it there when
-the program should have no access. `WITT_API_TOKEN` is one more token, of
-the first account, which the server sets.
-
-An agent can also use the notes without the CLI, through the MCP server of
-`witt serve` at `/mcp`. Make a token for it as above, and add the server. In
-Claude Code:
-
-```sh
-claude mcp add --transport http witt https://witt.example.com/mcp \
-  --header "Authorization: Bearer <token>"
-```
-
-In Codex, with the token in the environment variable `WITT_TOKEN`:
-
-```sh
-codex mcp add witt --url https://witt.example.com/mcp --bearer-token-env-var WITT_TOKEN
-```
-
-In Claude on the web, add a custom connector with the same address and the
-token as an API key, sent as `Authorization: Bearer`.
-
-ChatGPT needs no token, but a hosted witt. Add a custom MCP server there
-with the same address and OAuth as the authentication. It opens a page of
-witt, where you sign in or create an account, and press Allow. It then has
-access for 90 days, or until you revoke it in `Settings`. Other apps cannot
-connect this way. To see the instructions again, open `Connect ChatGPT`
-in `Settings` under `Access`. See `docs/api.md`.
+To give a program your notes through the HTTP API, make a token for it in
+`Settings`. The name of a token, also of one for an agent, is in the history
+of what it changes. The token is shown once; revoke it there when the program
+should have no access. `WITT_API_TOKEN` is one more token, of the first
+account, which the server sets.
 
 Only you delete notes, from the page of a note in `witt serve` or the app.
 A deleted note stays in Recently deleted for 30 days, where you can restore it.
